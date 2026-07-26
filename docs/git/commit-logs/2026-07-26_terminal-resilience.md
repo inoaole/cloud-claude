@@ -179,3 +179,16 @@
   exactly one child, bridge, and limiter lease. The focused Agent/session suite passes all 50
   tests, the full Hub suite passes all 210 tests, and the focused Agent frontend suite passes all
   12 tests.
+
+## Task 9 — Terminal-resilience verification
+
+- `docs: record terminal resilience milestone`
+  Record evidence for all six Sprint 4 automated resilience and safety outcomes: bounded tmux
+  capture plus stable-xterm reconnect, 45-second detach grace, lossless high/low-water
+  backpressure, PTY/Shell/Agent relay and byte caps, streaming OSC sanitization, metadata-only
+  audits, and managed PTY/Agent shutdown cleanup. Fresh complete gates pass Hub 210/210, shared
+  11/11, collector 27/27, and frontend 64/64 tests; frontend typecheck and the production build
+  succeed with `frontend/dist` emitted. The project Playwright script builds the frontend, starts
+  the local Hub, waits for `/healthz`, and passes its iPhone 15 Pro unlock/gating smoke 1/1
+  without a Mac mini. Real-iPhone network-flap, scrollback, and output-flood acceptance remains
+  explicitly pending for the release phase.
