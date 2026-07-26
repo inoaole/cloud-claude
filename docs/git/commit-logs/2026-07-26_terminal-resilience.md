@@ -72,3 +72,9 @@
   callback, synchronous close, or deadline failure. The smoke test now lets the Hub bind an
   ephemeral port directly, the focused terminal integration suite passes all 69 tests, and the
   full Hub suite passes all 151 tests.
+
+- `test(hub): bound shutdown smoke health checks`
+  Give the child-process shutdown smoke a 25-second outer budget around its sequential
+  listening, health, and shutdown deadlines, cap each health request at 500 milliseconds with an
+  abort signal, and await child cleanup on failed paths. Focused shutdown and lifecycle coverage
+  passes all 11 tests, and the full Hub suite passes all 152 tests.

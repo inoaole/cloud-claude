@@ -6,44 +6,77 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HUB_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const LISTEN_TIMEOUT_MS = 5_000;
+const HEALTH_TIMEOUT_MS = 5_000;
+const HEALTH_REQUEST_TIMEOUT_MS = 500;
 
 function waitForListeningPort(child) {
   return new Promise((resolve, reject) => {
     let stdout = '';
-    const timeout = setTimeout(() => reject(new Error('Timed out waiting for Hub listening port')), 5_000);
+    const finish = (fn, value) => {
+      clearTimeout(timeout);
+      child.stdout.off('data', onData);
+      child.off('exit', onExit);
+      fn(value);
+    };
     const onData = (chunk) => {
       stdout += chunk;
       const match = stdout.match(/\[hub\] listening on :(\d+)/);
       if (!match) return;
-      clearTimeout(timeout);
-      child.stdout.off('data', onData);
       const port = Number(match[1]);
-      if (port > 0) resolve(port);
-      else reject(new Error(`Hub reported invalid listening port: ${port}`));
+      if (port > 0) finish(resolve, port);
+      else finish(reject, new Error(`Hub reported invalid listening port: ${port}`));
     };
+    const onExit = () => finish(reject, new Error('Hub exited before reporting its listening port'));
+    const timeout = setTimeout(
+      () => finish(reject, new Error('Timed out waiting for Hub listening port')),
+      LISTEN_TIMEOUT_MS,
+    );
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', onData);
+    child.once('exit', onExit);
   });
 }
 
-async function waitForHealth(port, child) {
-  const deadline = Date.now() + 5_000;
+async function waitForHealth(port, child, fetchFn = globalThis.fetch) {
+  const deadline = Date.now() + HEALTH_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (child.exitCode != null || child.signalCode != null) {
       throw new Error('Hub exited before becoming healthy');
     }
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+      const response = await fetchFn(`http://127.0.0.1:${port}/healthz`, {
+        signal: AbortSignal.timeout(HEALTH_REQUEST_TIMEOUT_MS),
+      });
       if (response.ok) return;
     } catch {
-      // The child may still be starting.
+      // The child may still be starting, or this individual request may have timed out.
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   throw new Error('Timed out waiting for Hub health check');
 }
 
-test('repeated shutdown signals produce one normal Hub process exit', { timeout: 15_000 }, async () => {
+test('each health request has an abort deadline below the health-loop budget', { timeout: 2_000 }, async () => {
+  let requestSignal;
+  const captureFetch = async (_url, options) => {
+    requestSignal = options?.signal;
+    return { ok: true };
+  };
+
+  await waitForHealth(1, { exitCode: null, signalCode: null }, captureFetch);
+  assert.ok(requestSignal instanceof AbortSignal);
+  const aborted = requestSignal.aborted || await new Promise((resolve) => {
+    const guard = setTimeout(() => resolve(false), 1_000);
+    requestSignal.addEventListener('abort', () => {
+      clearTimeout(guard);
+      resolve(true);
+    }, { once: true });
+  });
+  assert.equal(aborted, true, 'per-request signal did not abort below the health-loop budget');
+});
+
+test('repeated shutdown signals produce one normal Hub process exit', { timeout: 25_000 }, async () => {
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: HUB_DIR,
     env: {
@@ -71,6 +104,10 @@ test('repeated shutdown signals produce one normal Hub process exit', { timeout:
       `expected graceful shutdown; stderr:\n${stderr}`,
     );
   } finally {
-    if (child.exitCode == null && child.signalCode == null) child.kill('SIGKILL');
+    if (child.exitCode == null && child.signalCode == null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGKILL');
+      await exited;
+    }
   }
 });
