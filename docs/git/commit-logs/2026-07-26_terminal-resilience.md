@@ -87,9 +87,16 @@
   and socket handlers against stale work and unmount; preserve input, binary/string output,
   focus, and resize behavior; and show fixed local close messages with a manual retry after
   non-retryable closes or exhausted automatic attempts. Add the reconnecting console status and
-  complete the Vite proxy plus Workbox exclusions for every existing Hub route. The focused
+  add Vite proxy plus Workbox exclusions for the Task 6 route prefixes `/run`, `/agent`,
+  `/devices`, `/sessions`, `/rollup`, and `/note`. The focused
   Terminal and Machines suites pass all 24 tests, the full frontend suite passes all 56 tests,
   and the TypeScript/Vite production build succeeds.
+
+- `fix(frontend): announce console connection status`
+  Expose the transient DeviceConsole connection label as a polite status live region so
+  Connecting, Reconnecting, Connected, and Disconnected state changes are announced without
+  interrupting the current task. The focused accessibility regression first failed because the
+  status role was absent, then passed 1 of 1 tests after the semantic-only fix.
 
 ## Task 7 — Shell relay resource bounds
 

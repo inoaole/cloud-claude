@@ -53,7 +53,9 @@ export function DeviceConsole() {
         >‹</button>
         <div className={styles.mid}>
           <span className={styles.title}>{label}</span>
-          <span className={`${styles.status} ${styles[conn]}`}>{STATUS[conn]}</span>
+          <span className={`${styles.status} ${styles[conn]}`} role="status" aria-live="polite">
+            {STATUS[conn]}
+          </span>
         </div>
         <Segmented
           options={[{ value: 'agent', label: 'Agent' }, { value: 'chat', label: 'Shell' }, { value: 'terminal', label: 'Terminal' }]}
