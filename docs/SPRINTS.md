@@ -62,7 +62,8 @@
 ### Sprint 4 — 복원력 + 안전 + 자원
 - [x] 재접속: xterm 유지 + 새 단일사용 토큰으로 1/2/4초 재시도; 고정 argv
   `tmux capture-pane -S`(기본 300줄, 1–2000 상한) 뒤 live attach/replay; Tailscale 전달
-  remote command는 `--`가 아니라 `tmux`/`bash`로 시작
+  remote command는 `--`가 아니라 `tmux`/`bash`로 시작하고, Agent의 `bash -lc`는
+  OpenSSH space-joining 전에 하나의 shell-quoted remote string으로 고정
 - [x] 폰 WS close → **45초 유예** 후 pty/ssh kill (tmux는 생존); 유예 내 재접속은 같은
   PTY를 인계하고, 새 클라이언트가 이전 소켓을 4001로 교체
 - [x] **무손실 백프레셔:** 256 KiB에서 pty read pause, 64 KiB 이하에서 resume, 10초 정체 시
@@ -74,7 +75,7 @@
   과대 OSC/PTY 입력 상한
 - [x] 감사로그: PTY/Shell/Agent lifecycle·기기·종료 사유·바이트 수만 기록(입출력/프롬프트
   내용 금지); SIGTERM/SIGINT는 관리 중인 PTY/Agent를 정리한 뒤 Hub 종료
-- **자동 증거 (2026-07-26):** Hub 213/213 + shared 11/11 + collector 27/27 +
+- **자동 증거 (2026-07-26):** Hub 214/214 + shared 11/11 + collector 27/27 +
   frontend 64/64, typecheck·production build 성공(`frontend/dist`), 로컬 Hub
   `/healthz` 준비 확인 뒤 Playwright iPhone 15 Pro smoke 1/1 통과.
 - **Exit(자동화):** 재접속·스크롤백·폭주/종료 경로는 결정적 테스트로 달성 ✅.

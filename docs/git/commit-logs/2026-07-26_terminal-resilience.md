@@ -186,7 +186,7 @@
   Record evidence for all six Sprint 4 automated resilience and safety outcomes: bounded tmux
   capture plus stable-xterm reconnect, 45-second detach grace, lossless high/low-water
   backpressure, PTY/Shell/Agent relay and byte caps, streaming OSC sanitization, metadata-only
-  audits, and managed PTY/Agent shutdown cleanup. Fresh complete gates pass Hub 213/213, shared
+  audits, and managed PTY/Agent shutdown cleanup. Fresh complete gates pass Hub 214/214, shared
   11/11, collector 27/27, and frontend 64/64 tests; frontend typecheck and the production build
   succeed with `frontend/dist` emitted. The project Playwright script builds the frontend, starts
   the local Hub, waits for `/healthz`, and passes its iPhone 15 Pro unlock/gating smoke 1/1
@@ -203,7 +203,7 @@
   pre-commit full Hub suite passes 213/213.
 
 - `docs: refresh terminal resilience verification evidence`
-  Refresh the post-fix milestone evidence to Hub 213/213, shared 11/11, collector 27/27, and
+  Refresh the post-fix milestone evidence to Hub 214/214, shared 11/11, collector 27/27, and
   frontend 64/64, with frontend typecheck and production build successful and the real local-Hub
   Playwright smoke passing 1/1. Clarify the shipped PTY low-water behavior as resuming at or below
   64 KiB and record that Tailscale forwarding begins the remote command with `tmux` or `bash`.
@@ -218,3 +218,12 @@
   argv remain inside the inner bash. Corrected expectations first failed 2 of 48 Agent tests,
   then passed 48/48; combined Agent/PTY/session coverage passes 97/97 and the pre-commit Hub suite
   passes 214/214.
+
+- `docs: refresh Agent boundary verification evidence`
+  Record the final post-boundary-fix gates: Hub 214/214, shared 11/11, collector 27/27, and
+  frontend 64/64 tests, with frontend typecheck clean, the production build transforming 80
+  modules and emitting `frontend/dist`, and the real local-Hub Playwright smoke passing 1/1 in
+  4.5 seconds. Clarify that Agent mode gives Tailscale exactly one shell-quoted post-destination
+  remote string, so OpenSSH cannot expose the inner PATH export, cwd change, or `claude` argv to
+  the outer shell. Real-iPhone network-flap, scrollback, and output-flood acceptance remains
+  explicitly pending for release.
