@@ -186,7 +186,7 @@
   Record evidence for all six Sprint 4 automated resilience and safety outcomes: bounded tmux
   capture plus stable-xterm reconnect, 45-second detach grace, lossless high/low-water
   backpressure, PTY/Shell/Agent relay and byte caps, streaming OSC sanitization, metadata-only
-  audits, and managed PTY/Agent shutdown cleanup. Fresh complete gates pass Hub 210/210, shared
+  audits, and managed PTY/Agent shutdown cleanup. Fresh complete gates pass Hub 213/213, shared
   11/11, collector 27/27, and frontend 64/64 tests; frontend typecheck and the production build
   succeed with `frontend/dist` emitted. The project Playwright script builds the frontend, starts
   the local Hub, waits for `/healthz`, and passes its iPhone 15 Pro unlock/gating smoke 1/1
@@ -201,3 +201,10 @@
   validation stays unchanged. The corrected expectations and regressions first failed 5 of 62
   tests, then passed 62/62; the combined PTY/PTY-session/Agent/session set passes 96/96 and the
   pre-commit full Hub suite passes 213/213.
+
+- `docs: refresh terminal resilience verification evidence`
+  Refresh the post-fix milestone evidence to Hub 213/213, shared 11/11, collector 27/27, and
+  frontend 64/64, with frontend typecheck and production build successful and the real local-Hub
+  Playwright smoke passing 1/1. Clarify the shipped PTY low-water behavior as resuming at or below
+  64 KiB and record that Tailscale forwarding begins the remote command with `tmux` or `bash`.
+  Live-iPhone acceptance remains pending for release.
