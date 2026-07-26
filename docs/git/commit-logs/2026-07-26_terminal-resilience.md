@@ -34,3 +34,13 @@
   clamp capture depth to 1–2000 lines, reject unsafe SSH target fields, and apply a fixed
   connection timeout consistently to live and capture commands through shared composition.
   The focused PTY suite passes all 14 tests, and the full Hub suite passes all 112 tests.
+
+## Task 4 — PTY session manager state machine
+
+- `feat(pty): preserve terminal relays across reconnects`
+  Add a dependency-injected, per-device PTY lifecycle manager with deterministic reconnect
+  grace, active-client replacement, fixed close codes, exact limiter release, ordered replay,
+  streaming OSC sanitization, byte and idle caps, and pause/resume backpressure. EventEmitter
+  fakes and a fake clock cover normal, failure, and async capture race paths without real-time
+  waits or open handles. The focused manager and sanitizer suite passes all 35 tests, and the
+  full Hub suite passes all 136 tests.
