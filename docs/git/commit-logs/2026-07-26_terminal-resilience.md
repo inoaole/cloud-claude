@@ -93,6 +93,12 @@
 
 ## Task 7 — Shell relay resource bounds
 
+- `docs(shell): design isolated per-run command execution`
+  Specify one limiter lease per Chat WebSocket and one fresh fixed-transport process per command,
+  with user script only on stdin and completion derived exclusively from process close after stdio
+  drains. Lock raw stdout/stderr accounting, frame and run-ID bounds, exact shell backpressure,
+  reentrant cleanup, and CommandChat concurrent-rejection behavior before implementation.
+
 - `feat(shell): bound command relay resources`
   Move Chat-mode shell lifecycle into a dependency-injected bridge that acquires the shared shell
   relay lease before spawn and releases it exactly once on every normal, timeout, overload, cap,
