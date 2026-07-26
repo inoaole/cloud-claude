@@ -75,13 +75,9 @@ const bridgePty = createPtyBridge({
 const bridgeShell = createShellBridge({
   limiter: relayLimiter,
   audit,
-  idleMs: config.ptyLimits.idleMs,
-  blockedMs: config.ptyLimits.blockedMs,
-  highWaterBytes: config.ptyLimits.highWaterBytes,
-  lowWaterBytes: config.ptyLimits.lowWaterBytes,
-  spawnShell: (device) => {
+  spawnCommand: (device) => {
     const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
-    return spawn(file, args, { env: process.env });
+    return spawn(file, args, { env: process.env, detached: true });
   },
 });
 

@@ -112,3 +112,16 @@
   output cannot forge a sentinel, account and preserve output between commands, and contain
   WebSocket errors. The focused shell suite passes all 37 tests, the full Hub suite passes all
   183 tests, and the focused CommandChat suite passes all 3 tests.
+
+- `fix(shell): isolate each command process`
+  Replace the injectable persistent-shell sentinel protocol with one fresh fixed-argv transport
+  child per accepted command, deliver the user script only through stdin, and derive completion
+  from actual process exit plus `close` after stdout and stderr drain. Count raw bytes from both
+  streams exactly once against 8 MiB command and 64 MiB connection caps, bound run IDs to 128
+  alphanumeric characters and raw frames to 512 KiB, and make shell flow-control constants
+  independent of PTY configuration. Recheck the blocked deadline and guard synchronous
+  send/pause/resume/end/setup races without leaking listeners, timers, children, or the
+  connection lease. CommandChat now retires concurrent and startup-failed blocks with fixed local
+  messages. Real Bash injection/background regressions and deterministic boundary/error coverage
+  pass all 33 focused shell tests and all 179 Hub tests; CommandChat passes all 5 focused tests,
+  the frontend passes all 58 tests and typecheck, and the production build succeeds.
