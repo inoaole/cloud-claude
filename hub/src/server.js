@@ -18,6 +18,7 @@ import { loadDevices, readTailnetStatus, probeAll } from './devices.js';
 import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed } from './pty.js';
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
+import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
 import { buildShellCommand, wrapCommand, matchSentinel, isValidRunId, SHELL_INIT } from './shell.js';
 import {
   createSession as createAgentSession, listSessions as listAgentSessions,
@@ -64,6 +65,12 @@ const ptySessions = createPtySessionManager({
       (err, stdout) => err ? reject(err) : resolve(stdout),
     );
   }),
+});
+const bridgePty = createPtyBridge({
+  config,
+  buildCommands: buildPtyCommands,
+  ptySessions,
+  audit,
 });
 
 function setSessionCookie(res, sid) {
@@ -300,17 +307,6 @@ server.on('upgrade', async (req, socket, head) => {
   }
 });
 
-// Delegate the PTY lifecycle to the process-wide manager so reconnects share one session.
-function bridgePty(ws, device) {
-  const commands = buildPtyCommands(device, config);
-  void ptySessions.attach({
-    ws,
-    device,
-    command: commands.live,
-    captureCommand: commands.capture,
-  });
-}
-
 // Bridge a WS to a persistent login shell (Chat mode). Client→server = {type:'run', id, cmd};
 // server→client = {type:'out', id, data} chunks then {type:'done', id, exit}. Output is split
 // on exit sentinels so each command becomes one block. (Sprint 4: caps, stop/interrupt.)
@@ -458,21 +454,17 @@ function bridgeAgent(ws, device, session) {
 }
 
 server.listen(config.port, () => {
-  console.log(`[hub] listening on :${config.port} (tz=${config.tz}, log=${config.logLevel})`);
-  console.log(`[hub] front with:  sudo tailscale serve --bg ${config.port}`);
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : config.port;
+  console.log(`[hub] listening on :${port} (tz=${config.tz}, log=${config.logLevel})`);
+  console.log(`[hub] front with:  sudo tailscale serve --bg ${port}`);
 });
 
-let shuttingDown = false;
-function shutdown() {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  ptySessions.closeAll();
-  const hardDeadline = setTimeout(() => process.exit(1), 5_000);
-  server.close(() => {
-    clearTimeout(hardDeadline);
-    process.exit(0);
-  });
-}
+const shutdown = createShutdownHandler({
+  server,
+  ptySessions,
+  exit: (code) => process.exit(code),
+});
 
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

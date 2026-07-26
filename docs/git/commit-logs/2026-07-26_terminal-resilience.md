@@ -62,3 +62,13 @@
   five-second deadline. A child-process regression covers repeated graceful shutdown signals;
   the focused terminal integration suite passes all 60 tests and the full Hub suite passes all
   142 tests.
+
+- `fix(hub): harden terminal bridge and shutdown finalization`
+  Contain PTY command and synchronous attachment failures after WebSocket upgrade, emit
+  metadata-only audits, and close the upgraded socket with 1011 plus a guarded terminate
+  fallback instead of allowing raw HTTP rejection. Move shutdown into an injected,
+  deterministic finalizer that closes PTYs before the server, ignores repeated signals, clears
+  the hard deadline after callbacks, exits 0 only on clean completion, and exits 1 on cleanup,
+  callback, synchronous close, or deadline failure. The smoke test now lets the Hub bind an
+  ephemeral port directly, the focused terminal integration suite passes all 69 tests, and the
+  full Hub suite passes all 151 tests.
