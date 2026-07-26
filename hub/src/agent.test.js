@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -865,15 +866,22 @@ test('buildAgentCommand: null cwd → no cd (runs in login home)', () => {
 });
 
 test('buildAgentCommand: Tailscale ssh uses fixed bash argv without a remote separator', () => {
+  const opts = { hubKeyPath: '/k', permissionMode: 'acceptEdits' };
+  const classic = buildAgentCommand(
+    { connect: 'ssh', sshUser: 'ubuntu', sshHost: 'box' },
+    '/srv/project',
+    opts,
+  );
   const c = buildAgentCommand(
     { connect: 'tailscale-ssh', sshUser: 'ubuntu', tailnet: 'box' },
     '/srv/project',
-    { permissionMode: 'acceptEdits' },
+    opts,
   );
 
   assert.equal(c.file, 'tailscale');
-  assert.deepEqual(c.args.slice(0, 4), ['ssh', 'ubuntu@box', 'bash', '-lc']);
-  assert.match(c.args[4], /cd '\/srv\/project' && exec claude /);
+  assert.deepEqual(c.args, ['ssh', 'ubuntu@box', classic.args.at(-1)]);
+  assert.match(c.args[2], /^bash -lc '/);
+  assert.match(c.args[2], /cd '\\''\/srv\/project'\\'' && exec claude /);
 });
 
 test('Tailscale forwarding starts Agent remote command with bash and keeps prompt on stdin', () => {
@@ -885,14 +893,44 @@ test('Tailscale forwarding starts Agent remote command with bash and keeps promp
   );
   const [subcommand, target, ...remoteCommand] = command.args;
   const systemSsh = { file: 'ssh', args: [target, ...remoteCommand] };
+  const openSshJoinedCommand = remoteCommand.join(' ');
 
   assert.equal(subcommand, 'ssh');
-  assert.deepEqual(systemSsh.args.slice(0, 3), ['ubuntu@box', 'bash', '-lc']);
+  assert.equal(remoteCommand.length, 1);
+  assert.equal(openSshJoinedCommand, remoteCommand[0]);
+  assert.deepEqual(systemSsh.args, ['ubuntu@box', remoteCommand[0]]);
+  assert.match(remoteCommand[0], /^bash -lc '/);
   assert.notEqual(systemSsh.args[1], '--');
   assert.doesNotMatch(systemSsh.args.join(' '), /keep this prompt on stdin/);
   assert.equal(
     wrapUserMessage(prompt),
     '{"type":"user","message":{"role":"user","content":"keep this prompt on stdin"}}\n',
+  );
+});
+
+test('one quoted remote command keeps PATH, cwd, and Agent argv inside the inner bash', () => {
+  const shellQuote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+  const inner = [
+    'export PATH="/configured/bin:$PATH"',
+    'export AGENT_BOUNDARY=inner',
+    'cd /tmp',
+    'set -- claude -p --input-format stream-json --permission-mode acceptEdits',
+    'printf "%s\\n%s\\n%s\\n%s\\n" "$AGENT_BOUNDARY" "$PWD" "$PATH" "$*"',
+  ].join('; ');
+  const remoteCommand = `bash -lc ${shellQuote(inner)}`;
+  const result = spawnSync('/bin/bash', ['-c', remoteCommand], {
+    encoding: 'utf8',
+    env: { ...process.env, AGENT_BOUNDARY: 'outer' },
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  const [boundary, cwd, pathValue, argv] = result.stdout.trim().split('\n');
+  assert.equal(boundary, 'inner');
+  assert.equal(cwd, '/tmp');
+  assert.match(pathValue, /^\/configured\/bin:/);
+  assert.equal(
+    argv,
+    'claude -p --input-format stream-json --permission-mode acceptEdits',
   );
 });
 

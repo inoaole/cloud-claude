@@ -208,3 +208,13 @@
   Playwright smoke passing 1/1. Clarify the shipped PTY low-water behavior as resuming at or below
   64 KiB and record that Tailscale forwarding begins the remote command with `tmux` or `bash`.
   Live-iPhone acceptance remains pending for release.
+
+- `fix(agent): preserve Tailscale remote shell boundary`
+  Pass Agent mode exactly one post-destination remote command string to Tailscale SSH, matching
+  classic SSH's `bash -lc '<quoted inner>'` boundary. This prevents OpenSSH's space-joining of
+  separate remote arguments from exposing the PATH-export semicolon and subsequent `cd`/`claude`
+  command to the outer remote shell. The forwarding regression proves one exact remote string,
+  keeps prompts on stdin, and executes an analogous local shell to verify PATH, cwd, and Agent
+  argv remain inside the inner bash. Corrected expectations first failed 2 of 48 Agent tests,
+  then passed 48/48; combined Agent/PTY/session coverage passes 97/97 and the pre-commit Hub suite
+  passes 214/214.
