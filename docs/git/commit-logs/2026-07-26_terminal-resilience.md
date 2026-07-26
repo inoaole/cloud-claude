@@ -78,3 +78,15 @@
   listening, health, and shutdown deadlines, cap each health request at 500 milliseconds with an
   abort signal, and await child cleanup on failed paths. Focused shutdown and lifecycle coverage
   passes all 11 tests, and the full Hub suite passes all 152 tests.
+
+## Task 6 — Frontend terminal reconnection
+
+- `feat(frontend): reconnect terminal without losing xterm state`
+  Keep one xterm and FitAddon while replacing WebSockets with fresh single-use tokens and exact
+  1/2/4-second retries for network loss or service restart only. Guard token promises, timers,
+  and socket handlers against stale work and unmount; preserve input, binary/string output,
+  focus, and resize behavior; and show fixed local close messages with a manual retry after
+  non-retryable closes or exhausted automatic attempts. Add the reconnecting console status and
+  complete the Vite proxy plus Workbox exclusions for every existing Hub route. The focused
+  Terminal and Machines suites pass all 24 tests, the full frontend suite passes all 56 tests,
+  and the TypeScript/Vite production build succeeds.

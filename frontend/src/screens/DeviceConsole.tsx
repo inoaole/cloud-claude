@@ -7,11 +7,15 @@ import { CommandChat } from './CommandChat';
 import { Terminal } from './Terminal';
 import styles from './DeviceConsole.module.css';
 
-export type Conn = 'connecting' | 'connected' | 'closed' | 'error';
+export type Conn = 'connecting' | 'reconnecting' | 'connected' | 'closed' | 'error';
 type Mode = 'agent' | 'chat' | 'terminal';
 
 const STATUS: Record<Conn, string> = {
-  connecting: 'Connecting…', connected: 'Connected', closed: 'Disconnected', error: "Couldn't connect",
+  connecting: 'Connecting…',
+  reconnecting: 'Reconnecting…',
+  connected: 'Connected',
+  closed: 'Disconnected',
+  error: "Couldn't connect",
 };
 
 /** Machines detail: pick a mode (DESIGN.md segmented control) and drive the device.
