@@ -133,6 +133,28 @@ class FakeWs extends EventEmitter {
   }
 }
 
+class ThrowingCloseWs extends FakeWs {
+  close(code, reason) {
+    this.closes.push({ code, reason });
+    throw new Error('close failed');
+  }
+}
+
+class FailingListenerWs extends FakeWs {
+  registrations = 0;
+
+  constructor(failAt) {
+    super();
+    this.failAt = failAt;
+  }
+
+  on(event, listener) {
+    this.registrations += 1;
+    if (this.registrations === this.failAt) throw new Error('listener registration failed');
+    return super.on(event, listener);
+  }
+}
+
 class FakeReadable extends EventEmitter {
   paused = false;
   pauseCalls = 0;
@@ -387,6 +409,96 @@ test('Reattach status uses the ordered accounting queue', () => {
     close.metadata.outputBytes,
     Buffer.byteLength(JSON.stringify({ type: 'status', state: 'reattached' })),
   );
+});
+
+test('Open Agent reattach adopts the new socket before safely retiring the old socket', () => {
+  const h = bridgeHarness({ highWaterBytes: 8, lowWaterBytes: 2 });
+  const first = new ThrowingCloseWs();
+  h.connect(first);
+  first.bufferedAmount = 8;
+  h.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
+  assert.deepEqual(first.sent, []);
+  assert.equal(h.child.stdout.paused, true);
+  const second = h.connect();
+
+  assert.deepEqual(first.closes, [{ code: 4001, reason: 'replaced' }]);
+  assert.equal(first.terminated, true);
+  assert.equal(first.listenerCount('message'), 0);
+  assert.equal(first.listenerCount('close'), 0);
+  assert.equal(first.listenerCount('error'), 0);
+  assert.deepEqual(second.sent, [
+    { type: 'status', state: 'ready' },
+    { type: 'status', state: 'reattached' },
+  ]);
+  assert.equal(h.child.stdout.paused, false);
+
+  first.receive({ type: 'user', text: 'stale' });
+  second.receive({ type: 'user', text: 'current' });
+  assert.equal(h.child.stdin.writes.length, 1);
+  assert.match(h.child.stdin.writes[0], /current/);
+  assert.doesNotMatch(h.child.stdin.writes[0], /stale/);
+  assert.equal(h.children.length, 1);
+  assert.equal(h.bridge.size(), 1);
+  assert.deepEqual(h.limiter.counts(), { total: 1, pty: 0, shell: 0, agent: 1 });
+});
+
+test('Repeated open Agent takeovers keep only the current socket usable and idempotent', () => {
+  const h = bridgeHarness();
+  const first = h.connect();
+  const second = h.connect();
+  const sentBeforeIdempotentAttach = second.sent.length;
+  h.connect(second);
+  assert.equal(second.sent.length, sentBeforeIdempotentAttach);
+  assert.deepEqual(second.closes, []);
+  assert.equal(second.listenerCount('message'), 1);
+  assert.equal(second.listenerCount('close'), 1);
+  assert.equal(second.listenerCount('error'), 1);
+
+  const third = h.connect();
+  assert.deepEqual(first.closes, [{ code: 4001, reason: 'replaced' }]);
+  assert.deepEqual(second.closes, [{ code: 4001, reason: 'replaced' }]);
+  assert.equal(first.listenerCount('message'), 0);
+  assert.equal(second.listenerCount('message'), 0);
+  first.receive({ type: 'user', text: 'stale-first' });
+  second.receive({ type: 'user', text: 'stale-second' });
+  third.receive({ type: 'user', text: 'current-third' });
+  assert.equal(h.child.stdin.writes.length, 1);
+  assert.match(h.child.stdin.writes[0], /current-third/);
+
+  assert.equal(h.bridge.deleteSession(h.session.id), true);
+  assert.deepEqual(third.closes, [{ code: 1000, reason: 'session_deleted' }]);
+  assert.equal(third.listenerCount('message'), 0);
+  assert.equal(third.listenerCount('close'), 0);
+  assert.equal(third.listenerCount('error'), 0);
+  assert.equal(h.child.killCalls.length, 1);
+  assert.equal(h.children.length, 1);
+  assert.equal(h.bridge.size(), 0);
+  assert.equal(h.clock.tasks.size, 0);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('Failed Agent reattach listener adoption leaves the previous socket current', () => {
+  const h = bridgeHarness();
+  const first = h.connect();
+  const rejected = new FailingListenerWs(2);
+  h.connect(rejected);
+
+  assert.deepEqual(rejected.closes, [{ code: 1011, reason: 'socket_bind_failed' }]);
+  assert.equal(rejected.listenerCount('message'), 0);
+  assert.equal(rejected.listenerCount('close'), 0);
+  assert.equal(rejected.listenerCount('error'), 0);
+  assert.deepEqual(first.closes, []);
+  assert.equal(first.listenerCount('message'), 1);
+  assert.equal(first.listenerCount('close'), 1);
+  assert.equal(first.listenerCount('error'), 1);
+
+  rejected.receive({ type: 'user', text: 'rejected' });
+  first.receive({ type: 'user', text: 'still-current' });
+  assert.equal(h.child.stdin.writes.length, 1);
+  assert.match(h.child.stdin.writes[0], /still-current/);
+  assert.equal(h.children.length, 1);
+  assert.equal(h.bridge.size(), 1);
+  assert.deepEqual(h.limiter.counts(), { total: 1, pty: 0, shell: 0, agent: 1 });
 });
 
 test('Agent pauses for socket backpressure, resumes below low water, and rechecks deadline', () => {

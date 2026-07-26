@@ -110,13 +110,17 @@ export function createAgentBridge({
     try { b.child.kill(signal); } catch { /* already gone */ }
   }
 
-  function unwireSocket(b) {
-    const binding = b.socketBinding;
-    b.socketBinding = null;
+  function unwireBinding(binding) {
     if (!binding) return;
     try { binding.ws.off('message', binding.onMessage); } catch { /* already gone */ }
     try { binding.ws.off('close', binding.onClose); } catch { /* already gone */ }
     try { binding.ws.off('error', binding.onError); } catch { /* already gone */ }
+  }
+
+  function unwireSocket(b) {
+    const binding = b.socketBinding;
+    b.socketBinding = null;
+    unwireBinding(binding);
   }
 
   function unwireChild(b) {
@@ -445,9 +449,9 @@ export function createAgentBridge({
       retireSocket(ws, 1011, 'session_exited');
       return;
     }
-    clearTimer(b, 'graceTimer');
-    unwireSocket(b);
-    b.ws = ws;
+    if (b.ws === ws && b.socketBinding?.ws === ws) return;
+    const previousWs = b.ws;
+    const previousBinding = b.socketBinding;
 
     const onMessage = (raw) => {
       if (b.closed || b.terminal || b.ws !== ws) return;
@@ -488,15 +492,35 @@ export function createAgentBridge({
       }, limits.graceMs);
       safeAudit('agent_detach', { id: b.session.id });
     };
-    const onError = () => finish(b, 'socket_error', { code: 1011 });
-    b.socketBinding = { ws, onMessage, onClose, onError };
+    const onError = () => {
+      if (b.closed || b.ws !== ws) return;
+      finish(b, 'socket_error', { code: 1011 });
+    };
+    const nextBinding = { ws, onMessage, onClose, onError };
     try {
       ws.on('message', onMessage);
       ws.on('close', onClose);
       ws.on('error', onError);
     } catch {
-      finish(b, 'socket_bind_failed', { code: 1011 });
+      unwireBinding(nextBinding);
+      retireSocket(ws, 1011, 'socket_bind_failed');
+      if (!previousBinding) {
+        finish(b, 'socket_bind_failed', { closeSocket: false });
+      }
       return;
+    }
+    if (b.closed) {
+      unwireBinding(nextBinding);
+      retireSocket(ws, 1011, 'session_exited');
+      return;
+    }
+
+    b.ws = ws;
+    b.socketBinding = nextBinding;
+    clearTimer(b, 'graceTimer');
+    if (previousBinding && previousWs !== ws) {
+      unwireBinding(previousBinding);
+      if (socketOpen(previousWs)) retireSocket(previousWs, 4001, 'replaced');
     }
     if (reattach) queueProtocol(b, { type: 'status', state: 'reattached' });
     if (b.closed) return;

@@ -162,3 +162,13 @@
   Agent/session suite passes all 47 tests, the full Hub suite passes all 207 tests, the focused
   Agent frontend suite passes all 12 tests, the full frontend passes all 63 tests, and typecheck
   plus the production build succeed.
+
+- `fix(agent): adopt reattached sockets transactionally`
+  Wire a replacement Agent WebSocket completely before promoting it, then remove every listener
+  from the previous transport and retire it with 4001 `replaced`. A throwing old close falls back
+  to terminate without interrupting queued-output drain through the new socket. Failed candidate
+  listener registration rolls back cleanly to the previous live client, same-socket attachment is
+  idempotent, and stale sockets cannot submit input. Deterministic repeated-takeover cleanup keeps
+  exactly one child, bridge, and limiter lease. The focused Agent/session suite passes all 50
+  tests, the full Hub suite passes all 210 tests, and the focused Agent frontend suite passes all
+  12 tests.
