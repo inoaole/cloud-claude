@@ -125,3 +125,10 @@
   messages. Real Bash injection/background regressions and deterministic boundary/error coverage
   pass all 33 focused shell tests and all 179 Hub tests; CommandChat passes all 5 focused tests,
   the frontend passes all 58 tests and typecheck, and the production build succeeds.
+
+- `fix(shell): correct Tailscale remote argv`
+  Remove the post-destination `--` that Tailscale SSH forwards as part of the remote command, so
+  Linux peers receive exactly `bash -l` while the user script remains stdin-only. Exact builder
+  coverage and a Tailscale-to-system-SSH forwarding model guard the argv and stdin boundary.
+  The focused shell suite passes all 34 tests, the full Hub suite passes all 180 tests, and the
+  focused CommandChat suite plus frontend typecheck pass unchanged.

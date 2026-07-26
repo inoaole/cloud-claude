@@ -760,10 +760,40 @@ test('buildShellCommand uses fixed argv and rejects argument injection', () => {
       sshUser: 'ubuntu',
       tailnet: 'node.tail',
     }),
-    { file: 'tailscale', args: ['ssh', 'ubuntu@node.tail', '--', 'bash', '-l'] },
+    { file: 'tailscale', args: ['ssh', 'ubuntu@node.tail', 'bash', '-l'] },
   );
   assert.throws(
     () => buildShellCommand({ role: 'device', connect: 'ssh', sshUser: '-root', sshHost: 'host' }),
     /unsafe/,
   );
+});
+
+test('Tailscale forwarding sends bash -l remotely and keeps the script on stdin', () => {
+  const child = new FakeChild();
+  let systemSsh;
+  const h = harness({
+    spawnCommand: (device) => {
+      const command = buildShellCommand(device);
+      assert.equal(command.file, 'tailscale');
+      const [subcommand, target, ...remoteCommand] = command.args;
+      assert.equal(subcommand, 'ssh');
+      systemSsh = { file: 'ssh', args: [target, ...remoteCommand] };
+      return child;
+    },
+  });
+
+  h.bridge(h.ws, {
+    id: 'linux-1',
+    role: 'device',
+    connect: 'tailscale-ssh',
+    sshUser: 'ubuntu',
+    tailnet: 'node.tail',
+  });
+  h.ws.receive({ type: 'run', id: 'run1', cmd: 'printf remote' });
+
+  assert.deepEqual(systemSsh, {
+    file: 'ssh',
+    args: ['ubuntu@node.tail', 'bash', '-l'],
+  });
+  assert.deepEqual(child.stdin.ends, ['printf remote']);
 });

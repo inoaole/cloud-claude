@@ -407,7 +407,7 @@ export function buildShellCommand(device, opts = {}) {
   if (device.connect === 'tailscale-ssh') {
     const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');
     const host = assertSafeArg(device.tailnet || device.sshHost, 'tailnet');
-    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, '--', 'bash', '-l'] };
+    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, 'bash', '-l'] };
   }
   const user = assertSafeArg(device.sshUser, 'sshUser');
   const host = assertSafeArg(device.sshHost || device.tailnet, 'sshHost');
