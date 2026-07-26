@@ -51,3 +51,14 @@
   after transport failure, and contain throwing close methods with terminate fallback. The focused
   manager and sanitizer suite passes all 40 tests, and the full Hub suite passes all 141 tests
   without open-handle warnings.
+
+## Task 5 — Hub PTY lifecycle integration
+
+- `refactor(hub): delegate terminal lifecycle to session manager`
+  Replace the inline WebSocket-to-PTY lifecycle with one process-wide relay limiter and PTY
+  manager, compose live and capture commands as fixed executable/argument arrays, and capture
+  scrollback through `execFile` without shell interpolation. SIGTERM and SIGINT now close all
+  managed PTYs before the HTTP server and exit only after the server close callback or a
+  five-second deadline. A child-process regression covers repeated graceful shutdown signals;
+  the focused terminal integration suite passes all 60 tests and the full Hub suite passes all
+  142 tests.

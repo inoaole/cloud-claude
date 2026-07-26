@@ -6,7 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
 import { config } from './config.js';
@@ -15,7 +15,9 @@ import {
   createSession, sessionValid, revokeSession, signSid, unsignSid,
 } from './auth.js';
 import { loadDevices, readTailnetStatus, probeAll } from './devices.js';
-import { issueWsToken, consumeWsToken, sweepTokens, buildCommand, originAllowed } from './pty.js';
+import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed } from './pty.js';
+import { createRelayLimiter } from './relay-limits.js';
+import { createPtySessionManager } from './pty-session.js';
 import { buildShellCommand, wrapCommand, matchSentinel, isValidRunId, SHELL_INIT } from './shell.js';
 import {
   createSession as createAgentSession, listSessions as listAgentSessions,
@@ -45,6 +47,24 @@ app.use(express.json({ limit: '4kb' }));
 function audit(event, extra = {}) {
   console.log(JSON.stringify({ t: new Date().toISOString(), event, ...extra }));
 }
+
+const relayLimiter = createRelayLimiter(config.relayLimits);
+const ptySessions = createPtySessionManager({
+  limiter: relayLimiter,
+  limits: config.ptyLimits,
+  audit,
+  spawnPty: ({ file, args }) => pty.spawn(file, args, {
+    name: 'xterm-color', cols: 80, rows: 24, cwd: process.env.HOME, env: process.env,
+  }),
+  capture: ({ file, args }) => new Promise((resolve, reject) => {
+    execFile(
+      file,
+      args,
+      { timeout: config.ptyLimits.connectMs, maxBuffer: 1024 * 1024 },
+      (err, stdout) => err ? reject(err) : resolve(stdout),
+    );
+  }),
+});
 
 function setSessionCookie(res, sid) {
   res.cookie(COOKIE, signSid(sid, config.sessionSecret), {
@@ -280,45 +300,14 @@ server.on('upgrade', async (req, socket, head) => {
   }
 });
 
-// Bridge a WS to a node-pty running ssh→tmux. Client→server = JSON control frames
-// ({type:'stdin'|'resize'}); server→client = raw pty bytes (binary). Sprint 4 adds grace,
-// backpressure, OSC-52 strip and resource caps — here we just prove the pipe.
+// Delegate the PTY lifecycle to the process-wide manager so reconnects share one session.
 function bridgePty(ws, device) {
-  let term;
-  try {
-    const { file, args } = buildCommand(device, {
-      hubKeyPath: config.hubKeyPath,
-      macTmuxPath: config.macTmuxPath,
-      session: config.ptySession,
-    });
-    term = pty.spawn(file, args, {
-      name: 'xterm-color', cols: 80, rows: 24, cwd: process.env.HOME, env: process.env,
-    });
-  } catch (err) {
-    audit('pty_spawn_error', { device: device.id, msg: String(err?.message || err) });
-    ws.close(1011, 'spawn failed');
-    return;
-  }
-  const openedAt = Date.now();
-  audit('pty_open', { device: device.id });
-
-  term.onData((data) => { if (ws.readyState === ws.OPEN) ws.send(data); });
-  term.onExit(({ exitCode }) => {
-    audit('pty_exit', { device: device.id, exitCode });
-    if (ws.readyState === ws.OPEN) ws.close(1000, 'session ended');
-  });
-
-  ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(raw.toString()); } catch { return; }
-    if (msg.type === 'stdin' && typeof msg.data === 'string') term.write(msg.data);
-    else if (msg.type === 'resize' && msg.cols > 0 && msg.rows > 0) {
-      term.resize(Math.min(msg.cols, 500), Math.min(msg.rows, 300));
-    }
-  });
-  ws.on('close', () => {
-    try { term.kill(); } catch { /* already gone */ }
-    audit('pty_close', { device: device.id, seconds: Math.round((Date.now() - openedAt) / 1000) });
+  const commands = buildPtyCommands(device, config);
+  void ptySessions.attach({
+    ws,
+    device,
+    command: commands.live,
+    captureCommand: commands.capture,
   });
 }
 
@@ -472,3 +461,18 @@ server.listen(config.port, () => {
   console.log(`[hub] listening on :${config.port} (tz=${config.tz}, log=${config.logLevel})`);
   console.log(`[hub] front with:  sudo tailscale serve --bg ${config.port}`);
 });
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  ptySessions.closeAll();
+  const hardDeadline = setTimeout(() => process.exit(1), 5_000);
+  server.close(() => {
+    clearTimeout(hardDeadline);
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
