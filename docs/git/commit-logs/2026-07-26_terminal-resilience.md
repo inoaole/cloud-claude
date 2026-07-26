@@ -132,3 +132,19 @@
   coverage and a Tailscale-to-system-SSH forwarding model guard the argv and stdin boundary.
   The focused shell suite passes all 34 tests, the full Hub suite passes all 180 tests, and the
   focused CommandChat suite plus frontend typecheck pass unchanged.
+
+## Task 8 — Agent limits without event loss
+
+- `feat(agent): apply bounded lossless output flow control`
+  Move Agent lifecycle ownership into a dependency-injected bridge that acquires the shared
+  Agent relay lease before spawn and releases it exactly once across exit, deletion, grace,
+  idle, admission, spawn, stream, socket, send, pause, and resume paths. Enforce exact 64 KiB
+  UTF-8 prompts, bounded raw frames, independent 64 MiB raw and serialized lifetime output
+  accounting, and ordered byte-counted replay without dropping protocol events. Pause stdout
+  while detached or above fixed 256 KiB backpressure, drain below 64 KiB on unrefed 25 ms polls,
+  and terminate the process group after ten blocked seconds with a specific status. Completed
+  results enter a 30-minute idle state that valid input clears; expiry reports `idle_timeout`.
+  Agent stderr audits now contain byte metadata only. Deterministic lifecycle tests cover exact
+  boundaries, split multibyte output, reconnect ordering, deadline rechecks, reentrant callbacks,
+  and cleanup races. The focused Agent/session tests, all 198 Hub tests, focused Agent frontend
+  tests, all 58 frontend tests, and frontend typecheck pass.

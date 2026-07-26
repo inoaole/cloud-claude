@@ -24,14 +24,11 @@ import {
   createSession as createAgentSession, listSessions as listAgentSessions,
   getSession as getAgentSession, removeSession as removeAgentSession, setStatus as setAgentStatus,
 } from './sessions.js';
-import { assertCwd, buildAgentCommand, mapEvent, wrapUserMessage } from './agent.js';
+import { assertCwd, buildAgentCommand, createAgentBridge } from './agent.js';
 import { openDb, insertEvents, queryTimeline } from './db.js';
 import { handleIngest } from './ingest.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
-
-// Live agent bridges keyed by session id: { child, ws, buf, lineBuf, graceTimer }.
-const agentBridges = new Map();
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -77,6 +74,18 @@ const bridgeShell = createShellBridge({
   audit,
   spawnCommand: (device) => {
     const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
+    return spawn(file, args, { env: process.env, detached: true });
+  },
+});
+const bridgeAgent = createAgentBridge({
+  limiter: relayLimiter,
+  audit,
+  setStatus: setAgentStatus,
+  spawnAgent: (device, session) => {
+    const { file, args } = buildAgentCommand(device, session.cwd, {
+      hubKeyPath: config.hubKeyPath,
+      permissionMode: 'acceptEdits',
+    });
     return spawn(file, args, { env: process.env, detached: true });
   },
 });
@@ -238,8 +247,7 @@ app.post('/sessions', requireAuth, async (req, res) => {
 app.delete('/sessions/:id', requireAuth, (req, res) => {
   const { id } = req.params;
   if (!getAgentSession(id)) return res.status(404).json({ error: 'unknown_session' });
-  const bridge = agentBridges.get(id);
-  if (bridge) { killAgentChild(bridge); agentBridges.delete(id); }
+  bridgeAgent.deleteSession(id);
   removeAgentSession(id);
   audit('session_kill', { id });
   res.status(204).end();
@@ -315,104 +323,6 @@ server.on('upgrade', async (req, socket, head) => {
   }
 });
 
-// ── Agent bridge: phone ⟷ hub ⟷ ssh ⟷ `claude -p` stream-json ─────────────────
-// Client→server: {type:'user',text} · {type:'stop'}. Server→client: mapped claude events
-// ({assistant,tool_use,tool_result,result,status,...}). Keep-alive: on WS close the child lives
-// ~45s (output buffered) so a reconnect re-attaches the same stream (T-B). Kill = SIGTERM the
-// process group (setsid on Linux, ssh -tt SIGHUP on Mac). Backpressure = bounded disconnect buffer.
-const AGENT_GRACE_MS = 45_000;
-
-function killAgentChild(b) {
-  if (!b?.child) return;
-  try { process.kill(-b.child.pid, 'SIGTERM'); } catch { try { b.child.kill('SIGTERM'); } catch { /* gone */ } }
-}
-
-function deliverAgent(b, msg) {
-  if (b.ws && b.ws.readyState === b.ws.OPEN) b.ws.send(msg);
-  else { b.buf.push(msg); if (b.buf.length > 500) b.buf.shift(); } // bounded (codex #8)
-}
-
-function onAgentStdout(b, chunk) {
-  b.lineBuf += chunk.toString('utf8');
-  let nl;
-  while ((nl = b.lineBuf.indexOf('\n')) >= 0) {
-    const line = b.lineBuf.slice(0, nl);
-    b.lineBuf = b.lineBuf.slice(nl + 1);
-    if (!line.trim()) continue;
-    let evt;
-    try { evt = JSON.parse(line); } catch { continue; } // malformed line → skip (codex #17)
-    for (const wsEvt of mapEvent(evt)) deliverAgent(b, JSON.stringify(wsEvt));
-  }
-  if (b.lineBuf.length > 1_000_000) b.lineBuf = b.lineBuf.slice(-4096); // huge unterminated line cap
-}
-
-function wireAgentWs(ws, b, session) {
-  ws.on('message', (raw) => {
-    let m; try { m = JSON.parse(raw.toString()); } catch { return; }
-    if (m.type === 'user' && typeof m.text === 'string') {
-      try { b.child.stdin.write(wrapUserMessage(m.text)); } catch { /* child gone */ }
-    } else if (m.type === 'stop') {
-      try { process.kill(-b.child.pid, 'SIGINT'); } catch { try { b.child.kill('SIGINT'); } catch { /* gone */ } }
-      audit('agent_stop', { id: session.id });
-    }
-  });
-  ws.on('close', () => {
-    if (b.ws !== ws) return; // superseded by a reattach — ignore the old socket
-    b.ws = null;
-    b.graceTimer = setTimeout(() => {
-      killAgentChild(b); agentBridges.delete(session.id); setAgentStatus(session.id, 'exited');
-      audit('agent_grace_kill', { id: session.id });
-    }, AGENT_GRACE_MS);
-    audit('agent_detach', { id: session.id });
-  });
-}
-
-function bridgeAgent(ws, device, session) {
-  const existing = agentBridges.get(session.id);
-  if (existing && existing.child && existing.child.exitCode == null) {
-    // Reattach (keep-alive): cancel the grace kill, swap the socket, flush the buffer.
-    clearTimeout(existing.graceTimer); existing.graceTimer = null;
-    existing.ws = ws;
-    ws.send(JSON.stringify({ type: 'status', state: 'reattached' }));
-    for (const m of existing.buf) ws.send(m);
-    existing.buf = [];
-    audit('agent_reattach', { id: session.id });
-    wireAgentWs(ws, existing, session);
-    return;
-  }
-  let child;
-  try {
-    const { file, args } = buildAgentCommand(device, session.cwd, {
-      hubKeyPath: config.hubKeyPath, permissionMode: 'acceptEdits',
-    });
-    child = spawn(file, args, { env: process.env, detached: true }); // own process group for group-kill
-  } catch (err) {
-    audit('agent_spawn_error', { id: session.id, msg: String(err?.message || err) });
-    setAgentStatus(session.id, 'error');
-    try { ws.send(JSON.stringify({ type: 'error', reason: 'spawn' })); } catch { /* noop */ }
-    ws.close(1011, 'spawn failed');
-    return;
-  }
-  const b = { child, ws, buf: [], lineBuf: '', graceTimer: null };
-  agentBridges.set(session.id, b);
-  setAgentStatus(session.id, 'running');
-  audit('agent_open', { id: session.id, device: device.id });
-
-  child.stdout.on('data', (c) => onAgentStdout(b, c));
-  child.stderr.on('data', (c) => audit('agent_stderr', { id: session.id, msg: c.toString('utf8').slice(0, 200) }));
-  child.on('exit', (code) => {
-    setAgentStatus(session.id, 'exited');
-    // b.ws is null once the socket has detached — guard before touching its statics (this
-    // unguarded `b.ws.OPEN` on a null ws crashed the whole hub when a child exited post-detach).
-    if (b.ws && b.ws.readyState === b.ws.OPEN) b.ws.send(JSON.stringify({ type: 'exit', code }));
-    if (b.graceTimer) clearTimeout(b.graceTimer);
-    agentBridges.delete(session.id);
-    audit('agent_exit', { id: session.id, code });
-  });
-
-  wireAgentWs(ws, b, session);
-}
-
 server.listen(config.port, () => {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.port;
@@ -422,7 +332,14 @@ server.listen(config.port, () => {
 
 const shutdown = createShutdownHandler({
   server,
-  ptySessions,
+  ptySessions: {
+    closeAll() {
+      let error;
+      try { ptySessions.closeAll(); } catch (caught) { error = caught; }
+      try { bridgeAgent.closeAll(); } catch (caught) { error ??= caught; }
+      if (error) throw error;
+    },
+  },
   exit: (code) => process.exit(code),
 });
 
