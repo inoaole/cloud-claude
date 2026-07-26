@@ -148,3 +148,17 @@
   boundaries, split multibyte output, reconnect ordering, deadline rechecks, reentrant callbacks,
   and cleanup races. The focused Agent/session tests, all 198 Hub tests, focused Agent frontend
   tests, all 58 frontend tests, and frontend typecheck pass.
+
+- `fix(agent): drain terminal events before exit`
+  Delay terminal cleanup until child stdout end/close flushes the streaming decoder and every
+  ordered result/output plus exit event drains through the single byte-accounted protocol queue.
+  Preserve the full 45-second detach grace at low volume, apply strict high/low watermark
+  equality, retain the bridge and lease through terminal backpressure, and force ordered terminal
+  delivery with safe close fallback at the blocked deadline. Bound raw Agent frames at exactly
+  65,536 bytes and route reattach, spawn-error, status, and exit messages through the same queue.
+  AgentChat now finalizes active turns with fixed local output-limit, slow-client, idle-timeout,
+  process-exit, and socket-close messages while preserving completed turns. A final regression
+  covers stdout ending before child exit while a backed-up socket later drains. The focused
+  Agent/session suite passes all 47 tests, the full Hub suite passes all 207 tests, the focused
+  Agent frontend suite passes all 12 tests, the full frontend passes all 63 tests, and typecheck
+  plus the production build succeed.

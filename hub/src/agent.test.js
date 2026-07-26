@@ -33,8 +33,12 @@ test('agentPromptFits caps UTF-8 bytes at the exact boundary', () => {
 
 test('queueAgentMessage never drops and signals pause at high water', () => {
   const b = { ws: null, buf: [], bufferedBytes: 0, outputBytes: 0 };
-  assert.equal(queueAgentMessage(b, '12345', { highWaterBytes: 4, outputBytes: 100 }), 'pause');
-  assert.deepEqual(b.buf, ['12345']);
+  assert.equal(queueAgentMessage(b, '1234', { highWaterBytes: 4, outputBytes: 100 }), 'pause');
+  assert.deepEqual(b.buf, ['1234']);
+  assert.equal(b.bufferedBytes, 4);
+  assert.equal(b.outputBytes, 4);
+  assert.equal(queueAgentMessage(b, '5', { highWaterBytes: 100, outputBytes: 100 }), 'queued');
+  assert.deepEqual(b.buf, ['1234', '5']);
   assert.equal(b.bufferedBytes, 5);
   assert.equal(b.outputBytes, 5);
 });
@@ -177,6 +181,11 @@ class FakeChild extends EventEmitter {
     this.exitCode = code;
     this.emit('exit', code, null);
   }
+
+  endStdout() {
+    this.stdout.emit('end');
+    this.stdout.emit('close');
+  }
 }
 
 function bridgeHarness(overrides = {}) {
@@ -230,7 +239,7 @@ function bridgeHarness(overrides = {}) {
 
 test('Agent bridge constants are fixed and shell-independent', () => {
   assert.equal(AGENT_PROMPT_BYTES, 65_536);
-  assert.equal(AGENT_FRAME_BYTES, 512 * 1024);
+  assert.equal(AGENT_FRAME_BYTES, 65_536);
   assert.equal(AGENT_OUTPUT_BYTES, 64 * 1024 * 1024);
   assert.equal(AGENT_HIGH_WATER_BYTES, 256 * 1024);
   assert.equal(AGENT_LOW_WATER_BYTES, 64 * 1024);
@@ -252,7 +261,7 @@ test('Agent limiter rejects overload before spawn with 4006', () => {
 test('Agent input uses exact UTF-8 prompt and raw-frame limits', () => {
   const h = bridgeHarness();
   const ws = h.connect();
-  ws.receive({ type: 'user', text: '😀'.repeat(16_384) });
+  ws.receive({ type: 'user', text: '😀'.repeat(16_000) });
   assert.equal(h.child.stdin.writes.length, 1);
   assert.match(h.child.stdin.writes[0], /"type":"user"/);
 
@@ -265,30 +274,132 @@ test('Agent input uses exact UTF-8 prompt and raw-frame limits', () => {
   const ws2 = h2.connect();
   ws2.receive(Buffer.alloc(AGENT_FRAME_BYTES + 1, 0x20));
   assert.deepEqual(ws2.closes.at(-1), { code: 1009, reason: 'input_too_large' });
+
+  const h3 = bridgeHarness();
+  const ws3 = h3.connect();
+  const envelope = Buffer.from(JSON.stringify({ type: 'user', text: 'a'.repeat(65_536) }));
+  assert.ok(envelope.length > AGENT_FRAME_BYTES);
+  ws3.receive(envelope);
+  assert.deepEqual(ws3.closes.at(-1), { code: 1009, reason: 'input_too_large' });
+
+  const h4 = bridgeHarness();
+  const ws4 = h4.connect();
+  ws4.receive(Buffer.alloc(AGENT_FRAME_BYTES, 0x20));
+  assert.equal(ws4.closes.length, 0, 'exact binary frame cap is accepted before parsing');
 });
 
 test('Agent output is lossless and ordered across detach and reconnect', () => {
   const h = bridgeHarness({ highWaterBytes: 4, lowWaterBytes: 2 });
   const ws = h.connect();
   ws.closeFromClient();
-  assert.equal(h.child.stdout.paused, true);
+  assert.equal(h.child.stdout.paused, false);
   h.child.stdout.emit('data', Buffer.from('{"type":"assistant","message":{"content":[{"type":"text","text":"one"}]}}\n'));
+  assert.equal(h.child.stdout.paused, true);
   h.child.stdout.emit('data', Buffer.from('{"type":"assistant","message":{"content":[{"type":"text","text":"two"}]}}\n'));
   const ws2 = h.connect();
   assert.deepEqual(ws2.sent.map((m) => m.type === 'status' ? m.state : m.text), [
-    'reattached', 'one', 'two',
+    'one', 'two', 'reattached',
   ]);
   assert.equal(h.child.stdout.paused, false);
   assert.equal(h.spawned.length, 1);
 });
 
-test('Agent pauses for socket backpressure, resumes below low water, and rechecks deadline', () => {
+test('Detached low-volume Agent remains alive for the full grace window', () => {
+  const h = bridgeHarness({ graceMs: 450, blockedMs: 100, highWaterBytes: 100 });
+  const ws = h.connect();
+  ws.closeFromClient();
+  assert.equal(h.child.stdout.paused, false);
+  h.clock.advance(100);
+  assert.equal(h.child.killCalls.length, 0, 'detach alone does not start blocked timeout');
+  h.clock.advance(349);
+  assert.equal(h.child.killCalls.length, 0);
+  h.clock.advance(1);
+  assert.equal(h.child.killCalls.length, 1);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('Child exit waits for late stdout result and closes after ordered result then exit', () => {
+  const h = bridgeHarness();
+  const ws = h.connect();
+  h.child.exit(7);
+  assert.deepEqual(ws.sent, []);
+  assert.equal(h.bridge.size(), 1);
+  assert.deepEqual(h.limiter.counts(), { total: 1, pty: 0, shell: 0, agent: 1 });
+
+  h.child.stdout.emit('data', Buffer.from('{"type":"result","is_error":false,"result":"late"}\n'));
+  h.child.endStdout();
+
+  assert.deepEqual(ws.sent, [
+    { type: 'result', ok: true, ms: null, text: 'late' },
+    { type: 'exit', code: 7, signal: null },
+  ]);
+  assert.deepEqual(ws.closes, [{ code: 1000, reason: 'agent_exited' }]);
+  assert.equal(h.bridge.size(), 0);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('Child exit flushes a final unterminated multibyte JSONL event before exit', () => {
+  const h = bridgeHarness();
+  const ws = h.connect();
+  const raw = Buffer.from('{"type":"assistant","message":{"content":[{"type":"text","text":"tail 😀"}]}}');
+  const emoji = raw.indexOf(Buffer.from('😀'));
+  h.child.stdout.emit('data', raw.subarray(0, emoji + 2));
+  h.child.exit(0);
+  h.child.stdout.emit('data', raw.subarray(emoji + 2));
+  h.child.endStdout();
+  assert.deepEqual(ws.sent, [
+    { type: 'assistant', text: 'tail 😀' },
+    { type: 'exit', code: 0, signal: null },
+  ]);
+});
+
+test('Exited Agent remains reachable while backed up and retires only after queued drain', () => {
   const h = bridgeHarness({ highWaterBytes: 8, lowWaterBytes: 2, blockedMs: 100 });
   const ws = h.connect();
   ws.bufferedAmount = 9;
+  h.child.exit(0);
+  h.child.stdout.emit('data', Buffer.from('{"type":"result","is_error":false,"result":"done"}\n'));
+  h.child.endStdout();
+  assert.deepEqual(ws.sent, []);
+  assert.equal(h.bridge.size(), 1);
+  assert.deepEqual(h.limiter.counts(), { total: 1, pty: 0, shell: 0, agent: 1 });
+  assert.deepEqual(ws.closes, []);
+
+  ws.bufferedAmount = 0;
+  h.clock.advance(AGENT_DRAIN_POLL_MS);
+  assert.deepEqual(ws.sent, [
+    { type: 'result', ok: true, ms: null, text: 'done' },
+    { type: 'exit', code: 0, signal: null },
+  ]);
+  assert.deepEqual(ws.closes, [{ code: 1000, reason: 'agent_exited' }]);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('Reattach status uses the ordered accounting queue', () => {
+  const h = bridgeHarness();
+  const ws = h.connect();
+  ws.closeFromClient();
+  const ws2 = h.connect();
+  assert.deepEqual(ws2.sent, [{ type: 'status', state: 'reattached' }]);
+  h.bridge.deleteSession(h.session.id);
+  const close = h.audits.find(({ event }) => event === 'agent_close');
+  assert.equal(
+    close.metadata.outputBytes,
+    Buffer.byteLength(JSON.stringify({ type: 'status', state: 'reattached' })),
+  );
+});
+
+test('Agent pauses for socket backpressure, resumes below low water, and rechecks deadline', () => {
+  const h = bridgeHarness({ highWaterBytes: 8, lowWaterBytes: 2, blockedMs: 100 });
+  const ws = h.connect();
+  ws.bufferedAmount = 8;
   h.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
   assert.equal(h.child.stdout.paused, true);
   assert.deepEqual(ws.sent, [], 'already-backed-up sockets retain new events in the Agent queue');
+  ws.bufferedAmount = 2;
+  h.clock.advance(AGENT_DRAIN_POLL_MS);
+  assert.equal(h.child.stdout.paused, true, 'low-water equality remains paused');
+  assert.deepEqual(ws.sent, []);
   ws.bufferedAmount = 1;
   h.clock.advance(AGENT_DRAIN_POLL_MS);
   assert.deepEqual(ws.sent, [{ type: 'status', state: 'ready' }]);
@@ -299,6 +410,28 @@ test('Agent pauses for socket backpressure, resumes below low water, and recheck
   ws.bufferedAmount = 1;
   h.clock.advance(100);
   assert.equal(h.child.killCalls.length, 0, 'deadline recheck observes drained socket');
+});
+
+test('Stdout end before child exit still observes a later socket drain', () => {
+  const h = bridgeHarness({ highWaterBytes: 8, lowWaterBytes: 2, blockedMs: 100 });
+  const ws = h.connect();
+  ws.bufferedAmount = 8;
+  h.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}'));
+  h.child.endStdout();
+  assert.deepEqual(ws.sent, []);
+
+  ws.bufferedAmount = 0;
+  h.clock.advance(AGENT_DRAIN_POLL_MS);
+  assert.deepEqual(ws.sent, [{ type: 'status', state: 'ready' }]);
+  assert.equal(h.child.killCalls.length, 0);
+
+  h.child.exit(0);
+  assert.deepEqual(ws.sent, [
+    { type: 'status', state: 'ready' },
+    { type: 'exit', code: 0, signal: null },
+  ]);
+  assert.deepEqual(ws.closes, [{ code: 1000, reason: 'agent_exited' }]);
+  assert.equal(h.clock.tasks.size, 0);
 });
 
 test('Agent terminates a process group after the blocked deadline', () => {
@@ -323,7 +456,8 @@ test('Agent caps both raw stdout and serialized protocol output cumulatively', (
   const h2 = bridgeHarness({ outputBytes: 20 });
   const ws2 = h2.connect();
   h2.child.stdout.emit('data', Buffer.from('{"type":"assistant","message":{"content":[{"type":"text","text":"😀😀"}]}}\n'));
-  assert.deepEqual(ws2.sent.at(-1), { type: 'status', state: 'output_limit' });
+  assert.deepEqual(ws2.sent, [], 'cap status is not recursively forced past the serialized cap');
+  assert.deepEqual(ws2.closes.at(-1), { code: 4003, reason: 'output_limit' });
 });
 
 test('Agent preserves split multibyte stdout and accounts raw and serialized bytes exactly once', () => {
@@ -363,7 +497,7 @@ test('Agent lease releases once on exit, delete, grace, and spawn failure races'
   for (const target of ['exit', 'delete', 'grace']) {
     const h = bridgeHarness({ graceMs: 50 });
     const ws = h.connect();
-    if (target === 'exit') h.child.exit(0);
+    if (target === 'exit') { h.child.exit(0); h.child.endStdout(); }
     if (target === 'delete') h.bridge.deleteSession(h.session.id);
     if (target === 'grace') { ws.closeFromClient(); h.clock.advance(50); }
     h.child.exit(0);
@@ -378,19 +512,67 @@ test('Agent lease releases once on exit, delete, grace, and spawn failure races'
   assert.deepEqual(ws.closes, [{ code: 1011, reason: 'spawn_failed' }]);
   assert.deepEqual(failed.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
   assert.equal(JSON.stringify(failed.audits).includes('secret spawn failure'), false);
+  assert.equal(
+    failed.audits.find(({ event }) => event === 'agent_close').metadata.outputBytes,
+    Buffer.byteLength(JSON.stringify({ type: 'error', reason: 'spawn' })),
+  );
 });
 
-test('A stale child exit cannot overwrite a replacement bridge status', () => {
+test('Detached high-water output starts the blocked deadline without event loss', () => {
+  const h = bridgeHarness({ graceMs: 450, blockedMs: 100, highWaterBytes: 8, lowWaterBytes: 2 });
+  const ws = h.connect();
+  ws.closeFromClient();
+  h.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
+  assert.equal(h.child.stdout.paused, true);
+  h.clock.advance(99);
+  assert.equal(h.child.killCalls.length, 0);
+  h.clock.advance(1);
+  assert.equal(h.child.killCalls.length, 1);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('Backed-up terminal exit force-drains in order at blocked deadline', () => {
+  const h = bridgeHarness({ blockedMs: 100, highWaterBytes: 8, lowWaterBytes: 2 });
+  const ws = h.connect();
+  ws.bufferedAmount = 8;
+  h.child.stdout.emit('data', Buffer.from('{"type":"result","is_error":false,"result":"done"}\n'));
+  h.child.exit(0);
+  h.child.endStdout();
+  h.clock.advance(100);
+  assert.deepEqual(ws.sent, [
+    { type: 'result', ok: true, ms: null, text: 'done' },
+    { type: 'exit', code: 0, signal: null },
+    { type: 'status', state: 'client_too_slow' },
+  ]);
+  assert.deepEqual(ws.closes, [{ code: 4005, reason: 'client_too_slow' }]);
+  assert.equal(h.clock.tasks.size, 0);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('Natural terminal close falls back to terminate and releases once', () => {
+  const h = bridgeHarness();
+  const ws = new FakeWs();
+  ws.close = () => { throw new Error('close failed'); };
+  h.connect(ws);
+  h.child.exit(0);
+  h.child.endStdout();
+  assert.equal(ws.terminated, true);
+  assert.equal(h.clock.tasks.size, 0);
+  assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+});
+
+test('An exiting child remains authoritative until stdout drain completes', () => {
   const h = bridgeHarness();
   h.connect();
   const stale = h.child;
   stale.exitCode = 0;
   h.connect();
-  assert.equal(h.children.length, 2);
-  assert.deepEqual(h.limiter.counts(), { total: 2, pty: 0, shell: 0, agent: 2 });
+  assert.equal(h.children.length, 1, 'exiting bridge remains authoritative until stdout drains');
+  assert.deepEqual(h.limiter.counts(), { total: 1, pty: 0, shell: 0, agent: 1 });
   stale.emit('exit', 0, null);
-  assert.deepEqual(h.statuses.at(-1), { id: 'session-1', status: 'running' });
-  assert.equal(h.bridge.deleteSession(h.session.id), true);
+  stale.endStdout();
+  assert.deepEqual(h.statuses.at(-1), { id: 'session-1', status: 'exited' });
+  assert.equal(h.bridge.deleteSession(h.session.id), false);
   assert.deepEqual(h.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
 });
 
@@ -416,8 +598,10 @@ test('Agent contains send, pause, resume, stdin, socket, and child errors withou
     } else if (failure === 'pause') {
       h.child.stdout.throwPause = true;
       ws.closeFromClient();
+      h.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
     } else if (failure === 'resume') {
       ws.closeFromClient();
+      h.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
       h.child.stdout.throwResume = true;
       h.connect();
     } else if (failure === 'stdin') {
@@ -448,21 +632,31 @@ test('Agent send, pause, and resume callbacks are safe when they reenter lifecyc
   sendRace.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
   const replacement = sendRace.connect();
   assert.deepEqual(replacement.sent, [
-    { type: 'status', state: 'reattached' },
     { type: 'status', state: 'ready' },
+    { type: 'status', state: 'reattached' },
   ]);
 
-  const pauseRace = bridgeHarness();
+  const pauseRace = bridgeHarness({ highWaterBytes: 1, lowWaterBytes: 1 });
   const pauseWs = pauseRace.connect();
-  pauseRace.child.stdout.pause = () => pauseRace.child.exit(0);
+  pauseWs.bufferedAmount = 1;
+  pauseRace.child.stdout.pause = () => {
+    pauseWs.bufferedAmount = 0;
+    pauseRace.child.exit(0);
+    pauseRace.child.endStdout();
+  };
+  pauseRace.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
   pauseWs.closeFromClient();
   assert.deepEqual(pauseRace.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
   assert.equal(pauseRace.clock.tasks.size, 0);
 
-  const resumeRace = bridgeHarness();
+  const resumeRace = bridgeHarness({ highWaterBytes: 1, lowWaterBytes: 1 });
   const resumeWs = resumeRace.connect();
   resumeWs.closeFromClient();
-  resumeRace.child.stdout.resume = () => resumeRace.child.exit(0);
+  resumeRace.child.stdout.emit('data', Buffer.from('{"type":"system","subtype":"init"}\n'));
+  resumeRace.child.stdout.resume = () => {
+    resumeRace.child.exit(0);
+    resumeRace.child.endStdout();
+  };
   resumeRace.connect();
   assert.deepEqual(resumeRace.limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
   assert.equal(resumeRace.clock.tasks.size, 0);

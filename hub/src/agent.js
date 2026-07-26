@@ -6,7 +6,7 @@ import { assertSafeArg } from './pty.js';
 import { StringDecoder } from 'node:string_decoder';
 
 export const AGENT_PROMPT_BYTES = 65_536;
-export const AGENT_FRAME_BYTES = 512 * 1024;
+export const AGENT_FRAME_BYTES = 65_536;
 export const AGENT_OUTPUT_BYTES = 64 * 1024 * 1024;
 export const AGENT_HIGH_WATER_BYTES = 256 * 1024;
 export const AGENT_LOW_WATER_BYTES = 64 * 1024;
@@ -26,7 +26,7 @@ export function queueAgentMessage(b, msg, limits) {
   b.buf.push(msg);
   b.bufferedBytes += bytes;
   b.outputBytes += bytes;
-  return b.bufferedBytes > limits.highWaterBytes ? 'pause' : 'queued';
+  return b.bufferedBytes >= limits.highWaterBytes ? 'pause' : 'queued';
 }
 
 function retireSocket(ws, code, reason) {
@@ -121,6 +121,8 @@ export function createAgentBridge({
 
   function unwireChild(b) {
     try { b.child?.stdout?.off('data', b.onStdout); } catch { /* already gone */ }
+    try { b.child?.stdout?.off('end', b.onStdoutEnd); } catch { /* already gone */ }
+    try { b.child?.stdout?.off('close', b.onStdoutEnd); } catch { /* already gone */ }
     try { b.child?.stdout?.off('error', b.onStreamError); } catch { /* already gone */ }
     try { b.child?.stderr?.off('data', b.onStderr); } catch { /* already gone */ }
     try { b.child?.stderr?.off('error', b.onStreamError); } catch { /* already gone */ }
@@ -129,22 +131,10 @@ export function createAgentBridge({
     try { b.child?.off('error', b.onChildError); } catch { /* already gone */ }
   }
 
-  function sendControl(b, message) {
-    if (!socketOpen(b.ws)) return false;
-    try {
-      const activeWs = b.ws;
-      activeWs.send(JSON.stringify(message));
-      return !b.closed && b.ws === activeWs;
-    } catch {
-      return false;
-    }
-  }
-
   function finish(b, reason, {
     code = null,
     closeSocket = true,
     kill = true,
-    statusEvent = null,
   } = {}) {
     if (b.closed) return;
     b.closed = true;
@@ -152,9 +142,6 @@ export function createAgentBridge({
     clearTimer(b, 'idleTimer');
     clearTimer(b, 'drainTimer');
     clearTimer(b, 'blockedTimer');
-    if (statusEvent && socketOpen(b.ws)) {
-      try { b.ws.send(JSON.stringify({ type: 'status', state: statusEvent })); } catch { /* close below */ }
-    }
     unwireSocket(b);
     unwireChild(b);
     if (kill) signalChild(b, 'SIGTERM', true);
@@ -176,6 +163,24 @@ export function createAgentBridge({
     });
   }
 
+  function startBlockedTimer(b) {
+    if (b.closed || b.blockedTimer != null) return;
+    b.blockedTimer = schedule(() => {
+      b.blockedTimer = null;
+      if (b.closed) return;
+      if (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes) {
+        flush(b);
+      }
+      if (b.terminal) {
+        maybeFinalizeTerminal(b);
+        if (b.closed) return;
+      } else if (resume(b)) {
+        return;
+      }
+      terminateWithStatus(b, 'client_too_slow', 4005);
+    }, limits.blockedMs);
+  }
+
   function canResume(b) {
     return socketOpen(b.ws)
       && b.bufferedBytes < limits.lowWaterBytes
@@ -184,6 +189,11 @@ export function createAgentBridge({
 
   function resume(b) {
     if (b.closed || !b.paused || !canResume(b)) return false;
+    if (b.stdoutEnded) {
+      b.paused = false;
+      clearTimer(b, 'blockedTimer');
+      return true;
+    }
     try {
       const activeChild = b.child;
       activeChild.stdout.resume();
@@ -199,19 +209,27 @@ export function createAgentBridge({
   }
 
   function pollDrain(b) {
-    if (b.closed || !b.paused || b.drainTimer != null) return;
+    if (b.closed || (!b.paused && !b.terminal) || b.drainTimer != null) return;
     b.drainTimer = schedule(() => {
       b.drainTimer = null;
-      if (b.closed || !b.paused) return;
+      if (b.closed || (!b.paused && !b.terminal)) return;
       if (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes) {
         flush(b);
       }
-      if (!resume(b)) pollDrain(b);
+      if (b.paused) resume(b);
+      if (b.terminal) maybeFinalizeTerminal(b);
+      if (!b.closed && (b.paused || b.terminal)) pollDrain(b);
     }, AGENT_DRAIN_POLL_MS);
   }
 
   function pause(b) {
     if (b.closed || b.paused) return;
+    if (b.stdoutEnded) {
+      b.paused = true;
+      startBlockedTimer(b);
+      pollDrain(b);
+      return;
+    }
     try {
       const activeChild = b.child;
       activeChild.stdout.pause();
@@ -222,40 +240,20 @@ export function createAgentBridge({
       return;
     }
     pollDrain(b);
-    b.blockedTimer = schedule(() => {
-      b.blockedTimer = null;
-      if (b.closed || !b.paused) return;
-      if (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes) {
-        flush(b);
-      }
-      if (resume(b)) return;
-      finish(b, 'client_too_slow', {
-        code: 4005,
-        statusEvent: 'client_too_slow',
-      });
-    }, limits.blockedMs);
+    startBlockedTimer(b);
   }
 
   function applyBackpressure(b) {
+    if (b.closed || b.paused) return;
     if (
-      b.closed
-      || b.paused
-      || !b.ws
-      || b.bufferedBytes > limits.highWaterBytes
-      || (Number(b.ws.bufferedAmount) || 0) > limits.highWaterBytes
-    ) {
-      if (!b.closed && !b.paused && (
-        !b.ws
-        || b.bufferedBytes > limits.highWaterBytes
-        || (Number(b.ws?.bufferedAmount) || 0) > limits.highWaterBytes
-      )) pause(b);
-      return;
-    }
+      b.bufferedBytes >= limits.highWaterBytes
+      || (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) >= limits.highWaterBytes)
+    ) pause(b);
   }
 
-  function flush(b) {
+  function flush(b, force = false) {
     if (b.closed || !socketOpen(b.ws) || b.flushing || b.buf.length === 0) return;
-    if ((Number(b.ws.bufferedAmount) || 0) > limits.highWaterBytes) {
+    if (!force && (Number(b.ws.bufferedAmount) || 0) >= limits.highWaterBytes) {
       pause(b);
       return;
     }
@@ -270,7 +268,7 @@ export function createAgentBridge({
         if (b.closed || b.ws !== activeWs) break;
         sent += 1;
         sentBytes += Buffer.byteLength(message, 'utf8');
-        if ((Number(activeWs.bufferedAmount) || 0) > limits.highWaterBytes) break;
+        if (!force && (Number(activeWs.bufferedAmount) || 0) >= limits.highWaterBytes) break;
       }
     } catch {
       b.flushing = false;
@@ -283,19 +281,71 @@ export function createAgentBridge({
     }
     b.flushing = false;
     applyBackpressure(b);
+    if (b.terminal) maybeFinalizeTerminal(b);
   }
 
-  function deliver(b, message) {
+  function queueProtocol(b, message) {
     if (b.closed) return false;
-    const outcome = queueAgentMessage(b, message, limits);
+    const serialized = JSON.stringify(message);
+    const outcome = queueAgentMessage(b, serialized, limits);
     if (outcome === 'output_limit') {
-      finish(b, 'output_limit', { code: 4003, statusEvent: 'output_limit' });
+      if (b.handlingOutputLimit) return false;
+      b.handlingOutputLimit = true;
+      queueAgentMessage(
+        b,
+        JSON.stringify({ type: 'status', state: 'output_limit' }),
+        limits,
+      );
+      flush(b, true);
+      finish(b, 'output_limit', { code: 4003 });
       return false;
     }
     flush(b);
-    if (outcome === 'pause') pause(b);
-    else applyBackpressure(b);
+    applyBackpressure(b);
     return !b.closed;
+  }
+
+  function terminateWithStatus(b, state, code) {
+    if (b.closed) return;
+    queueProtocol(b, { type: 'status', state });
+    if (b.closed) return;
+    flush(b, true);
+    finish(b, state, { code });
+  }
+
+  function maybeFinalizeTerminal(b) {
+    if (b.closed || !b.terminal || !socketOpen(b.ws)) return;
+    if (
+      b.buf.length === 0
+      && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes
+    ) {
+      finish(b, b.terminalReason, {
+        code: b.terminalCode,
+        kill: b.terminalKill,
+      });
+      return;
+    }
+    pollDrain(b);
+    startBlockedTimer(b);
+  }
+
+  function beginTerminal(b, reason, {
+    code = 1000,
+    kill = false,
+    message = null,
+  } = {}) {
+    if (b.closed || b.terminal) return;
+    b.terminal = true;
+    b.terminalReason = reason;
+    b.terminalCode = code;
+    b.terminalKill = kill;
+    clearTimer(b, 'idleTimer');
+    if (socketOpen(b.ws)) clearTimer(b, 'graceTimer');
+    if (kill) signalChild(b, 'SIGTERM', true);
+    if (message) queueProtocol(b, message);
+    if (b.closed) return;
+    flush(b);
+    maybeFinalizeTerminal(b);
   }
 
   function scheduleIdle(b) {
@@ -310,7 +360,7 @@ export function createAgentBridge({
         b.idleTimer = schedule(() => scheduleIdleExpiry(b), remaining);
         return;
       }
-      finish(b, 'idle_timeout', { code: 4002, statusEvent: 'idle_timeout' });
+      terminateWithStatus(b, 'idle_timeout', 4002);
     }, limits.idleMs);
   }
 
@@ -322,19 +372,10 @@ export function createAgentBridge({
       b.idleTimer = schedule(() => scheduleIdleExpiry(b), remaining);
       return;
     }
-    finish(b, 'idle_timeout', { code: 4002, statusEvent: 'idle_timeout' });
+    terminateWithStatus(b, 'idle_timeout', 4002);
   }
 
-  function onStdout(b, chunk) {
-    if (b.closed) return;
-    let raw;
-    try { raw = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk); } catch { return; }
-    if (b.rawOutputBytes + raw.length > limits.outputBytes) {
-      finish(b, 'output_limit', { code: 4003, statusEvent: 'output_limit' });
-      return;
-    }
-    b.rawOutputBytes += raw.length;
-    b.lineBuf += b.decoder.write(raw);
+  function processAgentLines(b, final = false) {
     let newline;
     while (!b.closed && (newline = b.lineBuf.indexOf('\n')) >= 0) {
       const line = b.lineBuf.slice(0, newline);
@@ -344,13 +385,59 @@ export function createAgentBridge({
       try { event = JSON.parse(line); } catch { continue; }
       const messages = mapEvent(event);
       for (const message of messages) {
-        if (!deliver(b, JSON.stringify(message))) break;
+        if (!queueProtocol(b, message)) break;
       }
       if (!b.closed && event?.type === 'result') scheduleIdle(b);
+    }
+    if (final && !b.closed && b.lineBuf.trim()) {
+      const line = b.lineBuf;
+      b.lineBuf = '';
+      let event;
+      try { event = JSON.parse(line); } catch { event = null; }
+      if (event) {
+        for (const message of mapEvent(event)) {
+          if (!queueProtocol(b, message)) break;
+        }
+        if (!b.closed && event.type === 'result') scheduleIdle(b);
+      }
     }
     if (!b.closed && Buffer.byteLength(b.lineBuf, 'utf8') > AGENT_LINE_BYTES) {
       b.lineBuf = b.lineBuf.slice(-4096);
     }
+  }
+
+  function onStdout(b, chunk) {
+    if (b.closed || b.stdoutEnded) return;
+    let raw;
+    try { raw = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk); } catch { return; }
+    if (b.rawOutputBytes + raw.length > limits.outputBytes) {
+      terminateWithStatus(b, 'output_limit', 4003);
+      return;
+    }
+    b.rawOutputBytes += raw.length;
+    b.lineBuf += b.decoder.write(raw);
+    processAgentLines(b);
+  }
+
+  function maybeCompleteChild(b) {
+    if (b.closed || b.terminal || !b.exitSeen || !b.stdoutEnded) return;
+    beginTerminal(b, 'agent_exited', {
+      code: 1000,
+      message: { type: 'exit', code: b.exitCode, signal: b.exitSignal },
+    });
+    safeAudit('agent_exit', {
+      id: b.session.id,
+      code: b.exitCode,
+      signal: b.exitSignal,
+    });
+  }
+
+  function onStdoutEnd(b) {
+    if (b.closed || b.stdoutEnded) return;
+    b.stdoutEnded = true;
+    b.lineBuf += b.decoder.end();
+    processAgentLines(b, true);
+    maybeCompleteChild(b);
   }
 
   function attachSocket(b, ws, reattach) {
@@ -363,7 +450,7 @@ export function createAgentBridge({
     b.ws = ws;
 
     const onMessage = (raw) => {
-      if (b.closed || b.ws !== ws) return;
+      if (b.closed || b.terminal || b.ws !== ws) return;
       let frame;
       try { frame = frameBuffer(raw); } catch { return; }
       if (!frame || frame.length > AGENT_FRAME_BYTES) {
@@ -394,8 +481,7 @@ export function createAgentBridge({
       if (b.closed || b.ws !== ws) return;
       unwireSocket(b);
       b.ws = null;
-      pause(b);
-      if (b.closed) return;
+      applyBackpressure(b);
       b.graceTimer = schedule(() => {
         b.graceTimer = null;
         finish(b, 'grace_expired', { closeSocket: false });
@@ -412,12 +498,11 @@ export function createAgentBridge({
       finish(b, 'socket_bind_failed', { code: 1011 });
       return;
     }
-    if (reattach && !sendControl(b, { type: 'status', state: 'reattached' })) {
-      finish(b, 'send_failed', { code: 1011 });
-      return;
-    }
+    if (reattach) queueProtocol(b, { type: 'status', state: 'reattached' });
+    if (b.closed) return;
     flush(b);
     resume(b);
+    if (b.terminal) maybeFinalizeTerminal(b);
     applyBackpressure(b);
     safeAudit(reattach ? 'agent_reattach' : 'agent_open', {
       id: b.session.id,
@@ -425,36 +510,12 @@ export function createAgentBridge({
     });
   }
 
-  const bridge = (ws, device, session) => {
-    const existing = bridges.get(session.id);
-    if (existing && !existing.closed && existing.child?.exitCode == null) {
-      attachSocket(existing, ws, true);
-      return;
-    }
-
-    const releaseLease = limiter.acquire('agent');
-    if (!releaseLease) {
-      retireSocket(ws, 4006, 'hub_overloaded');
-      return;
-    }
-
-    let child;
-    try {
-      child = spawnAgent(device, session);
-    } catch {
-      try { releaseLease(); } catch { /* limiter owns idempotence */ }
-      safeStatus(session.id, 'error');
-      try { ws.send(JSON.stringify({ type: 'error', reason: 'spawn' })); } catch { /* close below */ }
-      retireSocket(ws, 1011, 'spawn_failed');
-      safeAudit('agent_spawn_error', { id: session.id });
-      return;
-    }
-
-    const b = {
+  function createBridgeState(child, ws, device, session, releaseLease) {
+    return {
       child,
       device,
       session,
-      ws: null,
+      ws,
       buf: [],
       bufferedBytes: 0,
       outputBytes: 0,
@@ -471,15 +532,55 @@ export function createAgentBridge({
       paused: false,
       closed: false,
       flushing: false,
+      handlingOutputLimit: false,
       killRequested: false,
+      terminal: false,
+      terminalReason: null,
+      terminalCode: null,
+      terminalKill: false,
+      exitSeen: false,
+      exitCode: null,
+      exitSignal: null,
+      stdoutEnded: false,
       socketBinding: null,
       onStdout: null,
+      onStdoutEnd: null,
       onStderr: null,
       onStreamError: null,
       onExit: null,
       onChildError: null,
     };
+  }
+
+  const bridge = (ws, device, session) => {
+    const existing = bridges.get(session.id);
+    if (existing && !existing.closed) {
+      attachSocket(existing, ws, true);
+      return;
+    }
+
+    const releaseLease = limiter.acquire('agent');
+    if (!releaseLease) {
+      retireSocket(ws, 4006, 'hub_overloaded');
+      return;
+    }
+
+    const b = createBridgeState(null, ws, device, session, releaseLease);
+    bridges.set(session.id, b);
+    let child;
+    try {
+      child = spawnAgent(device, session);
+    } catch {
+      queueProtocol(b, { type: 'error', reason: 'spawn' });
+      finish(b, 'spawn_failed', { code: 1011 });
+      safeAudit('agent_spawn_error', { id: session.id });
+      return;
+    }
+    b.child = child;
+
+    b.ws = null;
     b.onStdout = (chunk) => onStdout(b, chunk);
+    b.onStdoutEnd = () => onStdoutEnd(b);
     b.onStderr = (chunk) => safeAudit('agent_stderr', {
       id: session.id,
       bytes: typeof chunk?.length === 'number'
@@ -488,13 +589,13 @@ export function createAgentBridge({
     });
     b.onStreamError = () => finish(b, 'stream_error', { code: 1011 });
     b.onChildError = () => finish(b, 'child_error', { code: 1011 });
-    b.onExit = (code) => {
+    b.onExit = (code, signal) => {
       if (b.closed) return;
-      sendControl(b, { type: 'exit', code });
-      finish(b, 'exited', { closeSocket: false, kill: false });
-      safeAudit('agent_exit', { id: session.id, code });
+      b.exitSeen = true;
+      b.exitCode = code;
+      b.exitSignal = signal ?? null;
+      maybeCompleteChild(b);
     };
-    bridges.set(session.id, b);
     safeStatus(session.id, 'running');
 
     try {
@@ -503,6 +604,8 @@ export function createAgentBridge({
         if (b.closed) throw new Error('closed during bind');
       };
       bind(child.stdout, 'data', b.onStdout);
+      bind(child.stdout, 'end', b.onStdoutEnd);
+      bind(child.stdout, 'close', b.onStdoutEnd);
       bind(child.stdout, 'error', b.onStreamError);
       bind(child.stderr, 'data', b.onStderr);
       bind(child.stderr, 'error', b.onStreamError);
