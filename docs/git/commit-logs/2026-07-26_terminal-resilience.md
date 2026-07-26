@@ -90,3 +90,19 @@
   complete the Vite proxy plus Workbox exclusions for every existing Hub route. The focused
   Terminal and Machines suites pass all 24 tests, the full frontend suite passes all 56 tests,
   and the TypeScript/Vite production build succeeds.
+
+## Task 7 — Shell relay resource bounds
+
+- `feat(shell): bound command relay resources`
+  Move Chat-mode shell lifecycle into a dependency-injected bridge that acquires the shared shell
+  relay lease before spawn and releases it exactly once on every normal, timeout, overload, cap,
+  socket, child, stream, and exception path. Enforce exact 64 KiB UTF-8 command, 8 MiB
+  per-command output, and 64 MiB cumulative connection-output limits; reject concurrent commands
+  without closing the active command; and reset only the per-command counter at a matching
+  sentinel. Add strict 256 KiB/64 KiB pause-resume backpressure with 25 ms polling and a
+  ten-second 4005 deadline, metadata-only stderr auditing, anchored sentinel parsing, split UTF-8
+  decoding, and guarded cleanup for spawn, listener, write, send, pause, resume, close, and
+  synchronous error races. Use an internal cryptographically random completion token so command
+  output cannot forge a sentinel, account and preserve output between commands, and contain
+  WebSocket errors. The focused shell suite passes all 37 tests, the full Hub suite passes all
+  183 tests, and the focused CommandChat suite passes all 3 tests.

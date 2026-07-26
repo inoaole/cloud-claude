@@ -19,7 +19,7 @@ import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllo
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
-import { buildShellCommand, wrapCommand, matchSentinel, isValidRunId, SHELL_INIT } from './shell.js';
+import { buildShellCommand, createShellBridge } from './shell.js';
 import {
   createSession as createAgentSession, listSessions as listAgentSessions,
   getSession as getAgentSession, removeSession as removeAgentSession, setStatus as setAgentStatus,
@@ -71,6 +71,18 @@ const bridgePty = createPtyBridge({
   buildCommands: buildPtyCommands,
   ptySessions,
   audit,
+});
+const bridgeShell = createShellBridge({
+  limiter: relayLimiter,
+  audit,
+  idleMs: config.ptyLimits.idleMs,
+  blockedMs: config.ptyLimits.blockedMs,
+  highWaterBytes: config.ptyLimits.highWaterBytes,
+  lowWaterBytes: config.ptyLimits.lowWaterBytes,
+  spawnShell: (device) => {
+    const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
+    return spawn(file, args, { env: process.env });
+  },
 });
 
 function setSessionCookie(res, sid) {
@@ -306,54 +318,6 @@ server.on('upgrade', async (req, socket, head) => {
     reject('500 Internal Server Error', 'pty_upgrade_error', { msg: String(err?.message || err) });
   }
 });
-
-// Bridge a WS to a persistent login shell (Chat mode). Client→server = {type:'run', id, cmd};
-// server→client = {type:'out', id, data} chunks then {type:'done', id, exit}. Output is split
-// on exit sentinels so each command becomes one block. (Sprint 4: caps, stop/interrupt.)
-function bridgeShell(ws, device) {
-  let child;
-  try {
-    const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
-    child = spawn(file, args, { env: process.env });
-  } catch (err) {
-    audit('run_spawn_error', { device: device.id, msg: String(err?.message || err) });
-    ws.close(1011, 'spawn failed');
-    return;
-  }
-  audit('run_open', { device: device.id });
-  child.stdin.write(SHELL_INIT);
-
-  let buf = '';
-  let curId = null;
-  const pump = (chunk) => {
-    buf += chunk.toString('utf8');
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl);
-      buf = buf.slice(nl + 1);
-      const sent = matchSentinel(line);
-      if (sent) {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'done', id: sent.id, exit: sent.exit }));
-        curId = null;
-      } else if (curId && ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify({ type: 'out', id: curId, data: `${line}\n` }));
-      }
-    }
-  };
-  child.stdout.on('data', pump);
-  child.stderr.on('data', (c) => audit('run_stderr', { device: device.id, msg: c.toString('utf8').slice(0, 200) }));
-  child.on('exit', () => { if (ws.readyState === ws.OPEN) ws.close(1000, 'shell ended'); });
-
-  ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(raw.toString()); } catch { return; }
-    if (msg.type === 'run' && typeof msg.cmd === 'string' && isValidRunId(msg.id)) {
-      curId = msg.id;
-      child.stdin.write(wrapCommand(msg.id, msg.cmd));
-    }
-  });
-  ws.on('close', () => { try { child.kill(); } catch { /* gone */ } audit('run_close', { device: device.id }); });
-}
 
 // ── Agent bridge: phone ⟷ hub ⟷ ssh ⟷ `claude -p` stream-json ─────────────────
 // Client→server: {type:'user',text} · {type:'stop'}. Server→client: mapped claude events
