@@ -14,8 +14,17 @@ function schedule(timers, fn, delay) {
   return handle;
 }
 
+function retireSocket(ws, code, reason) {
+  if (!ws) return;
+  try {
+    ws.close(code, reason);
+    return;
+  } catch {
+    try { ws.terminate?.(); } catch { /* socket already gone */ }
+  }
+}
+
 function makeSession({
-  ws,
   device,
   release,
   limits,
@@ -37,6 +46,7 @@ function makeSession({
   let blockedTimer = null;
   let dataSubscription = null;
   let exitSubscription = null;
+  const socketBindings = new Map();
 
   const session = {
     closed: false,
@@ -46,14 +56,17 @@ function makeSession({
 
     attach(nextWs) {
       if (session.closed) return;
+      if (session.ws === nextWs) return;
+      const binding = wireWs(nextWs);
       const previous = session.ws;
       session.ws = nextWs;
+      socketBindings.set(nextWs, binding);
       clearGrace();
-      wireWs(nextWs);
 
       if (previous && previous !== nextWs && isOpen(previous)) {
-        previous.close(4001, 'replaced');
+        retireSocket(previous, 4001, 'replaced');
       }
+      unwireWs(previous);
 
       audit('pty_attach', { device: device.id });
       flushBuffer();
@@ -87,11 +100,12 @@ function makeSession({
 
       const currentWs = session.ws;
       session.ws = null;
+      unwireWs(currentWs);
       if (kill && term && !termExited) {
         try { term.kill(); } catch { /* already gone */ }
       }
       if (code != null && isOpen(currentWs)) {
-        try { currentWs.close(code, reason); } catch { /* socket already gone */ }
+        retireSocket(currentWs, code, reason);
       }
 
       if (!released) {
@@ -145,6 +159,7 @@ function makeSession({
   function detach(detachedWs) {
     if (session.closed || session.ws !== detachedWs) return;
     session.ws = null;
+    unwireWs(detachedWs);
     audit('pty_detach', { device: device.id });
     clearGrace();
     graceTimer = schedule(timers, () => {
@@ -201,17 +216,14 @@ function makeSession({
       return;
     }
 
-    if (
-      message.type === 'resize'
-      && Number.isFinite(message.cols)
-      && Number.isFinite(message.rows)
-      && message.cols > 0
-      && message.rows > 0
-    ) {
+    if (message.type === 'resize' && Number.isFinite(message.cols) && Number.isFinite(message.rows)) {
+      const cols = Math.floor(message.cols);
+      const rows = Math.floor(message.rows);
+      if (cols < 1 || rows < 1) return;
       try {
         term.resize(
-          Math.min(Math.floor(message.cols), MAX_COLS),
-          Math.min(Math.floor(message.rows), MAX_ROWS),
+          Math.min(cols, MAX_COLS),
+          Math.min(rows, MAX_ROWS),
         );
       } catch {
         session.close(1011, 'pty_resize_failed');
@@ -220,10 +232,29 @@ function makeSession({
   }
 
   function wireWs(nextWs) {
-    nextWs.on('message', (raw) => {
+    const onSocketMessage = (raw) => {
       if (session.ws === nextWs) onMessage(raw);
-    });
-    nextWs.on('close', () => detach(nextWs));
+    };
+    const onSocketClose = () => detach(nextWs);
+    try {
+      nextWs.on('message', onSocketMessage);
+      nextWs.on('close', onSocketClose);
+    } catch (error) {
+      try { nextWs.off('message', onSocketMessage); } catch { /* partial bind */ }
+      try { nextWs.off('close', onSocketClose); } catch { /* partial bind */ }
+      throw error;
+    }
+    return () => {
+      try { nextWs.off('message', onSocketMessage); } catch { /* already gone */ }
+      try { nextWs.off('close', onSocketClose); } catch { /* already gone */ }
+    };
+  }
+
+  function unwireWs(boundWs) {
+    const binding = socketBindings.get(boundWs);
+    if (!binding) return;
+    socketBindings.delete(boundWs);
+    binding();
   }
 
   function currentQueuedBytes() {
@@ -284,7 +315,9 @@ function makeSession({
       try {
         session.ws.send(item.data);
       } catch {
-        detach(session.ws);
+        const failedWs = session.ws;
+        detach(failedWs);
+        retireSocket(failedWs, 1011, 'send_failed');
         break;
       }
       outputBuffer.shift();
@@ -309,6 +342,7 @@ function makeSession({
         const failedWs = session.ws;
         detach(failedWs);
         queue(data, bytes);
+        retireSocket(failedWs, 1011, 'send_failed');
         return;
       }
       applyBackpressure();
@@ -330,7 +364,6 @@ function makeSession({
     if (!session.closed) session.close(1000, 'session_ended', { kill: false });
   }
 
-  session.attach(ws);
   return session;
 }
 
@@ -372,18 +405,21 @@ export function createPtySessionManager({
   function attach({ ws, device, command, captureCommand }) {
     const old = sessions.get(device.id);
     if (old && !old.closed) {
-      old.attach(ws);
+      try {
+        old.attach(ws);
+      } catch {
+        retireSocket(ws, 1011, 'socket_bind_failed');
+      }
       return old.ready;
     }
 
     const release = limiter.acquire('pty');
     if (!release) {
-      ws.close(4006, 'hub_overloaded');
+      retireSocket(ws, 4006, 'hub_overloaded');
       return Promise.resolve();
     }
 
     const session = makeSession({
-      ws,
       device,
       release,
       limits,
@@ -394,6 +430,13 @@ export function createPtySessionManager({
     session.onClosed = () => {
       if (sessions.get(device.id) === session) sessions.delete(device.id);
     };
+    try {
+      session.attach(ws);
+    } catch {
+      session.close(null, 'socket_bind_failed', { kill: false });
+      retireSocket(ws, 1011, 'socket_bind_failed');
+      return Promise.resolve();
+    }
     session.ready = initialize(session, { command, captureCommand, device });
     return session.ready;
   }

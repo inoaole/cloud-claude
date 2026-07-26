@@ -44,3 +44,10 @@
   fakes and a fake clock cover normal, failure, and async capture race paths without real-time
   waits or open handles. The focused manager and sanitizer suite passes all 35 tests, and the
   full Hub suite passes all 136 tests.
+
+- `fix(pty): harden websocket lifecycle failures`
+  Reject resize dimensions that floor below one, make WebSocket listener adoption transactional,
+  clean partial bindings and release admission on setup failure, preserve and replay unsent output
+  after transport failure, and contain throwing close methods with terminate fallback. The focused
+  manager and sanitizer suite passes all 40 tests, and the full Hub suite passes all 141 tests
+  without open-handle warnings.

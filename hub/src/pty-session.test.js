@@ -55,6 +55,7 @@ class FakeWs extends EventEmitter {
   bufferedAmount = 0;
   sent = [];
   closes = [];
+  terminated = false;
 
   send(data) {
     assert.equal(this.readyState, this.OPEN, 'send called on closed socket');
@@ -76,6 +77,37 @@ class FakeWs extends EventEmitter {
 
   receive(value) {
     this.emit('message', value);
+  }
+
+  terminate() {
+    this.terminated = true;
+    if (this.readyState === this.OPEN) {
+      this.readyState = 3;
+      this.emit('close', 1006, '');
+    }
+  }
+}
+
+class FailingListenerWs extends FakeWs {
+  constructor(failAt) {
+    super();
+    this.failAt = failAt;
+    this.registrationCount = 0;
+  }
+
+  on(event, listener) {
+    this.registrationCount += 1;
+    if (this.registrationCount === this.failAt) {
+      throw new Error(`listener registration ${this.failAt} failed`);
+    }
+    return super.on(event, listener);
+  }
+}
+
+class ThrowingCloseWs extends FakeWs {
+  close(code, reason) {
+    this.closes.push({ code, reason });
+    throw new Error('close failed');
   }
 }
 
@@ -194,8 +226,8 @@ function harness(overrides = {}) {
     get term() { return terms[0]; },
     get ws() { return sockets[0]; },
     get ws2() { return sockets[1]; },
-    connection(label, deviceId = 'device-1') {
-      const ws = new FakeWs();
+    connection(label, deviceId = 'device-1', providedWs = null) {
+      const ws = providedWs ?? new FakeWs();
       sockets.push(ws);
       return {
         ws,
@@ -333,9 +365,30 @@ test('valid resize is integer-clamped to 500 by 300 and invalid resize is ignore
   h.ws.receive(JSON.stringify({ type: 'resize', cols: 900.9, rows: 400.2 }));
   h.ws.receive(JSON.stringify({ type: 'resize', cols: 0, rows: 20 }));
   h.ws.receive(JSON.stringify({ type: 'resize', cols: Infinity, rows: 20 }));
+  h.ws.receive(JSON.stringify({ type: 'resize', cols: 0.5, rows: 20 }));
+  h.ws.receive(JSON.stringify({ type: 'resize', cols: 20, rows: 0.5 }));
 
   assert.deepEqual(h.term.resizes, [[500, 300]]);
+  assert.deepEqual(h.ws.closes, []);
+  assert.equal(h.term.killed, false);
 });
+
+for (const failAt of [1, 2]) {
+  test(`initial socket listener registration ${failAt} failure cleans up admission`, async () => {
+    const h = harness();
+    const ws = new FailingListenerWs(failAt);
+
+    await assert.doesNotReject(h.manager.attach(h.connection('a', 'device-1', ws)));
+
+    assert.equal(ws.listenerCount('message'), 0);
+    assert.equal(ws.listenerCount('close'), 0);
+    assert.deepEqual(ws.closes, [{ code: 1011, reason: 'socket_bind_failed' }]);
+    assert.equal(h.captureCalls.length, 0);
+    assert.equal(h.terms.length, 0);
+    assert.equal(h.manager.size(), 0);
+    assert.equal(h.limiter.counts().pty, 0);
+  });
+}
 
 test('idle timeout resets on valid stdin and closes with 4002 at the new deadline', async () => {
   const h = harness({ idleMs: 1_000 });
@@ -391,6 +444,26 @@ test('snapshot and live output use one streaming OSC sanitizer while preserving 
 
   assert.deepEqual(h.ws.sent, ['snap', 'live\x1b[31mred\x1b[0m']);
   assert.doesNotMatch(h.ws.sent.join(''), /secret/);
+});
+
+test('send failure retires the failed socket and replays the unsent event once', async () => {
+  class ThrowingTransportWs extends ThrowingCloseWs {
+    send() {
+      throw new Error('send failed');
+    }
+  }
+  const h = harness();
+  const failedWs = new ThrowingTransportWs();
+  await h.manager.attach(h.connection('a', 'device-1', failedWs));
+
+  h.term.emitData('unsent');
+  await h.manager.attach(h.connection('b'));
+
+  assert.deepEqual(failedWs.closes, [{ code: 1011, reason: 'send_failed' }]);
+  assert.equal(failedWs.terminated, true);
+  assert.deepEqual(h.ws2.sent, ['unsent']);
+  assert.equal(h.term.killed, false);
+  assert.equal(h.manager.size(), 1);
 });
 
 test('high water pauses, 25ms low-water poll resumes, and timer is unrefed', async () => {
@@ -552,6 +625,36 @@ test('concurrent attaches during capture create one session and the latest clien
   assert.equal(h.terms.length, 1);
   assert.deepEqual(h.ws2.sent, ['snapshot']);
   assert.equal(h.manager.size(), 1);
+});
+
+test('replacement close exception cannot prevent the new client takeover', async () => {
+  const h = harness();
+  const oldWs = new ThrowingCloseWs();
+  await h.manager.attach(h.connection('old', 'device-1', oldWs));
+
+  await assert.doesNotReject(h.manager.attach(h.connection('new')));
+  h.ws2.receive(JSON.stringify({ type: 'stdin', data: 'current' }));
+  oldWs.receive(JSON.stringify({ type: 'stdin', data: 'stale' }));
+
+  assert.deepEqual(oldWs.closes, [{ code: 4001, reason: 'replaced' }]);
+  assert.equal(oldWs.terminated, true);
+  assert.deepEqual(h.term.writes, ['current']);
+  assert.equal(h.terms.length, 1);
+  assert.equal(h.manager.size(), 1);
+});
+
+test('overload close exception is contained and terminates the rejected socket', async () => {
+  const limiter = createRelayLimiter({ total: 0, pty: 0, shell: 0, agent: 0 });
+  const h = harness({ limiter });
+  const ws = new ThrowingCloseWs();
+
+  await assert.doesNotReject(h.manager.attach(h.connection('a', 'device-1', ws)));
+
+  assert.deepEqual(ws.closes, [{ code: 4006, reason: 'hub_overloaded' }]);
+  assert.equal(ws.terminated, true);
+  assert.equal(h.captureCalls.length, 0);
+  assert.equal(h.terms.length, 0);
+  assert.equal(h.manager.size(), 0);
 });
 
 test('closeAll during async capture releases once and prevents a late spawn', async () => {
