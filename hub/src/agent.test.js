@@ -864,6 +864,38 @@ test('buildAgentCommand: null cwd → no cd (runs in login home)', () => {
   assert.match(remote, /export PATH=.*; exec claude /);
 });
 
+test('buildAgentCommand: Tailscale ssh uses fixed bash argv without a remote separator', () => {
+  const c = buildAgentCommand(
+    { connect: 'tailscale-ssh', sshUser: 'ubuntu', tailnet: 'box' },
+    '/srv/project',
+    { permissionMode: 'acceptEdits' },
+  );
+
+  assert.equal(c.file, 'tailscale');
+  assert.deepEqual(c.args.slice(0, 4), ['ssh', 'ubuntu@box', 'bash', '-lc']);
+  assert.match(c.args[4], /cd '\/srv\/project' && exec claude /);
+});
+
+test('Tailscale forwarding starts Agent remote command with bash and keeps prompt on stdin', () => {
+  const prompt = 'keep this prompt on stdin';
+  const command = buildAgentCommand(
+    { connect: 'tailscale-ssh', sshUser: 'ubuntu', tailnet: 'box' },
+    null,
+    {},
+  );
+  const [subcommand, target, ...remoteCommand] = command.args;
+  const systemSsh = { file: 'ssh', args: [target, ...remoteCommand] };
+
+  assert.equal(subcommand, 'ssh');
+  assert.deepEqual(systemSsh.args.slice(0, 3), ['ubuntu@box', 'bash', '-lc']);
+  assert.notEqual(systemSsh.args[1], '--');
+  assert.doesNotMatch(systemSsh.args.join(' '), /keep this prompt on stdin/);
+  assert.equal(
+    wrapUserMessage(prompt),
+    '{"type":"user","message":{"role":"user","content":"keep this prompt on stdin"}}\n',
+  );
+});
+
 test('buildAgentCommand: hub role → local bash -lc, no ssh', () => {
   const c = buildAgentCommand({ role: 'hub' }, '/tmp/x', {});
   assert.equal(c.file, 'bash');

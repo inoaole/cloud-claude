@@ -63,7 +63,7 @@ export function buildCommand(device, opts = {}) {
   if (device.connect === 'tailscale-ssh') {
     const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');
     const host = assertSafeArg(device.tailnet || device.sshHost, 'tailnet');
-    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, '--', 'tmux', ...tmuxArgs] };
+    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, 'tmux', ...tmuxArgs] };
   }
 
   // Mac / classic SSH over the tailnet. Non-login ssh lacks Homebrew's PATH, so tmux is
@@ -96,7 +96,7 @@ export function buildCaptureCommand(device, opts = {}) {
   if (device.connect === 'tailscale-ssh') {
     const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');
     const host = assertSafeArg(device.tailnet || device.sshHost, 'tailnet');
-    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, '--', 'tmux', ...args] };
+    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, 'tmux', ...args] };
   }
 
   const user = assertSafeArg(device.sshUser, 'sshUser');

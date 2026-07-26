@@ -192,3 +192,12 @@
   the local Hub, waits for `/healthz`, and passes its iPhone 15 Pro unlock/gating smoke 1/1
   without a Mac mini. Real-iPhone network-flap, scrollback, and output-flood acceptance remains
   explicitly pending for the release phase.
+
+- `fix(device): correct Tailscale remote argv`
+  Remove the post-destination `--` from Tailscale PTY live, PTY capture, and Agent commands
+  because Tailscale forwards every argument after the destination into system SSH's remote
+  command. Exact argv and forwarding-model regressions prove the remote command now begins with
+  `tmux` or `bash` rather than `--`, while Agent prompts remain on stdin and device target
+  validation stays unchanged. The corrected expectations and regressions first failed 5 of 62
+  tests, then passed 62/62; the combined PTY/PTY-session/Agent/session set passes 96/96 and the
+  pre-commit full Hub suite passes 213/213.

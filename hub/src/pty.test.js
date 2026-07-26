@@ -53,7 +53,7 @@ test('buildCommand: Mac → classic ssh with hub key + absolute tmux, fixed sess
 test('buildCommand: Linux peer → tailscale ssh', () => {
   const c = buildCommand({ id: 'box', connect: 'tailscale-ssh', sshUser: 'ubuntu', tailnet: 'box' });
   assert.equal(c.file, 'tailscale');
-  assert.deepEqual(c.args, ['ssh', 'ubuntu@box', '--', 'tmux', 'new', '-A', '-s', 'phone']);
+  assert.deepEqual(c.args, ['ssh', 'ubuntu@box', 'tmux', 'new', '-A', '-s', 'phone']);
 });
 
 test('buildCommand: rejects option-injection in device fields', () => {
@@ -86,10 +86,32 @@ test('buildCaptureCommand: Linux peer uses tailscale ssh with fixed capture argv
   assert.deepEqual(c, {
     file: 'tailscale',
     args: [
-      'ssh', 'ubuntu@box', '--', 'tmux',
+      'ssh', 'ubuntu@box', 'tmux',
       'capture-pane', '-p', '-S', '-300', '-t', 'phone',
     ],
   });
+});
+
+test('Tailscale forwarding starts PTY live and capture remote commands with tmux', () => {
+  const device = {
+    id: 'box',
+    connect: 'tailscale-ssh',
+    sshUser: 'ubuntu',
+    tailnet: 'box',
+  };
+  const commands = [
+    buildCommand(device, { session: 'phone' }),
+    buildCaptureCommand(device, { session: 'phone', lines: 300 }),
+  ];
+
+  for (const command of commands) {
+    const [subcommand, target, ...remoteCommand] = command.args;
+    assert.equal(command.file, 'tailscale');
+    assert.equal(subcommand, 'ssh');
+    assert.equal(target, 'ubuntu@box');
+    assert.equal(remoteCommand[0], 'tmux');
+    assert.notEqual(remoteCommand[0], '--');
+  }
 });
 
 test('buildCaptureCommand: Mac uses fixed argv and bounded lines', () => {
