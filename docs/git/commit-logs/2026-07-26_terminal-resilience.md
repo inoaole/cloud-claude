@@ -26,3 +26,11 @@
   counter object's own properties, so prototype-chain names cannot consume total capacity or
   corrupt counts. The regression test first failed all 3 inherited-name cases, then the combined
   Task 2 suite passed all 7 tests and the full Hub suite passed all 106 tests.
+
+## Task 3 — Safe tmux capture and SSH timeout commands
+
+- `feat(pty): add safe tmux scrollback capture`
+  Add fixed-argv scrollback capture builders for local tmux, Tailscale SSH, and classic SSH,
+  clamp capture depth to 1–2000 lines, reject unsafe SSH target fields, and apply a fixed
+  connection timeout consistently to live and capture commands through shared composition.
+  The focused PTY suite passes all 14 tests, and the full Hub suite passes all 112 tests.
