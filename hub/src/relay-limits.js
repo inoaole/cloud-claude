@@ -3,7 +3,7 @@ export function createRelayLimiter(limits) {
 
   return {
     acquire(mode) {
-      if (!(mode in active) || mode === 'total') throw new Error('bad relay mode');
+      if (!Object.hasOwn(active, mode) || mode === 'total') throw new Error('bad relay mode');
       if (active.total >= limits.total || active[mode] >= limits[mode]) return null;
 
       active.total += 1;

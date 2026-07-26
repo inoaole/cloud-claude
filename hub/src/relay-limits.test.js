@@ -29,3 +29,16 @@ test('rejects unknown relay modes without changing counts', () => {
   assert.throws(() => limiter.acquire('total'), /bad relay mode/);
   assert.deepEqual(limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
 });
+
+for (const mode of ['toString', 'constructor', '__proto__']) {
+  test(`rejects inherited relay mode ${mode} without consuming capacity`, () => {
+    const limiter = createRelayLimiter({ total: 1, pty: 1, shell: 1, agent: 1 });
+
+    assert.throws(() => limiter.acquire(mode), /bad relay mode/);
+    assert.deepEqual(limiter.counts(), { total: 0, pty: 0, shell: 0, agent: 0 });
+
+    const releasePty = limiter.acquire('pty');
+    assert.equal(typeof releasePty, 'function');
+    releasePty();
+  });
+}

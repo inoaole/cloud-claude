@@ -20,3 +20,9 @@
   timeout, input/output, backpressure, and scrollback defaults through environment variables,
   with matching documented values in `.env.example`. Focused limiter and configuration coverage
   passes all 4 tests, and the full Hub suite passes all 103 tests.
+
+- `fix(hub): reject inherited relay modes`
+  Reject `toString`, `constructor`, and `__proto__` as invalid relay modes by checking only the
+  counter object's own properties, so prototype-chain names cannot consume total capacity or
+  corrupt counts. The regression test first failed all 3 inherited-name cases, then the combined
+  Task 2 suite passed all 7 tests and the full Hub suite passed all 106 tests.
