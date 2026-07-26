@@ -42,6 +42,23 @@ export const config = {
   hubKeyPath: process.env.HUB_SSH_KEY || path.join(os.homedir(), '.ssh', 'id_cloud_claude'),
   macTmuxPath: process.env.MAC_TMUX_PATH || '/opt/homebrew/bin/tmux',
   ptySession: process.env.PTY_SESSION || 'phone',
+  relayLimits: {
+    total: Number(process.env.DEVICE_MAX_LIVE_RELAYS || 4),
+    pty: Number(process.env.PTY_MAX_SESSIONS || 2),
+    shell: Number(process.env.SHELL_MAX_SESSIONS || 2),
+    agent: Number(process.env.AGENT_MAX_SESSIONS || 2),
+  },
+  ptyLimits: {
+    graceMs: parseTtl(process.env.PTY_GRACE, 45_000),
+    connectMs: parseTtl(process.env.PTY_CONNECT_TIMEOUT, 15_000),
+    idleMs: parseTtl(process.env.PTY_IDLE_TIMEOUT, 30 * 60_000),
+    blockedMs: parseTtl(process.env.PTY_BLOCKED_TIMEOUT, 10_000),
+    inputBytes: Number(process.env.PTY_INPUT_BYTES || 65_536),
+    outputBytes: Number(process.env.PTY_OUTPUT_BYTES || 64 * 1024 * 1024),
+    highWaterBytes: Number(process.env.PTY_HIGH_WATER_BYTES || 256 * 1024),
+    lowWaterBytes: Number(process.env.PTY_LOW_WATER_BYTES || 64 * 1024),
+    scrollbackLines: Number(process.env.PTY_SCROLLBACK_LINES || 300),
+  },
   // The built React SPA (frontend/dist). Overridable so an atomic deploy can point at
   // a swapped-in directory. Falls back to the in-repo build path.
   paths: {

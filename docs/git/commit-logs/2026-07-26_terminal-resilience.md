@@ -11,3 +11,12 @@
   and strip C1 OSC sequences terminated by C1 ST across every normal and oversized streaming
   state. Focused coverage passes all 11 sanitizer tests, and the full Hub suite passes all 99
   tests.
+
+## Task 2 — Relay limiter and exact configuration
+
+- `feat(hub): add device relay resource limits`
+  Add a per-device relay limiter with total and PTY, shell, and Agent mode caps, idempotent
+  release functions, and observable active counts. Configure the exact relay, reconnect,
+  timeout, input/output, backpressure, and scrollback defaults through environment variables,
+  with matching documented values in `.env.example`. Focused limiter and configuration coverage
+  passes all 4 tests, and the full Hub suite passes all 103 tests.
