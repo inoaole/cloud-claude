@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { parseClaudeJson, childEnv, validateReview, validateTldr, runBrief, runClaude, MAX_REVIEWS } from './brief.js';
+import * as brief from './brief.js';
 
 test('parseClaudeJson: 코드펜스·잡설 섞여도, 깨지면 null', () => {
   assert.deepEqual(parseClaudeJson('```json\n{"a":1}\n```'), { a: 1 });
@@ -161,4 +162,39 @@ test('runClaude: 사용자 설정·MCP 를 불러오지 않는다', async () => 
 test('runClaude: stdin EPIPE 는 거부로 끝나고 프로세스를 죽이지 않는다', async () => {
   const f = fakeChild({ code: 1, stdinError: true });
   await assert.rejects(runClaude('p', 'i', f.spawnFn), /exit 1/);
+});
+
+test('Gemini brief: strips unrelated credentials and unwraps the CLI response', async () => {
+  const calls = [];
+  let input;
+  const spawnFn = (file, args, opts) => {
+    calls.push({ file, args, opts });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
+    child.kill = () => {};
+    child.stdin.end = (value) => {
+      input = value;
+      setImmediate(() => {
+        child.stdout.emit('data', JSON.stringify({ status: 'SUCCESS', response: '{"days":[]}' }));
+        child.emit('close', 0);
+      });
+    };
+    return child;
+  };
+  assert.equal(await brief.runGemini('Summarize', '["input"]', spawnFn), '{"days":[]}');
+  assert.equal(input, '["input"]');
+  assert.match(calls[0].file, /\/agy$/);
+  const args = calls[0].args;
+  assert.equal(args[args.indexOf('--agent') + 1], 'cloud-claude-brief');
+  assert.ok(args.includes('--disable-slash-commands'));
+  const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+  for (const action of ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url']) {
+    assert.ok(settings.permissions.deny.includes(`${action}(*)`));
+  }
+  assert.deepEqual(brief.childEnv({ HOME: '/h', PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'c', GITHUB_TOKEN: 'g', DISCORD_BOT_TOKEN: 'd', GEMINI_API_KEY: 'k' }, 'gemini'), { HOME: '/h', PATH: '/bin' });
+});
+
+test('Gemini brief: CLI error envelopes reject even with exit zero', async () => {
+  const f = fakeChild({ stdout: JSON.stringify({ status: 'ERROR', error: 'quota exhausted' }) });
+  await assert.rejects(brief.runGemini('p', 'i', f.spawnFn), /quota exhausted/);
 });

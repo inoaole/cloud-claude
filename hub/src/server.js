@@ -22,7 +22,7 @@ import {
   getSession as getAgentSession, removeSession as removeAgentSession, setStatus as setAgentStatus,
   appendEvent, getTranscript,
 } from './sessions.js';
-import { assertCwd, buildAgentCommand, isTurnInFlight, mapEvent, wrapUserMessage } from './agent.js';
+import { assertCwd, assertAgentProvider, buildAgentCommand, isTurnInFlight, createEventMapper, wrapUserMessage } from './agent.js';
 import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor } from './market.js';
@@ -202,7 +202,9 @@ app.post('/sessions', requireAuth, async (req, res) => {
   if (cwd != null) {
     try { assertCwd(cwd); } catch { return res.status(400).json({ error: 'bad_cwd' }); }
   }
-  const session = createAgentSession({ deviceId, cwd, title });
+  const provider = device.agentProvider || config.agentProvider;
+  try { assertAgentProvider(provider); } catch { return res.status(503).json({ error: 'bad_agent_provider' }); }
+  const session = createAgentSession({ deviceId, cwd, title, provider, model: provider === 'gemini' ? (device.agentModel || config.agentModel) : null });
   audit('session_create', { id: session.id, device: deviceId });
   res.status(201).json({ session });
 });
@@ -540,7 +542,7 @@ function onAgentStdout(b, chunk) {
     if (!line.trim()) continue;
     let evt;
     try { evt = JSON.parse(line); } catch { continue; } // malformed line → skip (codex #17)
-    for (const wsEvt of mapEvent(evt)) deliverAgent(b, wsEvt);
+    for (const wsEvt of b.mapEvent(evt)) deliverAgent(b, wsEvt);
   }
   if (b.lineBuf.length > 1_000_000) b.lineBuf = b.lineBuf.slice(-4096); // huge unterminated line cap
 }
@@ -553,7 +555,7 @@ function wireAgentWs(ws, b, session) {
       // so echoing it live would duplicate it. But it MUST be in the transcript —
       // it is what delimits one turn from the next when the chat is rebuilt.
       appendEvent(session.id, { type: 'user', text: m.text });
-      try { b.child.stdin.write(wrapUserMessage(m.text)); } catch { /* child gone */ }
+      try { b.child.stdin.write(wrapUserMessage(m.text, session.provider)); } catch { /* child gone */ }
     } else if (m.type === 'stop') {
       try { process.kill(-b.child.pid, 'SIGINT'); } catch { try { b.child.kill('SIGINT'); } catch { /* gone */ } }
       audit('agent_stop', { id: session.id });
@@ -583,6 +585,7 @@ function bridgeAgent(ws, device, session) {
   try {
     const { file, args } = buildAgentCommand(device, session.cwd, {
       hubKeyPath: config.hubKeyPath, permissionMode: 'acceptEdits',
+      provider: session.provider, model: session.model,
     });
     child = spawn(file, args, { env: process.env, detached: true }); // own process group for group-kill
   } catch (err) {
@@ -592,7 +595,7 @@ function bridgeAgent(ws, device, session) {
     ws.close(1011, 'spawn failed');
     return;
   }
-  const b = { child, ws, sessionId: session.id, lineBuf: '', graceTimer: null };
+  const b = { child, ws, sessionId: session.id, lineBuf: '', graceTimer: null, mapEvent: createEventMapper(session.provider) };
   agentBridges.set(session.id, b);
   setAgentStatus(session.id, 'running');
   // Past the idle reap the child is gone but the session (and its transcript) is not,

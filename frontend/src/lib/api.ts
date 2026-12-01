@@ -125,6 +125,8 @@ export interface AgentSession {
   cwd: string | null;
   status: string;
   createdAt: number;
+  provider?: 'claude' | 'gemini';
+  model?: string | null;
 }
 
 export async function createAgentSession(device: string, cwd?: string): Promise<AgentSession> {
@@ -163,7 +165,7 @@ export interface RollupCommit { sha: string; subject: string; authorTs: number }
 export interface RollupRepo { repoId: string; commits: RollupCommit[] }
 export interface RollupPulseDevice { deviceId: string; beats: number; first: number; last: number }
 export interface RollupSession {
-  tool: 'claude' | 'codex' | 'tmux';
+  tool: 'claude' | 'codex' | 'tmux' | 'agy';
   cwd: string | null;
   started: number;
   ended: number;

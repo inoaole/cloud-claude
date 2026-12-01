@@ -86,7 +86,7 @@ function reducer(turns: Turn[], a: Action): Turn[] {
         ...t,
         status: t.status === 'stopped' ? 'stopped' : (a.ok ? 'done' : 'failed'),
         ms: a.ms, endedAt: a.now, blocks: closeStreaming(t.blocks),
-        errorText: a.ok ? undefined : (a.text || 'The turn failed. If this device just started, claude may need re-authentication.'),
+        errorText: a.ok ? undefined : (a.text || 'The turn failed. If this device just started, the AI may need re-authentication.'),
       }));
     case 'STOP':
       return upd((t) => (t.status === 'running' ? { ...t, status: 'stopped' } : t));
@@ -241,7 +241,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
     <div className={styles.chat}>
       <div className={styles.transcript} ref={scrollRef}>
         {turns.length === 0 && (
-          <p className={styles.empty}>Chatting with claude on {label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.</p>
+          <p className={styles.empty}>Chatting with your AI on {label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.</p>
         )}
         {turns.map((t) => (
           <section key={t.id} className={styles.turn}>
@@ -264,7 +264,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
             </div>
             {t.errorText && <p className={styles.errorText}>{t.errorText}</p>}
             <footer className={styles.turnFoot}>
-              {t.status === 'running' ? <span className={styles.running}>claude is working…</span> : (
+              {t.status === 'running' ? <span className={styles.running}>AI is working…</span> : (
                 <>
                   <span className={t.status === 'failed' ? styles.fail : t.status === 'stopped' ? styles.muted : styles.ok}>
                     {t.status === 'failed' ? 'Failed' : t.status === 'stopped' ? 'Stopped' : 'Done'}
@@ -283,7 +283,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
       <Composer
         value={input} onChange={setInput} onSubmit={onSend}
         ready={ready} busy={busy} onStop={stop}
-        placeholder={ready ? 'Message claude…' : 'Connecting…'} ariaLabel="Message"
+        placeholder={ready ? 'Message AI…' : 'Connecting…'} ariaLabel="Message"
       />
     </div>
   );

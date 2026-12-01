@@ -26,6 +26,9 @@ export const config = {
   port: Number(process.env.HUB_PORT || 8080),
   tz: process.env.TZ || 'Asia/Seoul',
   logLevel: process.env.LOG_LEVEL || 'info',
+  agentProvider: process.env.AGENT_PROVIDER || 'claude',
+  agentModel: process.env.AGENT_MODEL || 'gemini-4-neon-high',
+  briefProvider: process.env.BRIEF_PROVIDER || process.env.AGENT_PROVIDER || 'claude',
   // Session signing secret — required in production; dev fallback is intentionally obvious.
   sessionSecret: process.env.SESSION_SECRET || 'dev-insecure-change-me',
   // PIN to unlock the app from the phone.

@@ -4,6 +4,14 @@ import { createSession, listSessions, getSession, setStatus, removeSession, appe
 
 beforeEach(() => _clear());
 
+test('session snapshots its Gemini provider and model', () => {
+  const s = createSession({ deviceId: 'hub', provider: 'gemini', model: 'gemini-4-neon-high' });
+  assert.equal(s.provider, 'gemini');
+  assert.equal(s.model, 'gemini-4-neon-high');
+  assert.equal(createSession({ deviceId: 'hub' }).provider, 'claude');
+  assert.throws(() => createSession({ deviceId: 'hub', provider: 'shell' }), /provider/);
+});
+
 test('createSession: defaults + agent kind + starting status', () => {
   const s = createSession({ deviceId: 'macbook-pro', cwd: '/Users/dev/proj' }, 1000);
   assert.equal(s.deviceId, 'macbook-pro');

@@ -21,6 +21,15 @@ test('valid commit_seen + heartbeat pass', () => {
   assert.equal(validateEvent(goodHeartbeat(), V1_KINDS), null);
 });
 
+test('Antigravity sessions pass the collector/hub shared validation', () => {
+  const started = 1700000000000;
+  assert.equal(validateEvent({
+    event_id: `session:${DEV}:agy:301:${started}`, device_id: DEV,
+    kind: 'session_observed', ts_device: started, schema_version: SCHEMA_VERSION,
+    payload: { tool: 'agy', pid: 301, cwd: 'project', started, ended: started + 1000 },
+  }, V1_KINDS), null);
+});
+
 test('rejects kinds outside V1_KINDS (note is PIN-path-only, never device-emitted)', () => {
   const e = { ...goodCommit(), kind: 'note' };
   assert.match(validateEvent(e, V1_KINDS), /bad kind/);
