@@ -202,12 +202,12 @@ const chk = (ticker, price) => ({ ticker, price });
 
 test('trendFrom lines up prices by date and leaves gaps as null', () => {
   const rows = [
-    { date: '2026-11-28', payload: payload('2026-11-28', [chk('NVDA', 120), chk('SMCI', 38), chk('AMD', 161)]) },
-    { date: '2026-12-01', payload: payload('2026-12-01', [chk('NVDA', 118.2), chk('SMCI', null)]) },
+    { date: '2026-11-28', payload: payload('2026-11-28', [chk('AAA', 120), chk('BBB', 38), chk('CCC', 161)]) },
+    { date: '2026-12-01', payload: payload('2026-12-01', [chk('AAA', 118.2), chk('BBB', null)]) },
   ];
   assert.deepEqual(trendFrom(rows), {
     dates: ['2026-11-28', '2026-12-01'],
-    prices: { NVDA: [120, 118.2], SMCI: [38, null], AMD: [161, null] },
+    prices: { AAA: [120, 118.2], BBB: [38, null], CCC: [161, null] },
   });
 });
 

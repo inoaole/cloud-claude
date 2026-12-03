@@ -101,6 +101,31 @@ for rollback. A single verified Gemini command session peaked at approximately
 
 Front (once): `sudo tailscale serve --bg 8787` → `https://cloud-claude-hub.<tailnet>.ts.net/`.
 
+## Assistant tools and morning message (0.13.0)
+
+The home chat is the assistant. It answers from the hub's own data through an MCP endpoint inside
+the hub process (`POST /mcp`, bearer token). The data is the day log and note, stocks, devices,
+tasks, and four read-only looks at a device: list a folder, read a file, git state, process names.
+Paths that hold credentials (`.ssh`, `.env`, keys, …) are refused on the device by their resolved
+path.
+
+Once, on the hub as `ubuntu`:
+```bash
+openssl rand -hex 32                     # put it in ~/cloud-claude/.env as HUB_MCP_TOKEN=…, then deploy
+agy mcp add --header "Authorization: Bearer <that token>" hub http://127.0.0.1:8787/mcp
+agy mcp list                             # hub  http  enabled
+```
+- The home session runs with `HOME_AGENT_MODEL` (default `gemini-4-hydrogen-low`, ~13 s for a
+  lookup; `gemini-4-neon-high` took ~33 s). Its agy may call `mcp(hub/*)` and read the tool
+  schemas under `~/.gemini/antigravity-cli/mcp/hub/`. Commands, file writes and URLs are denied.
+  Background tasks deny `mcp(*)`.
+- Each day the home chat starts a fresh agy conversation. The chat on the phone runs on.
+- The morning message needs no cron. The hub checks every 10 minutes. It sends at most once a day:
+  when today's stock briefing arrives, or from 09:00 at the latest, and only if something changed.
+  It uses one `agy -p` call, or a fixed sentence when the weekly quota is under 10 %.
+- If the assistant answers empty with "Blocked", compare the schema path above with
+  `ls ~/.gemini/antigravity-cli/mcp/` on the hub.
+
 ## Removed in 0.12.0: Projects brief runner
 
 The Projects tab and `hub/src/brief.js` are gone. On the hub, delete the 2-hourly cron line that
