@@ -1,4 +1,5 @@
 import { type RefObject, useRef } from 'react';
+import { IconStop, IconUp } from './icons';
 import styles from './Composer.module.css';
 
 interface ComposerProps {
@@ -8,16 +9,18 @@ interface ComposerProps {
   ready: boolean;
   placeholder: string;
   ariaLabel: string;
-  /** When busy, the primary button becomes Stop → onStop. */
+  /** When busy, the round button becomes Stop → onStop. */
   busy?: boolean;
   onStop?: () => void;
+  /** Accessible names of the round button. */
   sendLabel?: string;
-  /** Optional external ref (e.g. a screen wanting to focus the input on a tap-to-edit). */
+  stopLabel?: string;
   inputRef?: RefObject<HTMLInputElement>;
 }
 
-/** Shared bottom composer for Agent + Shell (input + Send / Stop). Owns focus. */
-export function Composer({ value, onChange, onSubmit, ready, placeholder, ariaLabel, busy, onStop, sendLabel = 'Send', inputRef }: ComposerProps) {
+/** The white 52px pill: text field and one round black button (send, or stop while busy).
+    No + and no mic: a button that does nothing is a lie (stage 2 plan). */
+export function Composer({ value, onChange, onSubmit, ready, placeholder, ariaLabel, busy, onStop, sendLabel = 'Send', stopLabel = 'Stop', inputRef }: ComposerProps) {
   const internal = useRef<HTMLInputElement>(null);
   const ref: RefObject<HTMLInputElement> = inputRef ?? internal;
   return (
@@ -32,8 +35,8 @@ export function Composer({ value, onChange, onSubmit, ready, placeholder, ariaLa
         enterKeyHint="send" aria-label={ariaLabel}
       />
       {busy
-        ? <button type="button" className={styles.stop} onClick={onStop}>Stop</button>
-        : <button type="submit" className={styles.send} disabled={!value.trim() || !ready}>{sendLabel}</button>}
+        ? <button type="button" className={styles.go} onClick={onStop} aria-label={stopLabel}><IconStop /></button>
+        : <button type="submit" className={styles.go} disabled={!value.trim() || !ready} aria-label={sendLabel}><IconUp /></button>}
     </form>
   );
 }

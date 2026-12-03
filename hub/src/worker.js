@@ -77,6 +77,7 @@ export function createAgentWorker({
         title: s.title,
         body: final.ok ? '작업이 끝났어요.' : `작업이 실패했어요: ${String(final.text ?? '').slice(0, 80)}`,
         url: `/machines/${encodeURIComponent(s.deviceId)}?session=${id}`,
+        sessionId: id,
       });
     }
   }

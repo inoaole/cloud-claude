@@ -6,7 +6,6 @@ vi.mock('./AgentSessions', () => ({
   AgentSessions: () => <div>Agent sessions</div>,
 }));
 vi.mock('./AgentChat', () => ({ AgentChat: () => <div>Agent chat</div> }));
-vi.mock('./CommandChat', () => ({ CommandChat: () => <div>Shell</div> }));
 vi.mock('./Terminal', () => ({ Terminal: () => <div>Terminal</div> }));
 
 import { DeviceConsole } from './DeviceConsole';
@@ -41,5 +40,16 @@ describe('DeviceConsole', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText('Agent chat')).toBeInTheDocument();
+  });
+
+  it('offers Agent and Terminal, not Shell', () => {
+    render(
+      <MemoryRouter initialEntries={['/machines/hub']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('tab', { name: 'Agent' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Terminal' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Shell' })).not.toBeInTheDocument();
   });
 });

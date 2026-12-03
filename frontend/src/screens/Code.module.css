@@ -1,0 +1,26 @@
+/* Mockup "CODE": .rb.k, .lab, .card, .ch1 tile, .lr rows, .ck */
+.add {
+  width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: var(--ink-t);
+  display: flex; align-items: center; justify-content: center;
+}
+.add svg { width: 20px; height: 20px; }
+.empty { margin: 40px 6px 0; text-align: center; color: var(--t2); font-size: 14px; }
+.lab { font-size: 13px; font-weight: 600; color: var(--t2); margin: 20px 6px 9px; }
+.card { display: block; background: var(--sf); border-radius: 22px; box-shadow: var(--sh); color: var(--t1); text-decoration: none; }
+.job { display: flex; align-items: center; gap: 10px; padding: 14px; margin-bottom: 10px; }
+.tile { width: 38px; height: 38px; border-radius: 12px; background: var(--fill); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.tile svg { width: 19px; height: 19px; }
+.cv { width: 16px; height: 16px; color: var(--t3); margin-left: auto; flex-shrink: 0; }
+.x { flex: 1; min-width: 0; }
+.x b { display: block; font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x span { display: block; font-size: 12.5px; color: var(--t2); font-weight: 500; margin-top: 1px; }
+.rows { padding: 3px 14px; }
+.row { display: flex; align-items: center; gap: 11px; padding: 11px 0; position: relative; color: var(--t1); text-decoration: none; }
+.row + .row::before { content: ''; position: absolute; top: 0; left: 33px; right: 0; height: 1px; background: var(--line); }
+.row .x b { font-size: 15px; font-weight: 600; }
+.ck { width: 22px; height: 22px; border-radius: 50%; background: var(--blue-t); color: var(--blue); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ck svg { width: 12px; height: 12px; }
+.ck.bad { background: var(--fill); color: var(--t2); }
+.ck.none { background: var(--fill); }
+.v { font-size: 13px; color: var(--t2); font-weight: 500; white-space: nowrap; }
+.failed { font-style: normal; color: var(--t1); font-weight: 600; }

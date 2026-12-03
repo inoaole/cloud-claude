@@ -127,6 +127,10 @@ export interface AgentSession {
   createdAt: number;
   provider?: 'claude' | 'gemini';
   model?: string | null;
+  /** When the current turn began (epoch ms), while status is 'running'. */
+  turnStartedAt?: number | null;
+  /** The newest result's ok; null before any result (stage 2, list only). */
+  lastResultOk?: boolean | null;
 }
 
 export async function createAgentSession(device: string, cwd?: string): Promise<AgentSession> {
@@ -142,8 +146,40 @@ export async function listAgentSessions(device: string): Promise<AgentSession[]>
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
 }
 
+/** Every device's sessions, newest first (the code tab). */
+export async function listAllSessions(): Promise<AgentSession[]> {
+  const res = await apiFetch('/sessions');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
+}
+
 export async function killAgentSession(id: string): Promise<void> {
   await apiFetch(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// ── 나: the assistant's name and color, and the home conversation ─────────────
+export type CharacterColor = 'butter' | 'sky' | 'mint' | 'peach' | 'lilac';
+export interface MeSettings { name: string; color: CharacterColor; homeSessionId?: string | null }
+
+export async function getMe(): Promise<MeSettings> {
+  const res = await apiFetch('/api/me');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as unknown as MeSettings;
+}
+
+/** 400 (bad_name / bad_color) throws ApiError; the caller restores what was shown. */
+export async function updateMe(patch: Partial<MeSettings>): Promise<MeSettings> {
+  const res = await apiFetch('/api/me', { method: 'PUT', body: JSON.stringify(patch) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as unknown as MeSettings;
+}
+
+/** The home conversation's session (created on first use). 503 = no hub device registered. */
+export async function getHomeSession(): Promise<AgentSession> {
+  const res = await apiFetch('/api/home', { method: 'POST' });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)).session as AgentSession;
 }
 
 // ── Push (stage 1: "task finished / failed") ─────────────────────────────────
@@ -172,42 +208,6 @@ export async function getHealth(): Promise<Health> {
   } catch {
     return { ok: false };
   }
-}
-
-// ── Today: day rollup + reflection note (Sprint 6) ──────────────────────────
-export interface RollupCommit { sha: string; subject: string; authorTs: number }
-export interface RollupRepo { repoId: string; commits: RollupCommit[] }
-export interface RollupPulseDevice { deviceId: string; beats: number; first: number; last: number }
-export interface RollupSession {
-  tool: 'claude' | 'codex' | 'tmux' | 'agy';
-  cwd: string | null;
-  started: number;
-  ended: number;
-  durationMs: number;
-  deviceId: string;
-}
-export type RollupStatus = 'normal' | 'quiet' | 'offline';
-export interface Rollup {
-  date: string;
-  tz: string;
-  status: RollupStatus;
-  sensorDegraded: boolean;
-  commitCount: number;
-  commits: RollupRepo[];
-  sessions: RollupSession[];
-  pulse: { devices: RollupPulseDevice[]; beats: number; first: number | null; last: number | null };
-  note: { date: string; text: string } | null;
-}
-
-export async function getRollup(date: string, tz: string): Promise<Rollup> {
-  const res = await apiFetch(`/rollup?date=${encodeURIComponent(date)}&tz=${encodeURIComponent(tz)}`);
-  if (!res.ok) throw new ApiError(res.status, await readJson(res));
-  return (await res.json()) as Rollup;
-}
-
-export async function saveNote(date: string, tz: string, text: string): Promise<void> {
-  const res = await apiFetch('/note', { method: 'POST', body: JSON.stringify({ date, tz, text }) });
-  if (!res.ok) throw new ApiError(res.status, await readJson(res));
 }
 
 // ── Market: the morning briefing (Phase 1b) ─────────────────────────────────
@@ -292,81 +292,19 @@ export interface MarketLatest {
   state: MarketState;
   briefing?: Briefing;
   expected_at?: string;
+  /** pending / missing: the last briefing the hub has, shown with its age, never as today's. */
+  last?: Briefing;
+}
+
+/** Prices by date for the trend lines (stage 2). */
+export async function getMarketTrend(days = 30): Promise<{ dates: string[]; prices: Record<string, (number | null)[]> }> {
+  const res = await apiFetch(`/api/market/trend?days=${days}`);
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await res.json()) as { dates: string[]; prices: Record<string, (number | null)[]> };
 }
 
 export async function getMarketLatest(): Promise<MarketLatest> {
   const res = await apiFetch('/api/market/latest');
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   return (await res.json()) as MarketLatest;
-}
-
-// ── Projects (2026-10-07) ───────────────────────────────────────────────────
-
-/** Every source says which of the three it is. `error` and `unconfigured` must never
-    render alike, and neither may look like "nothing happened". */
-export type SourceState = 'ok' | 'error' | 'unconfigured';
-export type JudgeStatus = 'pass' | 'fail' | 'hold' | 'exempt';
-export interface TeamSummary { onTrack: number; judged: number }
-export interface ProjectPr { label: string; title: string; url: string; state: 'open' | 'closed' | 'merged' }
-export interface Person {
-  name: string;
-  github: string | null;
-  mode: 'plan' | 'dev' | 'exempt';
-  /** null = never judged. Not the same as false. */
-  onTrack: boolean | null;
-  history: { week: string; status: JudgeStatus; reason: string }[];
-  /** null = could not check (GitHub error/unconfigured). [] = genuinely no PRs. */
-  prs: ProjectPr[] | null;
-}
-export interface DiscordMessage { id: string; author: string; content: string; ts: string; attachments: number }
-export interface DiscordChannel { id: string; name: string; state: SourceState; messages: DiscordMessage[] }
-export type HealthLevel = 'on' | 'risk' | 'off' | 'unknown';
-export type FeatureStatus = 'done' | 'pr' | 'todo' | 'unlinked' | null;
-export interface ProjectHealth { level: HealthLevel; why: string }
-export interface PlanFeature { name: string; owner: string; status: FeatureStatus; pr: string | null }
-export interface Phase { name: string; start: string; end: string; rest?: boolean }
-export interface Milestone { id: string; due: string; done: boolean }
-export type PlanData =
-  | { state: 'ok'; today: string; phases: Phase[]; milestones: Milestone[];
-      current: { id: string; due: string; goal: string; daysLeft: number; features: PlanFeature[] } | null }
-  | { state: 'error' | 'unconfigured' };
-export type Verdict = 'ok' | 'check' | 'suspect';
-export interface ReviewSignal { kind: 'plan' | 'chunk' | 'reason' | 'contract' | 'smell' | 'tests'; ok: boolean; detail: string }
-export interface PrReview { key: string; label: string; author: string; title: string; url: string; verdict: Verdict; signals: ReviewSignal[]; question: string }
-export interface TldrDay { day: string; count: number; items: { kind: '결정' | '막힘' | '질문' | '공지'; text: string }[] }
-export type Brief =
-  | { state: 'ok'; generatedAt: string; tldr: TldrDay[]; reviews: PrReview[]; pending: { label: string; author: string; url: string }[] }
-  | { state: 'error' | 'unconfigured'; generatedAt?: string | null };
-export type ProjectException =
-  | { kind: 'stalled' | 'failed'; who: string; text: string }
-  | { kind: 'review'; label: string; verdict: Verdict; url: string; question: string; text: string };
-
-export interface ProjectDetailData {
-  id: string;
-  name: string;
-  weekStart: string;
-  team: { state: SourceState; summary: TeamSummary | null; people: Person[] };
-  ledger: { state: SourceState };
-  github: { state: SourceState };
-  discord: { state: SourceState; channels: DiscordChannel[] };
-  plan: PlanData;
-  health: ProjectHealth;
-  exceptions: ProjectException[];
-  brief: Brief;
-}
-export interface ProjectListItem {
-  id: string; name: string; state: SourceState; summary: TeamSummary | null; lastMessageAt: string | null;
-  health: ProjectHealth; currentId: string | null; daysLeft: number | null; exceptionCount: number;
-}
-
-export async function getProjects(): Promise<ProjectListItem[]> {
-  const res = await apiFetch('/api/projects');
-  if (!res.ok) throw new ApiError(res.status, await readJson(res));
-  return (await res.json()) as ProjectListItem[];
-}
-
-export async function getProject(id: string): Promise<ProjectDetailData> {
-  const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`);
-  if (!res.ok) throw new ApiError(res.status, await readJson(res));
-  return (await res.json()) as ProjectDetailData;
 }

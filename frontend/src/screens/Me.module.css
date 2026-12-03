@@ -1,0 +1,37 @@
+/* Mockup "ME": .me-h, .cols, .lab, .card .lr, .tile */
+.head { display: flex; flex-direction: column; align-items: center; }
+.name {
+  font: inherit; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; margin-top: 2px;
+  background: none; border: 0; color: var(--t1); cursor: text; padding: 0 6px;
+}
+.nameInput {
+  font: inherit; font-size: 24px; font-weight: 700; letter-spacing: -0.03em; margin-top: 2px;
+  text-align: center; width: 12em; max-width: 80vw; border: 0; border-bottom: 2px solid var(--blue);
+  background: transparent; color: var(--t1); outline: 0;
+}
+.err { margin-top: 4px; font-size: 12.5px; font-weight: 600; color: var(--t2); }
+.cols { display: flex; gap: 10px; margin-top: 12px; }
+.sw {
+  width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--sf); box-shadow: var(--sh-s);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+}
+.sw.on { box-shadow: 0 0 0 2px var(--t1); }
+.lab { font-size: 13px; font-weight: 600; color: var(--t2); margin: 20px 6px 9px; }
+.card { list-style: none; background: var(--sf); border-radius: 22px; box-shadow: var(--sh); padding: 3px 14px; margin: 0; }
+.row {
+  display: flex; align-items: center; gap: 11px; padding: 11px 0; position: relative; width: 100%;
+  color: var(--t1); text-decoration: none; background: none; border: 0; font: inherit; text-align: left;
+}
+.row + .row::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--line); }
+.withTile + .withTile::before { left: 49px; }
+button.row:disabled { cursor: default; }
+.tile { width: 38px; height: 38px; border-radius: 12px; background: var(--fill); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.tile svg { width: 19px; height: 19px; }
+.tile.ink { background: var(--ink); color: var(--ink-t); }
+.x { flex: 1; min-width: 0; }
+.x b { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.x span { display: block; font-size: 12.5px; color: var(--t2); font-weight: 500; margin-top: 1px; }
+.v { font-size: 13px; color: var(--t2); font-weight: 500; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); display: inline-block; }
+.foot { display: flex; align-items: center; justify-content: space-between; margin: 22px 6px 6px; font-size: 12.5px; color: var(--t3); font-weight: 500; }
+.lock { font: inherit; font-size: 13.5px; font-weight: 600; color: var(--t1); background: var(--sf); box-shadow: var(--sh-s); border: 0; border-radius: 17px; height: 34px; padding: 0 14px; cursor: pointer; }

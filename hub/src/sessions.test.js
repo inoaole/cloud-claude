@@ -137,3 +137,15 @@ test('update ignores fields it does not own', () => {
   assert.equal(st.get(s.id).deviceId, 'hub');
   assert.equal(st.get(s.id).logOffset, 7);
 });
+
+test('list() carries lastResultOk: true, false, or null with no result yet', () => {
+  const a = store.create({ deviceId: 'hub' }, 1);
+  const b = store.create({ deviceId: 'hub' }, 2);
+  const c = store.create({ deviceId: 'hub' }, 3);
+  store.append(a.id, { type: 'result', ok: true });
+  store.append(b.id, { type: 'result', ok: true });
+  store.append(b.id, { type: 'user', text: 'again' });
+  store.append(b.id, { type: 'result', ok: false, text: 'x' });
+  const byId = Object.fromEntries(store.list().map((s) => [s.id, s.lastResultOk]));
+  assert.deepEqual([byId[a.id], byId[b.id], byId[c.id]], [true, false, null]);
+});

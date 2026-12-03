@@ -64,6 +64,9 @@ export function openDb(file) {
       PRIMARY KEY (session_id, seq)
     );
 
+    -- Small app settings (stage 2): character name and color, home session id.
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
     -- Web push subscriptions (one per phone/browser). keys = JSON {p256dh, auth}.
     CREATE TABLE IF NOT EXISTS push_subs (
       endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -158,3 +161,21 @@ export function queryTimeline(db, opts = {}) {
   `).all(params);
   return rows.map((r) => ({ ...r, payload: JSON.parse(r.payload) }));
 }
+
+/** For the price trend: per date, the same row latestBriefing would pick, for the newest
+    `limit` dates, returned oldest first. */
+export function latestBriefingsByDate(db, limit) {
+  const dates = db.prepare('SELECT DISTINCT date FROM briefings ORDER BY date DESC LIMIT ?').all(limit).map((r) => r.date);
+  return dates.reverse().map((date) => latestBriefing(db, date)).filter(Boolean)
+    .map(({ date, payload }) => ({ date, payload }));
+}
+
+/** The newest non-failed briefing of any date, or null. */
+export function lastBriefing(db) {
+  // A failed record is news about a run, not data to show: the last GOOD one.
+  return db.prepare(`
+    SELECT run_id, date, status, payload, audio_path, created_at FROM briefings
+    WHERE status != 'failed' ORDER BY date DESC, created_at DESC, run_id DESC LIMIT 1
+  `).get() ?? null;
+}
+

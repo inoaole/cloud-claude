@@ -73,15 +73,40 @@ export function handleBriefing({ devices, body, authHeader, insertFn, now = Date
  * pending — none yet, but 06:30 KST has not passed
  * missing — none, and the deadline is behind us (the generator did not report)
  */
-export function latestFor(getFn, now = Date.now()) {
+export function latestFor(getFn, now = Date.now(), getLastFn = () => null) {
   const { date, minutes } = kstParts(now);
   const row = getFn(date);
   if (row) {
-    return { state: 'ready', briefing: JSON.parse(row.payload), run_id: row.run_id };
+    const briefing = JSON.parse(row.payload);
+    // Today's run failed: also hand back the last good one, shown with its age.
+    const lastRow = row.status === 'failed' ? getLastFn() : null;
+    return { state: 'ready', briefing, run_id: row.run_id, ...(lastRow ? { last: JSON.parse(lastRow.payload) } : {}) };
   }
   const deadline = EXPECTED_HOUR_KST * 60 + EXPECTED_MINUTE_KST;
+  // Nothing for today: the last one we have, so the phone can show it with its age
+  // instead of an empty screen. It is never presented as today's.
+  const lastRow = getLastFn();
   return {
     state: minutes < deadline ? 'pending' : 'missing',
     expected_at: `${date}T06:30:00+09:00`,
+    ...(lastRow ? { last: JSON.parse(lastRow.payload) } : {}),
   };
 }
+
+/** Prices by date for the trend lines: { dates, prices: { TICKER: [price | null, …] } }.
+    A ticker missing from a day's briefing, or with no price, is null on that day. */
+export function trendFrom(rows) {
+  const dates = rows.map((r) => r.date);
+  const prices = {};
+  rows.forEach((r, i) => {
+    let checks = [];
+    try { checks = JSON.parse(r.payload)?.watchlist_checks ?? []; } catch { /* a broken row is a gap */ }
+    for (const c of Array.isArray(checks) ? checks : []) {
+      if (typeof c?.ticker !== 'string') continue;
+      prices[c.ticker] ??= Array(dates.length).fill(null);
+      prices[c.ticker][i] = Number.isFinite(c.price) ? c.price : null;
+    }
+  });
+  return { dates, prices };
+}
+

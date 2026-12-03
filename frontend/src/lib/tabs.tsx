@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from 'react';
-import { IconMachines, IconMarket, IconProjects, IconSettings, IconTimeline, IconToday } from '../components/icons';
+import { IconChart, IconChat, IconMe, IconTerm } from '../components/icons';
 
 export interface TabDef {
   path: string;
@@ -7,18 +7,10 @@ export interface TabDef {
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
 }
 
-/** The six primary tabs — order is the tab-bar order (DESIGN.md).
-    Market sits right after Today on purpose: Market is the morning screen and
-    Today is the evening one, so together they bookend the day. */
+/** The four tabs, in tab-bar order (DESIGN.md Companion: 대화 · 코드 · 주식 · 나). */
 export const TABS: TabDef[] = [
-  { path: '/today', label: 'Today', Icon: IconToday },
-  { path: '/market', label: 'Market', Icon: IconMarket },
-  { path: '/timeline', label: 'Timeline', Icon: IconTimeline },
-  { path: '/projects', label: 'Projects', Icon: IconProjects },
-  { path: '/machines', label: 'Machines', Icon: IconMachines },
-  { path: '/settings', label: 'Settings', Icon: IconSettings },
+  { path: '/', label: '대화', Icon: IconChat },
+  { path: '/code', label: '코드', Icon: IconTerm },
+  { path: '/stocks', label: '주식', Icon: IconChart },
+  { path: '/me', label: '나', Icon: IconMe },
 ];
-
-export function titleForPath(pathname: string): string {
-  return TABS.find((t) => pathname.startsWith(t.path))?.label ?? 'Today';
-}

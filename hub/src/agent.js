@@ -2,7 +2,11 @@
 // relays its JSONL events to the phone as structured chat blocks. claude runs ON the device
 // (its own auth); the hub only pipes. Proven by the T0 spike (designs/agent-spike-20260701).
 // This module holds the event mapper, fixed command builder, and dependency-injected WS bridge.
+import { spawn } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
 import { assertSafeArg } from './pty.js';
+import { config } from './config.js';
 import { StringDecoder } from 'node:string_decoder';
 import { createGeminiMapper } from './gemini.js';
 
@@ -863,3 +867,43 @@ export function mapEvent(evt) {
   }
   return out;
 }
+
+// ── One-shot Gemini call with every tool refused (moved from the Projects brief runner) ──
+// For stage 3's morning briefing: untrusted text goes in, so the process gets nothing to call.
+
+/** Only what the CLI needs. Hub secrets and other tokens never reach the model's process. */
+export function childEnv(env, provider = 'claude') {
+  const out = {};
+  const keys = provider === 'gemini' ? ['PATH', 'HOME', 'LANG', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE'] : ['PATH', 'HOME', 'LANG', 'CLAUDE_CODE_OAUTH_TOKEN'];
+  for (const k of keys) if (env[k] !== undefined) out[k] = env[k];
+  return out;
+}
+
+/** `agy -p` once, input on stdin, JSON envelope unwrapped. `agent` names an agy agent profile, if any. */
+export function runGemini(prompt, input, spawnFn = spawn, agent = null) {
+  return new Promise((resolve, reject) => {
+    const settings = {
+      agentMode: '', toolPermission: 'strict',
+      permissions: { deny: ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url'].map((action) => `${action}(*)`) },
+    };
+    const args = ['-p', prompt, '--model', config.agentModel, ...(agent ? ['--agent', agent] : []),
+      '--disable-slash-commands', '--output-format', 'json', '--settings', JSON.stringify(settings), '--print-timeout', '5m'];
+    const child = spawnFn(path.join(os.homedir(), '.local/bin/agy'), args, { env: childEnv(process.env, 'gemini'), cwd: os.tmpdir() });
+    let out = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5 * 60_000);
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', (err) => { clearTimeout(timer); reject(err); });
+    child.stdin.on('error', () => {});
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error(`Gemini CLI exit ${code}`));
+      try {
+        const envelope = JSON.parse(out);
+        if (envelope.status !== 'SUCCESS' || typeof envelope.response !== 'string') throw new Error(envelope.error || 'Gemini returned an invalid response');
+        resolve(envelope.response);
+      } catch (err) { reject(err); }
+    });
+    child.stdin.end(input);
+  });
+}
+

@@ -5,13 +5,33 @@ import { checkAuth, setUnauthorizedHandler } from './lib/api';
 import { AppShell } from './components/AppShell';
 import { Splash } from './components/Splash';
 import { Unlock } from './screens/Unlock';
-import { Today } from './screens/Today';
-import { Market } from './screens/Market';
-import { Timeline } from './screens/Timeline';
-import { ProjectChat, ProjectDetail, ProjectList, ProjectPrs } from './screens/Projects';
+import { Home } from './screens/Home';
+import { Code } from './screens/Code';
+import { Stocks } from './screens/Stocks';
+import { StocksBriefing } from './screens/StocksBriefing';
+import { Me } from './screens/Me';
 import { Machines } from './screens/Machines';
 import { DeviceConsole } from './screens/DeviceConsole';
-import { Settings } from './screens/Settings';
+import { MeProvider } from './lib/me';
+
+/** Everything behind the PIN. Old paths (home-screen bookmarks) land on their new tab. */
+export function AuthedRoutes() {
+  return (
+    <Routes>
+      {/* Device console (Agent/Terminal) is full-screen — no tab bar. */}
+      <Route path="/machines/:id" element={<DeviceConsole />} />
+      <Route path="/" element={<Home />} />
+      <Route path="/code" element={<AppShell><Code /></AppShell>} />
+      <Route path="/stocks" element={<AppShell><Stocks /></AppShell>} />
+      <Route path="/stocks/briefing" element={<AppShell><StocksBriefing /></AppShell>} />
+      <Route path="/me" element={<AppShell><Me /></AppShell>} />
+      <Route path="/machines" element={<AppShell><Machines /></AppShell>} />
+      <Route path="/market" element={<Navigate to="/stocks" replace />} />
+      <Route path="/settings" element={<Navigate to="/me" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
 
 export function App() {
   const [status, setStatus] = useState<AuthStatus>('checking');
@@ -51,31 +71,7 @@ export function App() {
         />
       )}
       {status === 'unauthed' && <Unlock onAuthed={ctx.onAuthed} />}
-      {status === 'authed' && (
-        <Routes>
-          {/* Device console (Chat/Terminal) is full-screen — no tab bar. */}
-          <Route path="/machines/:id" element={<DeviceConsole />} />
-          <Route
-            path="*"
-            element={
-              <AppShell>
-                <Routes>
-                  <Route path="/today" element={<Today />} />
-                  <Route path="/market" element={<Market />} />
-                  <Route path="/timeline" element={<Timeline />} />
-                  <Route path="/projects" element={<ProjectList />} />
-                  <Route path="/projects/:id" element={<ProjectDetail />} />
-                  <Route path="/projects/:id/prs" element={<ProjectPrs />} />
-                  <Route path="/projects/:id/chat" element={<ProjectChat />} />
-                  <Route path="/machines" element={<Machines />} />
-                  <Route path="/settings" element={<Settings />} />
-                  <Route path="*" element={<Navigate to="/today" replace />} />
-                </Routes>
-              </AppShell>
-            }
-          />
-        </Routes>
-      )}
+      {status === 'authed' && <MeProvider><AuthedRoutes /></MeProvider>}
     </AuthContext.Provider>
   );
 }

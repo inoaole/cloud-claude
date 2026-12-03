@@ -192,3 +192,67 @@ test('missing after the deadline — the hub says so on its own authority', () =
   const out = latestFor(() => null, AUG18_0800_KST);
   assert.equal(out.state, 'missing');
 });
+
+// ── Price trend (stage 2) ────────────────────────────────────────────────────
+import { trendFrom } from './market.js';
+import { latestBriefingsByDate } from './db.js';
+
+const payload = (date, checks) => JSON.stringify({ date, watchlist_checks: checks });
+const chk = (ticker, price) => ({ ticker, price });
+
+test('trendFrom lines up prices by date and leaves gaps as null', () => {
+  const rows = [
+    { date: '2026-11-28', payload: payload('2026-11-28', [chk('NVDA', 120), chk('SMCI', 38), chk('AMD', 161)]) },
+    { date: '2026-12-01', payload: payload('2026-12-01', [chk('NVDA', 118.2), chk('SMCI', null)]) },
+  ];
+  assert.deepEqual(trendFrom(rows), {
+    dates: ['2026-11-28', '2026-12-01'],
+    prices: { NVDA: [120, 118.2], SMCI: [38, null], AMD: [161, null] },
+  });
+});
+
+test('trendFrom with no rows is empty, not an error', () => {
+  assert.deepEqual(trendFrom([]), { dates: [], prices: {} });
+});
+
+test("latestBriefingsByDate: a failed record never hides that day's real briefing, oldest first, last N days", () => {
+  const db = openDb(':memory:');
+  const put = (run_id, date, status, created_at, checks = []) => insertBriefing(db, { run_id, date, status, payload: payload(date, checks), audio_path: null, created_at });
+  put('a', '2026-11-27', 'ok', 1, [chk('X', 1)]);
+  put('b', '2026-11-28', 'ok', 2, [chk('X', 2)]);
+  put('c', '2026-11-28', 'failed', 3);
+  put('d', '2026-12-01', 'degraded', 4, [chk('X', 3)]);
+  const rows = latestBriefingsByDate(db, 2);
+  assert.deepEqual(rows.map((r) => r.date), ['2026-11-28', '2026-12-01']);
+  assert.deepEqual(JSON.parse(rows[0].payload).watchlist_checks, [chk('X', 2)]);
+});
+
+test('latestFor: with nothing for today, also hands back the last briefing it has, with its date', () => {
+  const now = Date.parse('2026-12-03T09:00:00+09:00');
+  const last = { run_id: 'r1', date: '2026-12-01', payload: JSON.stringify({ date: '2026-12-01', watchlist_checks: [] }) };
+  const r = latestFor(() => null, now, () => last);
+  assert.equal(r.state, 'missing');
+  assert.deepEqual(r.last, { date: '2026-12-01', watchlist_checks: [] });
+  assert.equal(latestFor(() => null, now, () => null).last, undefined);
+});
+
+// ── Final review fixes (stage 2) ─────────────────────────────────────────────
+import { lastBriefing } from './db.js';
+
+test('C2: lastBriefing never hands back a failed record', () => {
+  const db = openDb(':memory:');
+  const put = (run_id, date, status, created_at) => insertBriefing(db, { run_id, date, status, payload: JSON.stringify({ date, status }), audio_path: null, created_at });
+  put('a', '2026-12-01', 'ok', 1);
+  put('b', '2026-12-02', 'failed', 2);
+  assert.equal(lastBriefing(db).date, '2026-12-01');
+});
+
+test('C2: a failed briefing today also carries the last good one', () => {
+  const now = Date.parse('2026-12-03T09:00:00+09:00');
+  const today = { run_id: 't', date: '2026-12-03', status: 'failed', payload: JSON.stringify({ date: '2026-12-03', status: 'failed' }) };
+  const last = { run_id: 'l', date: '2026-12-01', payload: JSON.stringify({ date: '2026-12-01', status: 'ok', watchlist_checks: [] }) };
+  const r = latestFor(() => today, now, () => last);
+  assert.equal(r.state, 'ready');
+  assert.equal(r.briefing.status, 'failed');
+  assert.equal(r.last.date, '2026-12-01');
+});

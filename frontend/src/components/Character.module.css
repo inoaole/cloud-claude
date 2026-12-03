@@ -1,0 +1,15 @@
+/* The only decorative motion in the app: an occasional blink (DESIGN.md Motion). */
+.eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: blink 6s infinite;
+}
+
+@keyframes blink {
+  0%, 96%, 100% { transform: scaleY(1); }
+  98% { transform: scaleY(0.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eyes { animation: none; }
+}

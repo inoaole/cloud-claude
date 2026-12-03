@@ -1,0 +1,114 @@
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({ listAllSessions: vi.fn(), getMe: vi.fn(), updateMe: vi.fn() }));
+vi.mock('../lib/api', () => api);
+import { Code } from './Code';
+import { MeProvider } from '../lib/me';
+
+const NOW = new Date('2026-12-03T10:00:00+09:00').getTime();
+const s = (over: Record<string, unknown>) => ({
+  id: 'id000000', deviceId: 'mac', kind: 'agent', title: 't', cwd: '/w/web-app', status: 'idle',
+  createdAt: NOW - 3_600_000, turnStartedAt: null, lastResultOk: true, ...over,
+});
+const Where = () => <div>AT {useLocation().pathname}{useLocation().search}</div>;
+const show = () => render(
+  <MemoryRouter initialEntries={['/code']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <MeProvider><Routes><Route path="/code" element={<Code />} /><Route path="*" element={<Where />} /></Routes></MeProvider>
+  </MemoryRouter>,
+);
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(NOW);
+  api.getMe.mockResolvedValue({ name: '자비스', color: 'butter', homeSessionId: 'home0001' });
+  api.listAllSessions.mockResolvedValue([
+    s({ id: 'run00001', title: 'add dark toggle', status: 'running', turnStartedAt: NOW - 22 * 60_000 }),
+    s({ id: 'ok000001', title: 'bump deps', cwd: '/w/dotfiles', turnStartedAt: NOW - 30 * 60_000 }),
+    s({ id: 'bad00001', title: 'fix flaky test', cwd: '/w/api-server', lastResultOk: false, turnStartedAt: NOW - 26 * 3_600_000 }),
+    s({ id: 'new00001', title: 'fresh', cwd: null, lastResultOk: null }),
+  ]);
+});
+afterEach(() => vi.useRealTimers());
+
+describe('Code', () => {
+  it('groups running sessions as cards and the rest as rows', async () => {
+    show();
+    const running = await screen.findByRole('region', { name: '하는 중' });
+    expect(within(running).getByText('add dark toggle')).toBeInTheDocument();
+    expect(within(running).getByText('web-app · mac · ~22분')).toBeInTheDocument();
+    const done = screen.getByRole('region', { name: '끝난 일' });
+    expect(within(done).getAllByRole('link').map((l) => l.textContent)).toEqual([
+      expect.stringContaining('bump deps'), expect.stringContaining('fix flaky test'), expect.stringContaining('fresh'),
+    ]);
+    expect(within(done).getByText('어제')).toBeInTheDocument();
+  });
+
+  it('a failed last result never shows the blue check', async () => {
+    show();
+    const bad = (await screen.findByText('fix flaky test')).closest('a')!;
+    expect(within(bad).getByText('실패했어요')).toBeInTheDocument();
+    expect(bad.querySelector('[data-mark="ok"]')).toBeNull();
+    expect(bad.querySelector('[data-mark="failed"]')).not.toBeNull();
+    const ok = screen.getByText('bump deps').closest('a')!;
+    expect(ok.querySelector('[data-mark="ok"]')).not.toBeNull();
+    const fresh = screen.getByText('fresh').closest('a')!;
+    expect(fresh.querySelector('[data-mark="none"]')).not.toBeNull();
+  });
+
+  it('tapping a session opens its chat on its device', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    show();
+    await user.click(await screen.findByText('bump deps'));
+    expect(screen.getByText('AT /machines/mac?session=ok000001')).toBeInTheDocument();
+  });
+
+  it('+ goes to the device list to start a task', async () => {
+    show();
+    expect(await screen.findByRole('link', { name: '새 작업' })).toHaveAttribute('href', '/machines');
+  });
+
+  it('says when nothing has been handed over yet', async () => {
+    api.listAllSessions.mockResolvedValue([]);
+    show();
+    expect(await screen.findByText('맡긴 일이 아직 없어요.')).toBeInTheDocument();
+  });
+
+  it('the home conversation is not a task and is not listed', async () => {
+    api.listAllSessions.mockResolvedValue([s({ id: 'home0001', title: '홈', deviceId: 'hub', cwd: null }), s({ id: 'ok000001', title: 'bump deps' })]);
+    show();
+    expect(await screen.findByText('bump deps')).toBeInTheDocument();
+    expect(screen.queryByText('홈')).not.toBeInTheDocument();
+  });
+});
+
+describe('Code — final review fixes', () => {
+  it('I4: a failed list says so instead of "nothing yet"', async () => {
+    api.listAllSessions.mockRejectedValue(new Error('down'));
+    show();
+    expect(await screen.findByText('목록을 받지 못했어요.')).toBeInTheDocument();
+    expect(screen.queryByText('맡긴 일이 아직 없어요.')).not.toBeInTheDocument();
+  });
+
+  it('I4: the list refreshes on its own', async () => {
+    show();
+    await screen.findByText('bump deps');
+    const calls = api.listAllSessions.mock.calls.length;
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(api.listAllSessions.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('I5: the home session is left out even when the app-wide settings were loaded before it existed', async () => {
+    // No MeProvider: the code tab must learn the home id itself (the app-wide copy may be stale).
+    api.listAllSessions.mockResolvedValue([s({ id: 'home0001', title: '홈' }), s({ id: 'ok000001', title: 'bump deps' })]);
+    render(
+      <MemoryRouter initialEntries={['/code']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/code" element={<Code />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('bump deps')).toBeInTheDocument();
+    expect(screen.queryByText('홈')).not.toBeInTheDocument();
+  });
+});

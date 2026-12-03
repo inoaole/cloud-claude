@@ -1,4 +1,4 @@
-.wrap { height: 100%; overflow-y: auto; padding: 16px var(--gutter); background: #000; }
+.wrap { height: 100%; overflow-y: auto; padding: 16px var(--gutter); }
 
 .header {
   font-size: 13px; font-weight: 400; text-transform: uppercase; letter-spacing: 0.6px;

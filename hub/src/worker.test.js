@@ -136,7 +136,7 @@ test('cc_exit ends the turn: idle, tail killed, one push with the session title'
   tail.feed(result('hi') + EXIT(0));
   assert.equal(h.store.get(h.session.id).status, 'idle');
   assert.equal(tail.killed, true);
-  assert.deepEqual(h.pushes, [{ title: 'fix it', body: '작업이 끝났어요.', url: `/machines/hub?session=${h.session.id}` }]);
+  assert.deepEqual(h.pushes, [{ title: 'fix it', body: '작업이 끝났어요.', url: `/machines/hub?session=${h.session.id}`, sessionId: h.session.id }]);
 });
 
 test('cc_exit with no result records a failed turn and pushes the failure', async () => {
@@ -389,3 +389,10 @@ test('I2: a message for a deleted session does not reject unhandled', async () =
   assert.equal(unhandled, null);
 });
 
+
+test('I2: the push names its session so the hub can stay quiet for the home chat', async () => {
+  const h = harness();
+  await started(h);
+  h.tail.feed(result('hi') + EXIT(0));
+  assert.equal(h.pushes[0].sessionId, h.session.id);
+});

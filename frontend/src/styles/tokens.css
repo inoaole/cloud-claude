@@ -1,34 +1,67 @@
-/* cloud-claude — Personal OS App Language (see DESIGN.md). Single source of design tokens.
-   Dark, SF, one Action Blue, honest quiet. Ported from pwa/styles.css :root + design-review. */
+/* cloud-claude — Companion tokens (DESIGN.md "Personal Assistant App Language: Companion",
+   values from the approved mockup). Chrome stays nearly colorless; the character carries color.
+   Light by default, night via prefers-color-scheme. */
 :root {
-  /* Surfaces */
-  --bg: #000;
-  --card: #1c1c1e;
-  --raised: #2a2a2c;
-  --hair: rgba(255, 255, 255, 0.10);
+  --page: linear-gradient(180deg, #FBFCFD 0%, #F4F6F9 46%, #E4EEFD 100%); /* the one gradient */
+  --bg: #FBFCFD;            /* solid page color where a gradient cannot go (html, theme) */
+  --sf: #FFFFFF;            /* cards, composer, tab bar, round buttons */
+  --bub: #ECEEF2;           /* assistant bubbles */
+  --me: #D9E8FF;            /* my bubbles */
+  --fill: #F0F2F5;          /* tiles, command box, deny button, active tab */
+  --line: #E6E8EC;          /* hairlines */
+  --t1: #111112;
+  --t2: #62666D;
+  --t3: #9BA0A8;
+  --blue: #0064E0;          /* the one affirmative action, links, status marks */
+  --blue-t: #E5F0FF;
+  --ink: #111112;           /* send / add buttons */
+  --ink-t: #FFFFFF;
+  --up: #E0525A;            /* stocks only, Korean convention */
+  --dn: #3B78E0;
+  --term: #15171B;
+  --sh: 0 1px 2px rgba(17, 24, 39, .05), 0 10px 26px -12px rgba(17, 24, 39, .16);
+  --sh-s: 0 0 0 1px rgba(17, 24, 39, .05), 0 2px 8px -2px rgba(17, 24, 39, .10);
 
-  /* Brand — the ONE accent. Chrome stays monochrome + this blue. */
-  --accent: #0066cc;
-  --link: #2997ff;
-  --danger: #ff6b6b;
+  --ui: "Wanted Sans Variable", "Wanted Sans", -apple-system, "Apple SD Gothic Neo", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 
-  /* Text ramp. --t3 for labels; --t4 is the slightly-lighter tertiary the
-     design-review added so 11–13px muted text clears ~4.5:1 on black. */
-  --t1: #ffffff;
-  --t2: #cccccc;
-  --t3: #7a7a7a;
-  --t4: #8a8a8a;
-
-  /* Type */
-  --ui: -apple-system, "SF Pro Text", system-ui, "Inter", sans-serif;
-  --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
-
-  /* Metrics */
-  --tabbar-h: 66px;
+  /* Names the pre-Companion screens still use (Machines, DeviceConsole, Terminal, Unlock …),
+     mapped onto Companion values so nothing reverts to the old dark chrome. */
+  --card: var(--sf);
+  --raised: var(--fill);
+  --hair: var(--line);
+  --accent: var(--blue);
+  --link: var(--blue);
+  --danger: var(--up);
+  --t4: var(--t2);
   --radius: 12px;
-  --gutter: 18px;
+  --gutter: 16px;
 
-  /* Safe-area shorthands (0px fallback off-device / in the browser) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: linear-gradient(180deg, #0E1013 0%, #111418 52%, #131D2D 100%);
+    --bg: #0E1013;
+    --sf: #1B1E23;
+    --bub: #23272D;
+    --me: #1F3B66;
+    --fill: #23272E;
+    --line: #2B2F36;
+    --t1: #F2F3F5;
+    --t2: #A3A8B0;
+    --t3: #6A7078;
+    --blue: #4D9BFF;
+    --blue-t: #172A45;
+    --ink: #F2F3F5;
+    --ink-t: #111112;
+    --up: #F08A8F;
+    --dn: #7FB0F0;
+    --term: #0B0C0E;
+    --sh: 0 0 0 1px rgba(255, 255, 255, .06);    /* night: a ring, not a shadow */
+    --sh-s: 0 0 0 1px rgba(255, 255, 255, .08);
+  }
 }

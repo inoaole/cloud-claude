@@ -3,12 +3,11 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Segmented } from '../components/Segmented';
 import { AgentChat } from './AgentChat';
 import { AgentSessions } from './AgentSessions';
-import { CommandChat } from './CommandChat';
 import { Terminal } from './Terminal';
 import styles from './DeviceConsole.module.css';
 
 export type Conn = 'connecting' | 'reconnecting' | 'connected' | 'closed' | 'error';
-type Mode = 'agent' | 'chat' | 'terminal';
+type Mode = 'agent' | 'terminal';
 
 const STATUS: Record<Conn, string> = {
   connecting: 'Connecting…',
@@ -62,7 +61,7 @@ export function DeviceConsole() {
           </span>
         </div>
         <Segmented
-          options={[{ value: 'agent', label: 'Agent' }, { value: 'chat', label: 'Shell' }, { value: 'terminal', label: 'Terminal' }]}
+          options={[{ value: 'agent', label: 'Agent' }, { value: 'terminal', label: 'Terminal' }]}
           value={mode}
           onChange={(m) => setMode(m as Mode)}
         />
@@ -72,7 +71,6 @@ export function DeviceConsole() {
         {mode === 'agent' && (agentSessionId
           ? <AgentChat key={`agent-${agentSessionId}`} id={id} sessionId={agentSessionId} label={label} onStatus={setConn} />
           : <AgentSessions device={id} onOpen={setAgentSessionId} />)}
-        {mode === 'chat' && <CommandChat key={`chat-${id}`} id={id} label={label} onStatus={setConn} />}
         {mode === 'terminal' && <Terminal key={`term-${id}`} id={id} onStatus={setConn} />}
       </div>
     </div>

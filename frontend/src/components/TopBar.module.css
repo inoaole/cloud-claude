@@ -1,0 +1,2 @@
+.top { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 0; min-height: 38px; }
+.ttl { font-size: 27px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; }
