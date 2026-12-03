@@ -2,7 +2,7 @@
 // relays its JSONL events to the phone as structured chat blocks. claude runs ON the device
 // (its own auth); the hub only pipes. Proven by the T0 spike (designs/agent-spike-20260701).
 // This module holds the event mapper, fixed command builder, and dependency-injected WS bridge.
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { assertSafeArg } from './pty.js';
@@ -907,3 +907,22 @@ export function runGemini(prompt, input, spawnFn = spawn, agent = null) {
   });
 }
 
+
+/** The weekly Gemini quota left (0–1) from `agy usage --json`, or null when it cannot be read.
+    Costs no tokens. The smallest `remaining_fraction` among weekly buckets. */
+export function agyUsage(execFn = execFile) {
+  return new Promise((resolve) => {
+    try {
+      execFn(path.join(os.homedir(), '.local/bin/agy'), ['usage', '--json'], { timeout: 15_000, env: childEnv(process.env, 'gemini') }, (err, stdout) => {
+        if (err) return resolve(null);
+        try {
+          const fractions = JSON.parse(String(stdout)).command.data.groups
+            .flatMap((g) => g.buckets ?? [])
+            .filter((b) => String(b.id).includes('weekly') && Number.isFinite(b.remaining_fraction))
+            .map((b) => b.remaining_fraction);
+          resolve(fractions.length ? Math.min(...fractions) : null);
+        } catch { resolve(null); }
+      });
+    } catch { resolve(null); }
+  });
+}

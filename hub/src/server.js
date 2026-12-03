@@ -24,7 +24,7 @@ import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
-import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
+import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage } from './agent.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom } from './market.js';
@@ -35,6 +35,8 @@ import { createHubTools } from './hub-tools.js';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { homePrepare } from './home.js';
+import { createMorning, gatherMorning } from './morning.js';
+import { todayInTz } from './rollup.js';
 import { WORKER_SETTINGS, homeSettings } from './worker-commands.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
@@ -137,6 +139,32 @@ const worker = createAgentWorker({
   notify: (p) => (p.sessionId && p.sessionId === me.get().homeSessionId ? undefined : pusher.notify(p)),
   commandOpts: { hubKeyPath: config.hubKeyPath },
 });
+
+// The morning message: once a day, only when something changed (morning.js).
+const morning = createMorning({
+  settings: { get: me.getSetting, set: me.setSetting },
+  gather: async () => {
+    const devices = await loadDevices(config.devicesFile).catch(() => []);
+    ensureHomeSession({ me, store, devices, config }); // the message needs a home chat to land in
+    const now = Date.now();
+    return gatherMorning({
+      db, store, homeSessionId: me.get().homeSessionId, tz: config.tz, now,
+      since: Number(me.getSetting('morningAt')) || now - 864e5,
+      devices: await probeAll(devices, await readTailnetStatus()),
+    });
+  },
+  runGemini: (prompt, input) => runGemini(prompt, input),
+  usage: () => agyUsage(),
+  post: (evt) => { const id = me.get().homeSessionId; if (id && store.get(id)) worker.post(id, evt); },
+  push: (p) => pusher.notify(p),
+  homeBusy: () => store.get(me.get().homeSessionId)?.status === 'running',
+  name: () => me.get().name,
+  tz: config.tz,
+  now: Date.now,
+});
+setInterval(() => {
+  morning.maybeRun('tick').catch((err) => audit('morning_error', { msg: String(err?.message || err) }));
+}, 10 * 60_000).unref();
 
 function setSessionCookie(res, sid) {
   res.cookie(COOKIE, signSid(sid, config.sessionSecret), {
@@ -348,6 +376,9 @@ app.post('/api/market/briefing', async (req, res) => {
     authHeader: req.headers.authorization,
     insertFn: (row) => insertBriefing(db, row),
   });
+  if (r.status === 200 && req.body?.date === todayInTz(Date.now(), config.tz)) {
+    morning.maybeRun('briefing').catch((err) => audit('morning_error', { msg: String(err?.message || err) }));
+  }
   audit(r.status === 200 ? 'briefing_ok' : 'briefing_reject', {
     runId: req.body?.run_id, status: r.status,
     ...(r.status === 200 ? { briefingStatus: req.body?.status } : { reason: r.body?.error }),
