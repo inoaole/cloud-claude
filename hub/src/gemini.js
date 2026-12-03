@@ -15,7 +15,12 @@ export function createGeminiMapper() {
 
     if (evt.event === 'result' && evt.result && typeof evt.result === 'object') {
       const r = evt.result;
-      const text = asText(r.error) || asText(r.response) || null;
+      // Headless agy refuses what it cannot ask about and then ends with an empty reply.
+      // Say so: an empty "done" reads as success.
+      const blocked = Array.isArray(r.denied_actions) && r.denied_actions.length > 0 && !asText(r.response)
+        ? 'Blocked: this needs a command that is not allowed yet. Only read-only commands can run for now.'
+        : null;
+      const text = asText(r.error) || asText(r.response) || blocked;
       for (const s of steps.values()) {
         if (s.text && !s.done) { out.push({ type: 'assistant', text: s.text }); answered = true; }
         if (s.toolStarted && !s.done) out.push({ type: 'tool_result', id: s.id, ok: false, output: text || 'Tool ended without a result' });
@@ -26,7 +31,7 @@ export function createGeminiMapper() {
       const totalMs = Number.isFinite(r.duration_seconds) ? Math.round(r.duration_seconds * 1000) : null;
       const ms = totalMs == null ? null : Math.max(0, totalMs - previousMs);
       if (totalMs != null) previousMs = totalMs;
-      out.push({ type: 'result', ok: r.status === 'SUCCESS', ms, text });
+      out.push({ type: 'result', ok: r.status === 'SUCCESS' && !blocked, ms, text });
       steps.clear(); answered = false;
       return out;
     }

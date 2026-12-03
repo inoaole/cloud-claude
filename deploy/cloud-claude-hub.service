@@ -13,6 +13,10 @@ WorkingDirectory=/home/ubuntu/cloud-claude
 # WorkingDirectory is the repo root so dotenv loads .env (HUB_PIN, SESSION_SECRET, …) from there.
 ExecStart=/usr/bin/node hub/src/server.js
 Restart=always
+# Background agent turns (stage 1) run in tmux. When the hub itself started the tmux server, that
+# server sits in this unit's cgroup, and the default KillMode=control-group would kill every running
+# turn on `systemctl restart`. Stop only node; its SIGTERM handler closes the relays it owns.
+KillMode=process
 RestartSec=2
 StandardOutput=append:/home/ubuntu/cloud-claude/hub.log
 StandardError=append:/home/ubuntu/cloud-claude/hub.log

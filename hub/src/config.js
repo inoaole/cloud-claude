@@ -28,6 +28,13 @@ export const config = {
   logLevel: process.env.LOG_LEVEL || 'info',
   agentProvider: process.env.AGENT_PROVIDER || 'claude',
   agentModel: process.env.AGENT_MODEL || 'gemini-4-neon-high',
+  // Web push (stage 1). Generate once with `npx web-push generate-vapid-keys`; keep the private
+  // key in the hub's .env only. Without both keys, task notifications are off.
+  vapid: {
+    publicKey: process.env.VAPID_PUBLIC_KEY || '',
+    privateKey: process.env.VAPID_PRIVATE_KEY || '',
+    subject: process.env.VAPID_SUBJECT || 'https://github.com/inoaole/cloud-claude',
+  },
   briefProvider: process.env.BRIEF_PROVIDER || process.env.AGENT_PROVIDER || 'claude',
   // Session signing secret — required in production; dev fallback is intentionally obvious.
   sessionSecret: process.env.SESSION_SECRET || 'dev-insecure-change-me',

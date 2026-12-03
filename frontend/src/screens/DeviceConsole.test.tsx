@@ -28,4 +28,18 @@ describe('DeviceConsole', () => {
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toHaveTextContent('Connecting…');
   });
+
+  it('opens the session named in ?session= directly', () => {
+    render(
+      <MemoryRouter
+        initialEntries={['/machines/hub?session=abc12345']}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route path="/machines/:id" element={<DeviceConsole />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Agent chat')).toBeInTheDocument();
+  });
 });

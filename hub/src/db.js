@@ -49,6 +49,25 @@ export function openDb(file) {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_briefings_date ON briefings(date, created_at);
+
+    -- Agent sessions (stage 1). Kept so a hub restart can find running turns and resume
+    -- reading the device's log at log_offset. turn_offset = where the current turn began.
+    CREATE TABLE IF NOT EXISTS agent_sessions (
+      id TEXT PRIMARY KEY, device_id TEXT NOT NULL, title TEXT NOT NULL, cwd TEXT,
+      provider TEXT NOT NULL, model TEXT, status TEXT NOT NULL, conversation_id TEXT,
+      log_offset INTEGER NOT NULL DEFAULT 0, turn_offset INTEGER NOT NULL DEFAULT 0,
+      turn_started_at INTEGER, created_at INTEGER NOT NULL
+    );
+    -- The replayable chat, bounded per session in sessions.js.
+    CREATE TABLE IF NOT EXISTS transcript_events (
+      session_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL,
+      PRIMARY KEY (session_id, seq)
+    );
+
+    -- Web push subscriptions (one per phone/browser). keys = JSON {p256dh, auth}.
+    CREATE TABLE IF NOT EXISTS push_subs (
+      endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
   `);
   return db;
 }

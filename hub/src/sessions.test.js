@@ -1,8 +1,20 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSession, listSessions, getSession, setStatus, removeSession, appendEvent, getTranscript, _clear } from './sessions.js';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { openDb } from './db.js';
+import { createSessionStore } from './sessions.js';
 
-beforeEach(() => _clear());
+let store;
+beforeEach(() => { store = createSessionStore(openDb(':memory:')); });
+const createSession = (...a) => store.create(...a);
+const listSessions = (...a) => store.list(...a);
+const getSession = (...a) => store.get(...a);
+const setStatus = (...a) => store.setStatus(...a);
+const removeSession = (...a) => store.remove(...a);
+const appendEvent = (...a) => store.append(...a);
+const getTranscript = (...a) => store.read(...a);
 
 test('session snapshots its Gemini provider and model', () => {
   const s = createSession({ deviceId: 'hub', provider: 'gemini', model: 'gemini-4-neon-high' });
@@ -103,4 +115,25 @@ test('the transcript outlives the child but not an explicit kill', () => {
 
   removeSession(s.id);
   assert.deepEqual(getTranscript(s.id), []);
+});
+
+test('sessions and transcripts survive reopening the database file', () => {
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'cc-')), 't.db');
+  const a = createSessionStore(openDb(file));
+  const s = a.create({ deviceId: 'hub', provider: 'gemini', model: 'm' });
+  a.append(s.id, { type: 'user', text: 'hi' });
+  a.update(s.id, { status: 'running', logOffset: 42, conversationId: 'c' });
+  const b = createSessionStore(openDb(file));
+  assert.equal(b.get(s.id).logOffset, 42);
+  assert.equal(b.get(s.id).conversationId, 'c');
+  assert.deepEqual(b.read(s.id), [{ type: 'user', text: 'hi' }]);
+  assert.deepEqual(b.running().map((x) => x.id), [s.id]);
+});
+
+test('update ignores fields it does not own', () => {
+  const st = createSessionStore(openDb(':memory:'));
+  const s = st.create({ deviceId: 'hub' });
+  st.update(s.id, { deviceId: 'other', title: 'x', logOffset: 7 });
+  assert.equal(st.get(s.id).deviceId, 'hub');
+  assert.equal(st.get(s.id).logOffset, 7);
 });

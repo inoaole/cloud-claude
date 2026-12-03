@@ -16,6 +16,8 @@ export default defineConfig({
       // Supersede the old hand-rolled /sw.js at the SAME scope; take over open clients.
       workbox: {
         clientsClaim: true,
+        // Push + notification-click handlers (public/push-sw.js) on top of the generated SW.
+        importScripts: ['push-sw.js'],
         skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,svg,woff2}'],
         // The SW must NEVER turn an auth/API failure into a cached HTML shell.

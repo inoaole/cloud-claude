@@ -750,7 +750,7 @@ export function assertCwd(cwd, allowedRoots) {
 }
 
 /** POSIX single-quote a string so it survives a remote shell re-parse. */
-function sq(s) {
+export function sq(s) {
   return `'${String(s).replace(/'/g, "'\\''")}'`;
 }
 
@@ -779,6 +779,11 @@ export function buildAgentCommand(device, cwd, opts = {}) {
   // Prepend the common bin dirs for non-interactive agent sessions (`agy` lives in ~/.local/bin).
   const inner = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ${cdPart}exec ${command}`;
 
+  return deviceCommand(device, inner, opts);
+}
+
+/** Run a shell string on a device: locally for the hub, else over (Tailscale) ssh as ONE quoted arg. */
+export function deviceCommand(device, inner, opts = {}) {
   if (device.role === 'hub') {
     return { file: 'bash', args: ['-lc', inner] }; // local; detached spawn gives its own group
   }

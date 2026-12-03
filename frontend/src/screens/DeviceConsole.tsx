@@ -23,11 +23,15 @@ const STATUS: Record<Conn, string> = {
 export function DeviceConsole() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const label = (useLocation().state as { label?: string } | null)?.label ?? id;
+  const location = useLocation();
+  const label = (location.state as { label?: string } | null)?.label ?? id;
   const screenRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode>('agent');
   const [conn, setConn] = useState<Conn>('connecting');
-  const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
+  const [agentSessionId, setAgentSessionId] = useState<string | null>(
+    // A push notification links straight to its chat: /machines/<id>?session=<sessionId>.
+    () => new URLSearchParams(location.search).get('session'),
+  );
 
   // Reset status when switching modes (each mode opens its own connection).
   useEffect(() => setConn('connecting'), [mode]);

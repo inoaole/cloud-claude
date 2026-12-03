@@ -1,30 +1,23 @@
-// Agent session registry (v0.6 — agent-only; shell/terminal stay ad-hoc per codex #10).
-// In-memory metadata only: {id, deviceId, kind, title, cwd, status, createdAt}. The claude child
-// process lifecycle lives in server.js (the WS bridge); this just tracks what exists so the phone
-// can list / create / kill. In-mem is fine for v0.6 — a hub restart clears sessions (documented).
+// Agent session registry and chat transcript, kept in SQLite so both survive a hub restart.
+// A Gemini session's turns run in tmux on the device (worker.js); this file only records what
+// exists, where the hub stopped reading the device's log, and the replayable chat.
 import crypto from 'node:crypto';
 import { assertAgentProvider } from './agent.js';
 
-const sessions = new Map();
 const STATUSES = new Set(['starting', 'running', 'idle', 'exited', 'error']);
-
-// ── Transcript ────────────────────────────────────────────────────────────────
-// The WS is a live relay, not a log: `deliverAgent` used to send an event and keep
-// nothing, so leaving the screen emptied the chat and there was no past to replay.
-//
-// The transcript hangs off the SESSION, not the bridge, on purpose. The claude
-// child is killed 45s after the socket detaches, and the bridge dies with it — so
-// a transcript kept on the bridge would be gone exactly when the user comes back,
-// which is the case that prompted this.
-//
-// In-memory, like the rest of this registry: a hub restart clears it. Bounded two
-// ways because a single Bash tool result can be megabytes.
-const transcripts = new Map();
 const MAX_EVENTS = 500;
 const MAX_FIELD_CHARS = 4096;
+// Only these move after creation; everything else is the session's identity.
+const UPDATABLE = {
+  status: 'status',
+  conversationId: 'conversation_id',
+  logOffset: 'log_offset',
+  turnOffset: 'turn_offset',
+  turnStartedAt: 'turn_started_at',
+};
 
 /** Trim the unbounded fields. Live delivery keeps the full text; only the stored copy shrinks. */
-function _bound(evt) {
+function bound(evt) {
   const out = { ...evt };
   for (const field of ['output', 'text']) {
     const v = out[field];
@@ -35,66 +28,88 @@ function _bound(evt) {
   return out;
 }
 
-/**
- * Append one replayable event. Returns the stored event, or null if skipped.
- *
- * `assistant_delta` is deliberately NOT stored: it is the token-by-token stream
- * for the typing feel, and the `assistant` event that follows carries the same
- * text in full. Keeping deltas would multiply the log by ~100x to replay
- * something the next event already says.
- */
-export function appendEvent(sessionId, evt) {
-  if (!sessionId || !evt || evt.type === 'assistant_delta') return null;
-  const log = transcripts.get(sessionId) || [];
-  const stored = _bound(evt);
-  log.push(stored);
-  if (log.length > MAX_EVENTS) log.splice(0, log.length - MAX_EVENTS);
-  transcripts.set(sessionId, log);
-  return stored;
-}
+const toSession = (r) => r && ({
+  id: r.id,
+  deviceId: r.device_id,
+  kind: 'agent',
+  title: r.title,
+  cwd: r.cwd,
+  provider: r.provider,
+  model: r.model,
+  status: r.status,
+  conversationId: r.conversation_id,
+  logOffset: r.log_offset,
+  turnOffset: r.turn_offset,
+  turnStartedAt: r.turn_started_at,
+  createdAt: r.created_at,
+});
 
-/** Everything needed to rebuild the chat, oldest first. Empty for an unknown session. */
-export function getTranscript(sessionId) {
-  return transcripts.get(sessionId) || [];
-}
+/** The session store over an opened db (see openDb). */
+export function createSessionStore(db) {
+  const q = {
+    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at)
+      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt)`),
+    get: db.prepare('SELECT * FROM agent_sessions WHERE id = ?'),
+    all: db.prepare('SELECT * FROM agent_sessions ORDER BY created_at DESC, rowid DESC'),
+    byDevice: db.prepare('SELECT * FROM agent_sessions WHERE device_id = ? ORDER BY created_at DESC, rowid DESC'),
+    running: db.prepare("SELECT * FROM agent_sessions WHERE status = 'running' ORDER BY created_at"),
+    delSession: db.prepare('DELETE FROM agent_sessions WHERE id = ?'),
+    delEvents: db.prepare('DELETE FROM transcript_events WHERE session_id = ?'),
+    nextSeq: db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM transcript_events WHERE session_id = ?'),
+    addEvent: db.prepare('INSERT INTO transcript_events (session_id, seq, event) VALUES (?, ?, ?)'),
+    trim: db.prepare('DELETE FROM transcript_events WHERE session_id = ? AND seq <= ?'),
+    read: db.prepare('SELECT event FROM transcript_events WHERE session_id = ? ORDER BY seq'),
+  };
 
-/** Create an agent session's metadata. The child is spawned later when a WS attaches. */
-export function createSession({ deviceId, cwd, title, provider = 'claude', model = null } = {}, now = Date.now()) {
-  if (!deviceId) throw new Error('deviceId required');
-  assertAgentProvider(provider);
-  const id = crypto.randomBytes(6).toString('base64url');
-  const s = { id, deviceId, kind: 'agent', title: title || cwd || deviceId, cwd: cwd || null, provider, model, status: 'starting', createdAt: now };
-  sessions.set(id, s);
-  return s;
-}
+  const get = (id) => toSession(q.get.get(id)) || null;
 
-/** All sessions, or just one device's, newest first. */
-export function listSessions(deviceId) {
-  const all = [...sessions.values()].sort((a, b) => b.createdAt - a.createdAt);
-  return deviceId ? all.filter((s) => s.deviceId === deviceId) : all;
-}
+  function create({ deviceId, cwd, title, provider = 'claude', model = null } = {}, now = Date.now()) {
+    if (!deviceId) throw new Error('deviceId required');
+    assertAgentProvider(provider);
+    const id = crypto.randomBytes(6).toString('base64url');
+    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now });
+    return get(id);
+  }
 
-export function getSession(id) {
-  return sessions.get(id) || null;
-}
+  function update(id, patch) {
+    if (patch.status != null && !STATUSES.has(patch.status)) throw new Error(`bad status: ${patch.status}`);
+    const keys = Object.keys(patch).filter((k) => k in UPDATABLE);
+    if (keys.length) {
+      db.prepare(`UPDATE agent_sessions SET ${keys.map((k) => `${UPDATABLE[k]} = @${k}`).join(', ')} WHERE id = @id`)
+        .run({ ...Object.fromEntries(keys.map((k) => [k, patch[k]])), id });
+    }
+    return get(id);
+  }
 
-export function setStatus(id, status) {
-  if (!STATUSES.has(status)) throw new Error(`bad status: ${status}`);
-  const s = sessions.get(id);
-  if (s) s.status = status;
-  return s || null;
-}
+  /** Append one replayable event. Returns the stored event, or null if skipped. */
+  const append = db.transaction((sessionId, evt) => {
+    // `assistant_delta` is the token stream; the `assistant` event that follows carries the same text.
+    if (!sessionId || !evt || evt.type === 'assistant_delta') return null;
+    const stored = bound(evt);
+    const { seq } = q.nextSeq.get(sessionId);
+    q.addEvent.run(sessionId, seq, JSON.stringify(stored));
+    if (seq > MAX_EVENTS) q.trim.run(sessionId, seq - MAX_EVENTS);
+    return stored;
+  });
 
-/** Remove a session's metadata (the caller kills the child first). Returns it, or null. */
-export function removeSession(id) {
-  const s = sessions.get(id) || null;
-  sessions.delete(id);
-  transcripts.delete(id); // explicit kill discards the chat; a detach must not
-  return s;
-}
-
-/** Test-only reset. */
-export function _clear() {
-  sessions.clear();
-  transcripts.clear();
+  return {
+    create,
+    get,
+    update,
+    list: (deviceId) => (deviceId ? q.byDevice.all(deviceId) : q.all.all()).map(toSession),
+    running: () => q.running.all().map(toSession),
+    setStatus: (id, status) => {
+      if (!STATUSES.has(status)) throw new Error(`bad status: ${status}`);
+      return update(id, { status });
+    },
+    /** Remove a session and its transcript (the caller stops its work first). */
+    remove: db.transaction((id) => {
+      const s = get(id);
+      q.delEvents.run(id);
+      q.delSession.run(id);
+      return s;
+    }),
+    append,
+    read: (sessionId) => q.read.all(sessionId).map((r) => JSON.parse(r.event)),
+  };
 }
