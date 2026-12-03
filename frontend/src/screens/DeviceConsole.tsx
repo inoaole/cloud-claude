@@ -68,7 +68,7 @@ export function DeviceConsole() {
         </div>
       )}
 
-      <div className={styles.body}>
+      <div className={`${styles.body} ${mode === 'agent' ? styles.chatPad : ''}`}>
         {mode === 'agent' && (agentSessionId
           ? <AgentChat key={`agent-${agentSessionId}`} id={id} sessionId={agentSessionId} label={label} onStatus={setConn} />
           : <AgentSessions device={id} onOpen={setAgentSessionId} />)}

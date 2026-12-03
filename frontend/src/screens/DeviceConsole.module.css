@@ -49,6 +49,8 @@
 .closed { color: var(--t3); }
 
 .body { min-height: 0; overflow: hidden; }
+/* No tab dock below the chat: it clears the iOS home indicator itself. */
+.chatPad { padding: 0 var(--gutter) calc(var(--safe-bottom) + 8px); }
 
 /* Mockup task detail: .qr .q pills under the header */
 .pills { display: flex; gap: 7px; padding: 8px 14px 0; }

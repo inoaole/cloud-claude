@@ -40,7 +40,8 @@ describe('Home', () => {
     expect(await screen.findByRole('img', { name: '나비' })).toBeInTheDocument();
     expect(screen.getByText('나비', { selector: 'span' })).toBeInTheDocument();
     expect(await screen.findByText('chat for home1234 on hub')).toBeInTheDocument();
-    expect(chat.props?.variant).toBe('home');
+    expect(chat.props?.steps).toBeFalsy(); // home: the source line, no steps card or avatar
+    expect(chat.props?.avatar).toBeUndefined();
   });
 
   it('home busy wins: 답을 찾는 중이에요 and the work face', async () => {

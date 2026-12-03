@@ -11,8 +11,8 @@ describe('design rules (final review of stage 2)', () => {
     }
   });
 
-  it('C3: the console composer clears the iOS home indicator', () => {
-    expect(read('./screens/AgentChat.module.css')).toMatch(/\.console[^{]*\{[^}]*safe-bottom/);
+  it('C3: a chat with no tab dock below it clears the iOS home indicator', () => {
+    expect(read('./screens/DeviceConsole.module.css')).toMatch(/\.chatPad[^{]*\{[^}]*safe-bottom/);
   });
 
   it('I7: losses in the briefing use the down color, the same one 주식 uses', () => {
