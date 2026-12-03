@@ -53,14 +53,18 @@ const tmuxCaptureArgs = (session, lines) => [
   session,
 ];
 
+const asLocal = (device, args) => (device.runAs
+  ? { file: 'sudo', args: ['-n', '-u', assertSafeArg(device.runAs, 'runAs'), '-H', 'tmux', ...args] }
+  : { file: 'tmux', args });
+
 export function buildCommand(device, opts = {}) {
   const session = opts.session || 'phone';
   // A task's terminal starts in the task's folder (stage 4). -c only applies when tmux creates it.
   const tmuxArgs = ['new', '-A', '-s', session, ...(opts.cwd != null ? ['-c', assertCwd(opts.cwd)] : [])];
 
   if (device.role === 'hub') {
-    // We're running ON the hub — spawn tmux locally, no SSH hop.
-    return { file: 'tmux', args: tmuxArgs };
+    // We're running ON the hub — spawn tmux locally, no SSH hop (as the workspace user if it has one).
+    return asLocal(device, tmuxArgs);
   }
 
   if (device.connect === 'tailscale-ssh') {
@@ -94,7 +98,7 @@ export function buildCaptureCommand(device, opts = {}) {
   const session = opts.session || 'phone';
   const args = tmuxCaptureArgs(session, opts.lines);
 
-  if (device.role === 'hub') return { file: 'tmux', args };
+  if (device.role === 'hub') return asLocal(device, args);
 
   if (device.connect === 'tailscale-ssh') {
     const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');

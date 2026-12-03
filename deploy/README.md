@@ -146,19 +146,42 @@ shows in home and in the task. Allow runs `git push origin <sha>:refs/heads/<bra
 device, over the hub's ssh login, as the device's user and with its credentials. It never force
 pushes. If "올리기" was unchecked for the task, the hub pushes without asking.
 
-Check once that the hub can push from a device, without pushing anything:
-```bash
-# on the hub, as the service user
-ssh -i ~/.ssh/<hub key> <user>@<device> 'cd <a repo> && git push --dry-run origin HEAD'
-```
-"Everything up-to-date" or a ref line means it works. An auth error over ssh on macOS usually means
-the keychain is locked for ssh sessions. Then give git a credential that works without the GUI,
-for example `gh auth login` on that Mac with the token kept in its config file.
+Since 0.15.0 tasks run in the hub workspace (next section), not on a Mac: over ssh, macOS keeps the
+login keychain locked, so agy could not log in and git could not authenticate there.
 
 - New in the code tab: 확인이 필요해요 / 하는 중 (last three steps) / 끝난 일 (files changed and bars).
-- 새 작업 lists git projects found under `~` on reachable devices (5 levels, dot-folders skipped).
 - 터미널 열기 in a task opens tmux `cct-<id>` in the task's folder. Deleting the task closes it.
 - A new stock briefing whose checks hit a stop rule sends one "손절 규칙에 닿았어요" push.
+
+## Coding tasks in the hub workspace (0.15.0)
+
+Coding tasks run on the hub as `ccworker`, a user with no GitHub token. The hub (`ubuntu`) keeps
+bare mirrors of your repos in `/srv/cc-mirrors` and gives each task its own clone in
+`/home/ccworker/work`. agy runs there as `ccworker` (`sudo -n -u ccworker -H`, which resets the
+environment, so `.env` values never reach it). When you allow a push, the hub fetches that exact commit
+from the task's clone, with upload-pack running as `ccworker`, and pushes it from its mirror with the
+token. The hub never runs git as itself inside a task's clone, so the worker cannot leave it hooks or
+config. The worker cannot push: it has no token, cannot read `.env`, and installs and `git push` are
+denied.
+
+Once, on the hub as `ubuntu`, after deploying 0.15.0 (the script arrives with it):
+1. Make a **fine-grained** GitHub token for the repos tasks may touch: Contents read/write,
+   Metadata read. Put it in `~/cloud-claude/.env` as `HUB_GH_TOKEN=…` (never commit it).
+2. `cd ~/cloud-claude && CC_GIT_NAME=… CC_GIT_EMAIL=…@users.noreply.github.com ./deploy/hub-workspace.sh`.
+   This creates the user, the folders, the worker's git identity and its file-based agy login
+   setting, copies agy, and checks that the worker can see neither `.env` nor the hub's environment.
+3. Log agy in once as the worker: `sudo -u ccworker -H bash -lc agy`. Open the URL and paste the code
+   back. Check with `sudo -n -u ccworker -H bash -lc 'agy usage'`.
+4. Add the device to `devices.json`:
+   `{ "id": "workspace", "label": "작업 공간", "role": "hub", "runAs": "ccworker", "os": "linux", "agentProvider": "gemini" }`
+5. Restart the hub (`sudo systemctl restart cloud-claude-hub`) for the new `.env` value. 새 작업 then
+   lists the repos the token can see.
+
+Limits:
+- A task starts from what is on GitHub. Uncommitted work on a Mac is not there.
+- No `node_modules` and no installs, so a task usually cannot run tests yet.
+- One workspace task turn at a time (1 GB hub). The home chat still answers alongside it.
+- The Mac keeps only the assistant's read-only looks (files, git state, processes).
 
 ## Removed in 0.12.0: Projects brief runner
 

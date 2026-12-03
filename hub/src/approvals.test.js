@@ -12,7 +12,7 @@ const DEVICE = { id: 'mac', label: 'MacBook', role: 'hub', enabled: true };
 const AFTER = (head = H, branch = 'fix/login', remote = '', origin = 'origin') =>
   `${head}\n${branch}\n${remote}\n${origin}\n 2 files changed, 10 insertions(+), 3 deletions(-)\n`;
 
-function setup({ after = AFTER(), push = { code: 0, stdout: 'ok' }, session = {}, devices = [DEVICE] } = {}) {
+function setup({ after = AFTER(), push = { code: 0, stdout: 'ok' }, session = {}, devices = [DEVICE], workspace } = {}) {
   const db = openDb(':memory:');
   const store = createSessionStore(db);
   const home = store.create({ deviceId: 'mac', provider: 'gemini' });
@@ -31,6 +31,7 @@ function setup({ after = AFTER(), push = { code: 0, stdout: 'ok' }, session = {}
     post: (sessionId, evt) => posted.push({ sessionId, evt }),
     notify: (p) => pushes.push(p),
     homeId: () => home.id,
+    workspace,
     commandOpts: {},
     now: () => 1000,
   });
@@ -265,4 +266,47 @@ test('Final I3: a denied or pushed commit is not asked about again; a failed one
 test('Final: parseAfterTurn skips anything a login shell printed before the marker', () => {
   assert.equal(parseAfterTurn(`Welcome!\nmotd line\n@@cc-after\n${AFTER()}`).head, H);
   assert.match(afterTurnCommand(DEVICE, '/r/x', B).args.at(-1), /echo @@cc-after/);
+});
+
+const WS = { id: 'mac', label: '작업 공간', role: 'hub', runAs: 'ccworker', enabled: true };
+
+test('a workspace approval pushes through the mirror with the session repo', async () => {
+  const seen = [];
+  const workspace = { mirrorRoot: '/srv/m', pushFromMirror: async (a) => { seen.push(a); return { code: 0, output: '' }; } };
+  const { a, s, runs } = setup({ devices: [WS], workspace, session: { repo: 'o/api-server', cwd: '/home/ccworker/work/api-server-abcdefgh' } });
+  await a.afterTurn(s, { ok: true });
+  const r = await a.decide(a.list('pending')[0].id, true);
+  assert.equal(r.approval.status, 'done');
+  assert.equal(runs(), 0); // not the ssh push
+  assert.deepEqual(seen, [{ mirror: '/srv/m/o__api-server.git', dir: '/home/ccworker/work/api-server-abcdefgh', runAs: 'ccworker', fullName: 'o/api-server', sha: H, branch: 'fix/login' }]);
+});
+
+test('a pinned sha gone from the clone fails with the reason', async () => {
+  const workspace = { mirrorRoot: '/srv/m', pushFromMirror: async () => ({ code: 1, output: '그 커밋이 작업 폴더에 없어요.' }) };
+  const { a, s } = setup({ devices: [WS], workspace, session: { repo: 'o/r' } });
+  await a.afterTurn(s, { ok: true });
+  const r = await a.decide(a.list('pending')[0].id, true);
+  assert.equal(r.approval.status, 'failed');
+  assert.equal(r.approval.output, '그 커밋이 작업 폴더에 없어요.');
+});
+
+test('allowing after the task was deleted fails without pushing', async () => {
+  let pushed = 0;
+  const workspace = { mirrorRoot: '/srv/m', pushFromMirror: async () => { pushed += 1; return { code: 0, output: '' }; } };
+  const { a, s, store } = setup({ devices: [WS], workspace, session: { repo: 'o/r' } });
+  await a.afterTurn(s, { ok: true });
+  store.remove(s.id);
+  const r = await a.decide(a.list('pending')[0].id, true);
+  assert.equal(r.approval.status, 'failed');
+  assert.equal(r.approval.output, '작업이 지워져서 올릴 수 없어요.');
+  assert.equal(pushed, 0);
+});
+
+test('Final: a workspace task is named by its repo, not its clone folder', async () => {
+  const workspace = { mirrorRoot: '/srv/m', pushFromMirror: async () => ({ code: 0, output: '' }) };
+  const { a, s, pushes, posted } = setup({ devices: [WS], workspace, session: { repo: 'o/cloud-claude', cwd: '/home/ccworker/work/cloud-claude-Ab3_x9Qz' } });
+  await a.afterTurn(s, { ok: true });
+  assert.equal(pushes[0].title, 'cloud-claude에 올려도 될까요');
+  assert.equal(a.list()[0].repo, 'cloud-claude');
+  assert.equal(posted.find((e) => e.evt.type === 'approval').evt.repo, 'cloud-claude');
 });

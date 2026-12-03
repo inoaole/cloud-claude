@@ -789,6 +789,9 @@ export function buildAgentCommand(device, cwd, opts = {}) {
 /** Run a shell string on a device: locally for the hub, else over (Tailscale) ssh as ONE quoted arg. */
 export function deviceCommand(device, inner, opts = {}) {
   if (device.role === 'hub') {
+    // The hub workspace (0.15.0): the same machine as another user. sudo's env_reset keeps the hub's
+    // environment (its .env secrets) away from that user; never add -E here.
+    if (device.runAs) return { file: 'sudo', args: ['-n', '-u', assertSafeArg(device.runAs, 'runAs'), '-H', 'bash', '-lc', inner] };
     return { file: 'bash', args: ['-lc', inner] }; // local; detached spawn gives its own group
   }
   if (device.connect === 'tailscale-ssh') {

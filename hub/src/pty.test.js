@@ -216,3 +216,12 @@ test('Final I2: a session without a folder opens the device terminal, not a brok
   assert.equal(terminalTaskFor({ id: 'abcdefgh', deviceId: 'other', cwd: '/r/app' }, 'mac'), undefined);
   assert.equal(terminalTaskFor(null, 'mac'), undefined);
 });
+
+test('a runAs device terminal is tmux as that user', () => {
+  const d = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
+  assert.deepEqual(buildCommand(d, { session: 'cct-abcdefgh', cwd: '/home/ccworker/work/x' }),
+    { file: 'sudo', args: ['-n', '-u', 'ccworker', '-H', 'tmux', 'new', '-A', '-s', 'cct-abcdefgh', '-c', '/home/ccworker/work/x'] });
+  const cap = buildCaptureCommand(d, { session: 's' });
+  assert.equal(cap.file, 'sudo');
+  assert.deepEqual(cap.args.slice(0, 5), ['-n', '-u', 'ccworker', '-H', 'tmux']);
+});

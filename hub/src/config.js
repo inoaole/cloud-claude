@@ -32,6 +32,11 @@ export const config = {
   homeModel: process.env.HOME_AGENT_MODEL || 'gemini-4-hydrogen-low',
   // Bearer for POST /mcp, the home assistant's hub tools. Empty = the endpoint refuses everything.
   mcpToken: process.env.HUB_MCP_TOKEN || '',
+  // The hub workspace (0.15.0): GitHub token for mirrors and approved pushes (never given to the worker),
+  // where the mirrors live (readable by the worker user), and the worker user's task clones.
+  githubToken: process.env.HUB_GH_TOKEN || '',
+  mirrorRoot: process.env.CC_MIRROR_ROOT || '/srv/cc-mirrors',
+  workRoot: process.env.CC_WORK_ROOT || '/home/ccworker/work',
   // Web push (stage 1). Generate once with `npx web-push generate-vapid-keys`; keep the private
   // key in the hub's .env only. Without both keys, task notifications are off.
   vapid: {

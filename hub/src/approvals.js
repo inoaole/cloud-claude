@@ -5,6 +5,7 @@
 // device's user. Deny → nothing runs. Never a force push. The card shows in the task chat and in home.
 import crypto from 'node:crypto';
 import { assertCwd, deviceCommand, sq } from './agent.js';
+import { mirrorPath } from './workspace.js';
 
 const SHA = /^[0-9a-f]{40}$/;
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
@@ -13,8 +14,8 @@ const RESTARTED = '허브가 다시 시작돼서 결과를 몰라요.';
 // A login shell may print before the command runs (motd, profile echoes): read after this line.
 const MARK = '@@cc-after';
 
-const assertSha = (s) => { if (typeof s !== 'string' || !SHA.test(s)) throw new Error('bad sha'); return s; };
-const branchOk = (b) => typeof b === 'string' && BRANCH.test(b) && !b.endsWith('/');
+export const assertSha = (s) => { if (typeof s !== 'string' || !SHA.test(s)) throw new Error('bad sha'); return s; };
+export const branchOk = (b) => typeof b === 'string' && BRANCH.test(b) && !b.endsWith('/');
 const repoOf = (cwd) => cwd.split('/').filter(Boolean).pop() ?? cwd;
 
 /** Prints the commit the folder is on: a new task's starting point. */
@@ -59,7 +60,11 @@ export function pushCommand(device, cwd, sha, branch, opts = {}) {
  * @param notify   ({title, body, url, sessionId}) → push
  * @param homeId   () → the home session id, or null
  */
-export function createApprovals({ db, store, run, loadDevices, post, notify, homeId, commandOpts = {}, now = Date.now }) {
+/**
+ * @param workspace  {mirrorRoot, pushFromMirror(args) → {code, output}} for devices that run as another
+ *                   user (the hub workspace, 0.15.0): their pushes go through the hub's mirror.
+ */
+export function createApprovals({ db, store, run, loadDevices, post, notify, homeId, workspace, commandOpts = {}, now = Date.now }) {
   const q = {
     insert: db.prepare(`INSERT INTO approvals (id, session_id, device_id, cwd, action, branch, sha, status, created_at)
       VALUES (@id, @sessionId, @deviceId, @cwd, 'push', @branch, @sha, 'pending', @createdAt)`),
@@ -75,8 +80,10 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     byStatus: db.prepare('SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT 100'),
     recover: db.prepare("UPDATE approvals SET status = 'failed', output = ? WHERE status = 'running'"),
   };
+  // A workspace task's folder is <repo>-<random>: name it by its repo (0.15.0).
+  const nameOf = (sessionId, cwd) => store.get(sessionId)?.repo?.split('/')[1] ?? repoOf(cwd);
   const view = (r) => r && ({
-    id: r.id, sessionId: r.session_id, deviceId: r.device_id, repo: repoOf(r.cwd), branch: r.branch,
+    id: r.id, sessionId: r.session_id, deviceId: r.device_id, repo: nameOf(r.session_id, r.cwd), branch: r.branch,
     command: `git push origin ${r.branch}`, status: r.status, output: r.output ?? null, createdAt: r.created_at,
   });
 
@@ -113,8 +120,22 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     const device = await findDevice(row.device_id);
     let status = 'failed';
     let output;
+    const session = store.get(row.session_id);
     if (!device) output = `The device ${row.device_id} is not in the hub's list.`;
-    else {
+    else if (device.runAs) {
+      if (!session?.repo || !workspace) output = '작업이 지워져서 올릴 수 없어요.';
+      else {
+        let r;
+        try {
+          r = await workspace.pushFromMirror({
+            mirror: mirrorPath(workspace.mirrorRoot, session.repo), dir: row.cwd, runAs: device.runAs,
+            fullName: session.repo, sha: row.sha, branch: row.branch,
+          });
+        } catch (e) { r = { code: -1, output: String(e?.message || e) }; }
+        if (r.code === 0) status = 'done';
+        output = String(r.output ?? '').slice(-OUTPUT_CHARS) || (r.code === 0 ? null : `git push exited with ${r.code}.`);
+      }
+    } else {
       let r;
       try { r = await run(pushCommand(device, row.cwd, row.sha, row.branch, commandOpts)); } catch (e) { r = { code: -1, stdout: String(e?.message || e) }; }
       if (r.code === 0) { status = 'done'; output = String(r.stdout ?? '').slice(-OUTPUT_CHARS) || null; }
@@ -144,13 +165,13 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     if (!row) return false; // denied or pushed already: do not ask again
     if (!fresh) return true; // still waiting on the phone
     tell(row, {
-      type: 'approval', id: row.id, repo: repoOf(row.cwd), branch, device: label(device, session.deviceId),
+      type: 'approval', id: row.id, repo: nameOf(session.id, row.cwd), branch, device: label(device, session.deviceId),
       command: `git push origin ${branch}`, at: now(),
     });
     if (!session.askPush) { await decide(row.id, true); return false; }
     try {
       await notify({
-        title: `${repoOf(row.cwd)}에 올려도 될까요`,
+        title: `${nameOf(session.id, row.cwd)}에 올려도 될까요`,
         body: `${branch} · ${label(device, session.deviceId)}`,
         url: `/machines/${encodeURIComponent(session.deviceId)}?session=${session.id}`,
         sessionId: session.id,

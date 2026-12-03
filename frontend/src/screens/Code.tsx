@@ -5,7 +5,7 @@ import { TopBar } from '../components/TopBar';
 import { getMe, listAllSessions, listApprovals, type AgentSession } from '../lib/api';
 import styles from './Code.module.css';
 
-const where = (s: AgentSession) => [s.cwd?.split('/').filter(Boolean).pop(), s.deviceId].filter(Boolean).join(' · ');
+const where = (s: AgentSession) => [s.repo ? s.repo.split('/')[1] : s.cwd?.split('/').filter(Boolean).pop(), s.deviceId].filter(Boolean).join(' · ');
 const open = (s: AgentSession) => `/machines/${encodeURIComponent(s.deviceId)}?session=${encodeURIComponent(s.id)}`;
 
 /** Four slots, green for added lines and gray for removed, like a diff stat. */
