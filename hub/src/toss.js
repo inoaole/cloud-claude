@@ -28,19 +28,27 @@ export function createToss({ clientId, clientSecret, account, fetch = globalThis
   let tokenUntil = 0;
   const cache = new Map();
 
-  async function auth() {
+  let pending = null;
+  // One token at a time: Toss revokes the previous token when it issues a new one (live, 2026-12-04:
+  // two parallel first reads → `401 token-revoked`). Reads that start together wait for the same one.
+  async function auth(renew = false) {
     if (!clientId || !clientSecret) throw new Error('toss_not_configured');
-    if (token && now() < tokenUntil) return token;
-    const res = await fetch(`${TOSS_BASE}/oauth2/token`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString(),
-    });
-    if (res.status !== 200) throw new Error(`toss_auth_${res.status}`);
-    const body = await res.json();
-    token = String(body.access_token);
-    tokenUntil = now() + (Number(body.expires_in) - 60) * 1000;
-    return token;
+    if (!renew && token && now() < tokenUntil) return token;
+    if (!pending) {
+      pending = (async () => {
+        const res = await fetch(`${TOSS_BASE}/oauth2/token`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret }).toString(),
+        });
+        if (res.status !== 200) throw new Error(`toss_auth_${res.status}`);
+        const body = await res.json();
+        token = String(body.access_token);
+        tokenUntil = now() + ((Number(body.expires_in) || 3600) - 60) * 1000;
+        return token;
+      })().finally(() => { pending = null; });
+    }
+    return pending;
   }
 
   async function get(path, params = {}, { account: withAccount = false } = {}) {
@@ -49,12 +57,17 @@ export function createToss({ clientId, clientSecret, account, fetch = globalThis
     const key = `${path}?${qs}`;
     const hit = cache.get(key);
     if (hit && now() < hit.until) return hit.value;
-    const headers = { Authorization: `Bearer ${await auth()}`, ...(withAccount ? { 'X-Tossinvest-Account': String(account) } : {}) };
-    let res = await fetch(`${TOSS_BASE}${path}${qs ? `?${qs}` : ''}`, { headers });
+    const url = `${TOSS_BASE}${path}${qs ? `?${qs}` : ''}`;
+    const send = async (renew) => fetch(url, { headers: {
+      Authorization: `Bearer ${await auth(renew)}`, ...(withAccount ? { 'X-Tossinvest-Account': String(account) } : {}),
+    } });
+    let res = await send(false);
+    // The briefing runner shares this key: its new token revokes ours. Renew once and retry.
+    if (res.status === 401) res = await send(true);
     if (res.status === 429) {
       const wait = Math.min(5, Number(res.headers?.get?.('Retry-After')) || 1);
       await new Promise((r) => setTimeout(r, wait * 1000));
-      res = await fetch(`${TOSS_BASE}${path}${qs ? `?${qs}` : ''}`, { headers });
+      res = await send(false);
     }
     if (res.status !== 200) throw new Error(`toss_http_${res.status}:${await codeOf(res)}`);
     const value = (await res.json())?.result ?? null;

@@ -77,3 +77,28 @@ test('num reads Toss strings and keeps unknown unknown', () => {
   assert.equal(num(2), 2);
   for (const v of ['', null, undefined, 'abc']) assert.equal(num(v), null, String(v));
 });
+
+test('Fix: reads that start together share one token (a second token revokes the first)', async () => {
+  const f = fake();
+  const toss = createToss({ clientId: 'id', clientSecret: SECRET, account: '1', fetch: f.fetch });
+  await Promise.all([toss.get('/api/v1/holdings', {}, { account: true }), toss.get('/api/v1/exchange-rate', { baseCurrency: 'USD' }), toss.get('/api/v1/prices', { symbols: 'QQQ' })]);
+  assert.equal(f.calls.filter((c) => c.url.endsWith('/oauth2/token')).length, 1);
+});
+
+test('Fix: a revoked token (someone else got a new one) is renewed once and the read retried', async () => {
+  let first = true;
+  const f = fake({ answer: () => {
+    if (first) { first = false; return { status: 401, body: { error: { code: 'token-revoked' } } }; }
+    return { status: 200, body: { result: { ok: 2 } } };
+  } });
+  const toss = createToss({ clientId: 'id', clientSecret: SECRET, account: '1', fetch: f.fetch });
+  assert.deepEqual(await toss.get('/api/v1/prices', { symbols: 'QQQ' }), { ok: 2 });
+  assert.equal(f.calls.filter((c) => c.url.endsWith('/oauth2/token')).length, 2);
+});
+
+test('Fix: a second 401 is not retried forever', async () => {
+  const f = fake({ answer: () => ({ status: 401, body: { error: { code: 'token-revoked' } } }) });
+  const toss = createToss({ clientId: 'id', clientSecret: SECRET, account: '1', fetch: f.fetch });
+  await assert.rejects(toss.get('/api/v1/prices', { symbols: 'QQQ' }), /toss_http_401:token-revoked/);
+  assert.equal(f.calls.filter((c) => c.url.endsWith('/oauth2/token')).length, 2);
+});
