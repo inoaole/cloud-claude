@@ -137,9 +137,8 @@ Why it was like that: every price came from the 06:30 briefing. A briefing that 
   - It is labelled in the app as "~ 지금 수량 기준", because past quantities are not known.
 
 **`GET /api/stocks/search?q=`**
-- Matches Korean or English name, or ticker, against the stock master.
 - At most 10 results: `[{symbol, name, market, price:{usd}, today:{rate}, held}]`.
-- If Toss has no name search, the hub keeps a small master list: the held symbols, the briefing watchlist, and symbols looked up before. It searches that list, plus an exact ticker lookup through `/api/v1/stocks?symbols=`.
+- How a query is matched is in §8.10.
 
 **`GET /api/stocks/:symbol`**
 - The stock screen's data:
@@ -271,10 +270,14 @@ Settled from probes and the code, or as the author's call (marked "call"). The o
 7. **Tests use recorded shapes with invented values.** Live probes are allowed from the hub and print shapes only. The FX parameter and the candle shape (`timestamp, openPrice, highPrice, lowPrice, closePrice, volume, currency`) are already known.
 8. **The briefing rule:** `watchlist_checks[]` carries `rule`, `action` and `origin` (stage 2 spec). Missing ones are `null`.
 9. **The persona is the assistant's** (the owner's chosen name), since the sprout speaks. (call)
-10. **Search:** Toss has no name search, so `/api/v1/stocks` needs `symbols`. (call)
-    - The hub keeps a master list: a static seed of about 150 US symbols (the Nasdaq-100 plus widely held ETFs), the held symbols, the briefing watchlist, and every symbol looked up before.
-    - Korean and English names come from `/api/v1/stocks?symbols=` (up to 200 per call), refreshed daily.
-    - A query that looks like a ticker is always tried exactly, even when it is not in the list.
+10. **Search** (owner, 2026-12-04: "ai한테 회사 이름 주면, 얘가 종목 코드 찾아서"). Toss has no name search, so `/api/v1/stocks` needs `symbols`.
+    - A query that looks like a ticker (`^[A-Za-z.]{1,6}$`) is looked up exactly on Toss.
+    - Any query is also matched against the names of held and watchlist symbols, Korean or English, taken from `/api/v1/stocks`.
+    - With no hit, the results show one row, `AI에게 "<query>" 찾아 달라고 하기`. It opens the ask screen for a symbol-less ask (`/stocks/find/ask`).
+      - The assistant finds the ticker with web search.
+      - Its JSON block then carries `"symbol": "NVDA"`.
+      - The answer card shows a `NVDA 보기` button.
+    - No seed list is kept.
 
 ## 9. Left to the builder
 
