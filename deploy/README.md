@@ -81,26 +81,16 @@ Set these non-secret values in the hub's root `.env`:
 ```dotenv
 AGENT_PROVIDER=gemini
 AGENT_MODEL=gemini-4-neon-high
-BRIEF_PROVIDER=gemini
 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true
 ```
 
 The CLI's user-bin path is included for local and SSH agent launches. A device can
 override `agentProvider` and `agentModel` in `devices.json`; provider/model are fixed
 when a session is created. Existing Claude support remains available by setting
-`AGENT_PROVIDER=claude` and `BRIEF_PROVIDER=claude`, then restarting the hub.
+`AGENT_PROVIDER=claude`, then restarting the hub.
 
-Install the restricted brief agent before enabling Gemini summaries:
-
-```bash
-install -d -m 700 ~/.gemini/config/agents
-install -m 600 deploy/agents/cloud-claude-brief.md ~/.gemini/config/agents/cloud-claude-brief.md
-```
-
-The brief runner excludes unrelated credentials, disables inherited customizations
-and MCP, and denies file, shell, web, and MCP access. Its stdout JSON envelope is
-unwrapped before the existing output validation. Interactive coding sessions keep
-CLI permission checks and use `accept-edits`, without globally approving tools.
+Interactive coding sessions keep CLI permission checks and use `accept-edits`, without
+globally approving tools.
 
 Before changing production defaults, verify streaming text, a file-tool operation,
 two turns in the same process, and transcript replay after WebSocket reconnect. Keep
@@ -111,26 +101,8 @@ for rollback. A single verified Gemini command session peaked at approximately
 
 Front (once): `sudo tailscale serve --bg 8787` → `https://cloud-claude-hub.<tailnet>.ts.net/`.
 
-## Projects brief runner (PM view)
+## Removed in 0.12.0: Projects brief runner
 
-The hub never calls an LLM on a request. `hub/src/brief.js` summarises Discord and reviews this
-week's PRs with `claude -p`, writing `data/briefs/<project>.json` (or `$BRIEFS_DIR`).
-
-One-time:
-```bash
-# hub .env — same value as ~/penalty-bot/.env
-CLAUDE_CODE_OAUTH_TOKEN=...
-# projects.json — mabc entry
-"schedule": { "repo": "example-team/team-outline", "path": "기획/schedule.json" }
-```
-The bot token (`<bot account>`) needs **Read** on `example-team/team-outline`.
-
-Versions come from **GitHub milestones** on the penalty-bot `repos` (title `0.1.0 — MVP` → version
-`0.1.0`, due date required). Issues attached to a milestone are its features; owner = assignee,
-else the author. `schedule.json` only holds the timeline's phase bands: `{ "phases": [...] }`.
-
-Cron (every 2h):
-```bash
-0 */2 * * * cd /home/ubuntu/cloud-claude && /usr/bin/flock -n /tmp/cc-brief.lock /usr/bin/node hub/src/brief.js >> brief.log 2>&1
-```
-If the runner stops, the phone shows "요약이 갱신되지 않음" after 6 hours — never a quiet day.
+The Projects tab and `hub/src/brief.js` are gone. On the hub, delete the 2-hourly cron line that
+ran it (`crontab -e`, the `cc-brief.lock` line) and, if you like, `data/briefs/`, `brief.log`,
+`projects.json` and `~/.gemini/config/agents/cloud-claude-brief.md`.

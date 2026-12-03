@@ -19,19 +19,17 @@ import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllo
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
-import { buildShellCommand, createShellBridge } from './shell.js';
 import { createSessionStore } from './sessions.js';
 import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
-import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing, latestBriefingsByDate } from './db.js';
+import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
-import { loadProjects, getProject, listItem } from './projects.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -80,14 +78,6 @@ const bridgePty = createPtyBridge({
   buildCommands: buildPtyCommands,
   ptySessions,
   audit,
-});
-const bridgeShell = createShellBridge({
-  limiter: relayLimiter,
-  audit,
-  spawnCommand: (device) => {
-    const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
-    return spawn(file, args, { env: process.env, detached: true });
-  },
 });
 const bridgeAgent = createAgentBridge({
   limiter: relayLimiter,
@@ -227,23 +217,6 @@ app.post('/ingest', async (req, res) => {
     ...(r.status === 200 ? r.body : { reason: r.body?.error }),
   });
   res.status(r.status).json(r.body);
-});
-
-// GET /timeline — read the timeline (phone, behind the PIN). Real-column filters only.
-app.get('/timeline', requireAuth, (req, res) => {
-  try {
-    const events = queryTimeline(db, {
-      device: req.query.device,
-      kind: req.query.kind,
-      since: req.query.since != null ? Number(req.query.since) : undefined,
-      until: req.query.until != null ? Number(req.query.until) : undefined,
-      limit: req.query.limit,
-    });
-    res.json({ events });
-  } catch (err) {
-    audit('timeline_error', { msg: String(err?.message || err) });
-    res.status(500).json({ error: 'timeline_failed' });
-  }
 });
 
 // ── Hub plane: Today rollup + reflection note (Sprint 6) ──────────────────────
@@ -392,54 +365,7 @@ app.get('/api/market/latest', requireAuth, (_req, res) => {
   }
 });
 
-// ── Projects ─────────────────────────────────────────────────────────────────
-// Read per request so editing projects.json needs no restart. A malformed file empties
-// only this tab; it must not take the hub down.
-async function readProjects() {
-  try {
-    return await loadProjects(config.projectsFile);
-  } catch (err) {
-    audit('projects_config_error', { msg: String(err?.message || err) });
-    return [];
-  }
-}
-
-// ponytail: per-process 60s cache, errors included so an outage isn't hammered on every tap.
-const projectCache = new Map(); // id -> { at, body }
-async function projectDetail(p) {
-  const hit = projectCache.get(p.id);
-  if (hit && Date.now() - hit.at < 60_000) return hit.body;
-  const body = await getProject(p, {
-    briefsDir: config.briefsDir,
-    // Status/code only — external error bodies can echo tokens or internal URLs.
-    onError: (source, e) => audit('projects_source_error', { project: p.id, source, status: e?.status ?? e?.code ?? e?.name }),
-  });
-  projectCache.set(p.id, { at: Date.now(), body });
-  return body;
-}
-
-app.get('/api/projects', requireAuth, async (_req, res) => {
-  try {
-    const list = await readProjects();
-    res.json((await Promise.all(list.map(projectDetail))).map(listItem));
-  } catch (err) {
-    audit('projects_read_error', { msg: String(err?.message || err) });
-    res.status(500).json({ error: 'read_failed' });
-  }
-});
-
-app.get('/api/projects/:id', requireAuth, async (req, res) => {
-  try {
-    const p = (await readProjects()).find((x) => x.id === req.params.id);
-    if (!p) return res.status(404).json({ error: 'not_found' });
-    res.json(await projectDetail(p));
-  } catch (err) {
-    audit('projects_read_error', { msg: String(err?.message || err) });
-    res.status(500).json({ error: 'read_failed' });
-  }
-});
-
-// Audio sits behind the SAME gate as /timeline. It narrates real positions and stop levels,
+// Audio sits behind the PIN gate. It narrates real positions and stop levels,
 // so it must never ride on the public PWA static mount. Registered before the SPA fallback.
 app.use(
   '/api/market/audio',
@@ -485,8 +411,8 @@ server.on('upgrade', async (req, socket, head) => {
   };
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
-    // /pty = live terminal · /run = shell command blocks · /agent = claude agent (needs a session).
-    if (!['/pty', '/run', '/agent'].includes(url.pathname)) {
+    // /pty = live terminal · /agent = agent chat (needs a session).
+    if (!['/pty', '/agent'].includes(url.pathname)) {
       return reject('404 Not Found', 'ws_bad_path', { path: url.pathname });
     }
     if (!originAllowed(req.headers.origin, req.headers.host)) {
@@ -507,8 +433,7 @@ server.on('upgrade', async (req, socket, head) => {
         ? worker.attach(ws, device, session)
         : bridgeAgent(ws, device, session)));
     }
-    const bridge = url.pathname === '/run' ? bridgeShell : bridgePty;
-    wss.handleUpgrade(req, socket, head, (ws) => bridge(ws, device));
+    wss.handleUpgrade(req, socket, head, (ws) => bridgePty(ws, device));
   } catch (err) {
     reject('500 Internal Server Error', 'pty_upgrade_error', { msg: String(err?.message || err) });
   }

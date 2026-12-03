@@ -1174,3 +1174,47 @@ test('A history replay that cannot drain drops the socket, not the returning Age
   assert.deepEqual(h.limiter.counts().agent, 1, 'still alive, still holding its lease');
 });
 
+// ── runGemini / childEnv (moved from brief.js, stage 2) ──
+import { runGemini, childEnv } from './agent.js';
+
+function geminiChild(stdout, code = 0) {
+  const calls = [];
+  let input;
+  const spawnFn = (file, args, opts) => {
+    calls.push({ file, args, opts });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); child.stdin = new EventEmitter();
+    child.kill = () => {};
+    child.stdin.end = (value) => { input = value; setImmediate(() => { child.stdout.emit('data', stdout); child.emit('close', code); }); };
+    return child;
+  };
+  return { calls, spawnFn, get input() { return input; } };
+}
+
+test('runGemini: refuses every tool, passes input on stdin, unwraps the CLI response', async () => {
+  const f = geminiChild(JSON.stringify({ status: 'SUCCESS', response: '{"days":[]}' }));
+  assert.equal(await runGemini('Summarize', '["input"]', f.spawnFn), '{"days":[]}');
+  assert.equal(f.input, '["input"]');
+  assert.match(f.calls[0].file, /\/agy$/);
+  const args = f.calls[0].args;
+  assert.equal(args.includes('--agent'), false, 'no agent profile unless asked');
+  assert.ok(args.includes('--disable-slash-commands'));
+  const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+  for (const action of ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url']) {
+    assert.ok(settings.permissions.deny.includes(`${action}(*)`));
+  }
+  const g = geminiChild(JSON.stringify({ status: 'SUCCESS', response: 'x' }));
+  await runGemini('p', 'i', g.spawnFn, 'morning');
+  assert.equal(g.calls[0].args[g.calls[0].args.indexOf('--agent') + 1], 'morning');
+});
+
+test('runGemini: CLI error envelopes reject even with exit zero', async () => {
+  const f = geminiChild(JSON.stringify({ status: 'ERROR', error: 'quota exhausted' }));
+  await assert.rejects(runGemini('p', 'i', f.spawnFn), /quota exhausted/);
+});
+
+test('childEnv: only the CLI essentials — GitHub, Discord and hub secrets stay out', () => {
+  assert.deepEqual(childEnv({ HOME: '/h', PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'c', GITHUB_TOKEN: 'g', DISCORD_BOT_TOKEN: 'd', GEMINI_API_KEY: 'k', HUB_PIN: '1' }, 'gemini'), { HOME: '/h', PATH: '/bin' });
+  assert.deepEqual(childEnv({ PATH: '/bin', HOME: '/h', LANG: 'ko', CLAUDE_CODE_OAUTH_TOKEN: 'o', GITHUB_TOKEN: 'g', SESSION_SECRET: 's' }), { PATH: '/bin', HOME: '/h', LANG: 'ko', CLAUDE_CODE_OAUTH_TOKEN: 'o' });
+});
+

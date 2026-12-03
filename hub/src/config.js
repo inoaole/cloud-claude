@@ -35,7 +35,6 @@ export const config = {
     privateKey: process.env.VAPID_PRIVATE_KEY || '',
     subject: process.env.VAPID_SUBJECT || 'https://github.com/inoaole/cloud-claude',
   },
-  briefProvider: process.env.BRIEF_PROVIDER || process.env.AGENT_PROVIDER || 'claude',
   // Session signing secret — required in production; dev fallback is intentionally obvious.
   sessionSecret: process.env.SESSION_SECRET || 'dev-insecure-change-me',
   // PIN to unlock the app from the phone.
@@ -44,10 +43,6 @@ export const config = {
   sessionTtlMs: parseTtl(process.env.SESSION_TTL, 7 * 864e5),
   // Device registry (gitignored). Copy devices.example.json -> devices.json.
   devicesFile: process.env.DEVICES_FILE || path.join(repoRoot, 'devices.json'),
-  // Projects tab (2026-10-07). Gitignored like devices.json; see projects.example.json.
-  projectsFile: process.env.PROJECTS_FILE || path.join(repoRoot, 'projects.json'),
-  // Projects PM view: the brief runner (hub/src/brief.js) writes <id>.json here; the hub only reads.
-  briefsDir: process.env.BRIEFS_DIR || path.join(repoRoot, 'data', 'briefs'),
   // Hub-plane SQLite timeline (Sprint 5). Runtime data, gitignored; overridable for tests/deploy.
   dbFile: process.env.DB_FILE || path.join(repoRoot, 'data', 'timeline.db'),
   // Terminal relay (Sprint 3). The hub-only SSH key for classic-SSH (Mac) targets, and

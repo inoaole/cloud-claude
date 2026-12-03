@@ -5,10 +5,7 @@ import { checkAuth, setUnauthorizedHandler } from './lib/api';
 import { AppShell } from './components/AppShell';
 import { Splash } from './components/Splash';
 import { Unlock } from './screens/Unlock';
-import { Today } from './screens/Today';
 import { Market } from './screens/Market';
-import { Timeline } from './screens/Timeline';
-import { ProjectChat, ProjectDetail, ProjectList, ProjectPrs } from './screens/Projects';
 import { Machines } from './screens/Machines';
 import { DeviceConsole } from './screens/DeviceConsole';
 import { Settings } from './screens/Settings';
@@ -60,16 +57,10 @@ export function App() {
             element={
               <AppShell>
                 <Routes>
-                  <Route path="/today" element={<Today />} />
                   <Route path="/market" element={<Market />} />
-                  <Route path="/timeline" element={<Timeline />} />
-                  <Route path="/projects" element={<ProjectList />} />
-                  <Route path="/projects/:id" element={<ProjectDetail />} />
-                  <Route path="/projects/:id/prs" element={<ProjectPrs />} />
-                  <Route path="/projects/:id/chat" element={<ProjectChat />} />
                   <Route path="/machines" element={<Machines />} />
                   <Route path="/settings" element={<Settings />} />
-                  <Route path="*" element={<Navigate to="/today" replace />} />
+                  <Route path="*" element={<Navigate to="/market" replace />} />
                 </Routes>
               </AppShell>
             }
