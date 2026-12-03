@@ -13,8 +13,8 @@ const RESTARTED = '허브가 다시 시작돼서 결과를 몰라요.';
 // A login shell may print before the command runs (motd, profile echoes): read after this line.
 const MARK = '@@cc-after';
 
-const assertSha = (s) => { if (typeof s !== 'string' || !SHA.test(s)) throw new Error('bad sha'); return s; };
-const branchOk = (b) => typeof b === 'string' && BRANCH.test(b) && !b.endsWith('/');
+export const assertSha = (s) => { if (typeof s !== 'string' || !SHA.test(s)) throw new Error('bad sha'); return s; };
+export const branchOk = (b) => typeof b === 'string' && BRANCH.test(b) && !b.endsWith('/');
 const repoOf = (cwd) => cwd.split('/').filter(Boolean).pop() ?? cwd;
 
 /** Prints the commit the folder is on: a new task's starting point. */

@@ -1,0 +1,110 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, oneTurnPerWorkspace,
+} from './workspace.js';
+
+const git = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' }).trim();
+
+test('repoOk refuses traversal, extra slashes, spaces and option-looking names', () => {
+  for (const ok of ['inoaole/cloud-claude', 'a/b.c_d-1']) assert.equal(repoOk(ok), true, ok);
+  for (const bad of ['../x', 'a/../b', 'a/..', 'a/b/c', 'a b/c', '-x/y', 'a/-y', 'a/', '/b', '', null, 42]) {
+    assert.equal(repoOk(bad), false, String(bad));
+  }
+});
+
+test('mirror and work paths', () => {
+  assert.equal(mirrorPath('/srv/m', 'o/r'), '/srv/m/o__r.git');
+  assert.equal(workPath('/home/w/work', 'o/r', 'abcdefgh'), '/home/w/work/r-abcdefgh');
+  assert.throws(() => mirrorPath('/srv/m', '../x'));
+  assert.throws(() => workPath('/w', 'o/r', 'bad id'));
+});
+
+test('the token is never in argv: it travels in CC_GH_TOKEN', async () => {
+  const calls = [];
+  const run = async (cmd, opts) => { calls.push({ cmd, opts }); return { code: 0, stdout: '' }; };
+  await syncMirror({ fullName: 'o/r', root: '/nonexistent-root', token: 'SECRET', run });
+  assert.ok(calls.length > 0);
+  for (const { cmd, opts } of calls) {
+    assert.ok(!cmd.args.some((a) => a.includes('SECRET')), cmd.args.join(' '));
+    assert.equal(opts.env.CC_GH_TOKEN, 'SECRET');
+  }
+  assert.ok(calls[0].cmd.args.includes('https://github.com/o/r.git'));
+});
+
+test('a failed sync reports git output', async () => {
+  const r = await syncMirror({ fullName: 'o/r', root: '/nonexistent-root', token: 't', run: async () => ({ code: 128, stdout: 'fatal: Authentication failed' }) });
+  assert.deepEqual(r, { ok: false, output: 'fatal: Authentication failed' });
+});
+
+test('end to end against local bare repos standing in for GitHub', async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ws-')));
+  const gh = `${tmp}/gh`;
+  fs.mkdirSync(`${gh}/o`, { recursive: true });
+  git('init', '-q', '--bare', '-b', 'main', `${gh}/o/r.git`);
+  git('clone', '-q', `${gh}/o/r.git`, `${tmp}/seed`);
+  git('-C', `${tmp}/seed`, 'commit', '-q', '--allow-empty', '-m', 'one');
+  git('-C', `${tmp}/seed`, 'push', '-q', 'origin', 'HEAD:main');
+  const base = `file://${gh}`;
+  const root = `${tmp}/mirrors`;
+  fs.mkdirSync(root);
+
+  assert.deepEqual(await syncMirror({ fullName: 'o/r', root, token: 't', run: runLocal, base }), { ok: true, output: '' });
+  assert.equal((await syncMirror({ fullName: 'o/r', root, token: 't', run: runLocal, base })).ok, true); // second time: fetch
+  const mirror = mirrorPath(root, 'o/r');
+  const dir = `${tmp}/work/r-abcdefgh`;
+  const c = await runLocal(cloneCommand({ id: 'w', role: 'hub' }, mirror, dir), {});
+  assert.equal(c.code, 0, c.stdout);
+  const base0 = c.stdout.trim().split('\n').at(-1);
+  assert.match(base0, /^[0-9a-f]{40}$/);
+
+  git('-C', dir, 'switch', '-q', '-c', 'fix/x');
+  git('-C', dir, 'commit', '-q', '--allow-empty', '-m', 'two');
+  const sha = git('-C', dir, 'rev-parse', 'HEAD');
+  const p = await pushFromMirror({ mirror, dir, fullName: 'o/r', sha, branch: 'fix/x', token: 't', run: runLocal, base, uploadPack: 'git-upload-pack' });
+  assert.equal(p.code, 0, p.output);
+  assert.equal(git('-C', `${gh}/o/r.git`, 'rev-parse', 'refs/heads/fix/x'), sha);
+
+  const gone = await pushFromMirror({ mirror, dir, fullName: 'o/r', sha: 'f'.repeat(40), branch: 'fix/x', token: 't', run: runLocal, base, uploadPack: 'git-upload-pack' });
+  assert.deepEqual(gone, { code: 1, output: '그 커밋이 작업 폴더에 없어요.' });
+});
+
+test('pushFromMirror refuses an unsafe branch or sha before running anything', async () => {
+  let ran = 0;
+  const run = async () => { ran += 1; return { code: 0, stdout: '' }; };
+  const args = { mirror: '/m/o__r.git', dir: '/w/r-abcdefgh', runAs: 'ccworker', fullName: 'o/r', token: 't', run };
+  await assert.rejects(pushFromMirror({ ...args, sha: 'a'.repeat(40), branch: 'x;rm' }));
+  await assert.rejects(pushFromMirror({ ...args, sha: 'HEAD', branch: 'main' }));
+  assert.equal(ran, 0);
+});
+
+test('pushFromMirror runs upload-pack as the workspace user by default', async () => {
+  const calls = [];
+  const run = async (cmd) => { calls.push(cmd); return { code: 0, stdout: '' }; };
+  await pushFromMirror({ mirror: '/m/o__r.git', dir: '/w/r-abcdefgh', runAs: 'ccworker', fullName: 'o/r', sha: 'a'.repeat(40), branch: 'main', token: 't', run });
+  assert.ok(calls[0].args.includes('--upload-pack=sudo -n -u ccworker -H git-upload-pack'));
+  assert.ok(calls.at(-1).args.includes('https://github.com/o/r.git'));
+  assert.ok(!calls.flatMap((c) => c.args).some((a) => /--force|^-f$/.test(a)));
+});
+
+test('listRepos maps full_name and name, and throws on a non-200', async () => {
+  let seen;
+  const fetch = async (url, init) => { seen = { url, init }; return { ok: true, json: async () => [{ full_name: 'o/a', name: 'a' }, { full_name: '../x', name: 'x' }] }; };
+  assert.deepEqual(await listRepos({ token: 'T', fetch }), [{ fullName: 'o/a', name: 'a' }]);
+  assert.match(seen.url, /^https:\/\/api\.github\.com\/user\/repos\?/);
+  assert.equal(seen.init.headers.Authorization, 'Bearer T');
+  await assert.rejects(listRepos({ token: 'T', fetch: async () => ({ ok: false, status: 401 }) }), /401/);
+});
+
+test('oneTurnPerWorkspace: a second turn on the workspace is busy; other devices and the same session are not', () => {
+  const ws = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
+  const running = [{ id: 'a', deviceId: 'workspace' }, { id: 'h', deviceId: 'hub' }];
+  assert.equal(oneTurnPerWorkspace(running, { id: 'b', deviceId: 'workspace' }, ws), true);
+  assert.equal(oneTurnPerWorkspace(running, { id: 'a', deviceId: 'workspace' }, ws), false);
+  assert.equal(oneTurnPerWorkspace(running, { id: 'c', deviceId: 'hub' }, { id: 'hub', role: 'hub' }), false);
+  assert.equal(oneTurnPerWorkspace([], { id: 'b', deviceId: 'workspace' }, ws), false);
+});
