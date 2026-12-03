@@ -21,6 +21,7 @@ import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
 import { buildShellCommand, createShellBridge } from './shell.js';
 import { createSessionStore } from './sessions.js';
+import { createAgentWorker } from './worker.js';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
 import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
@@ -99,6 +100,33 @@ const bridgeAgent = createAgentBridge({
     });
     return spawn(file, args, { env: process.env, detached: true });
   },
+});
+
+// Short device commands for the background worker. Never rejects: a device we cannot reach is
+// an answer (non-zero code), not an exception.
+function runOnDevice({ file, args }, stdin) {
+  return new Promise((resolve) => {
+    const child = execFile(
+      file,
+      args,
+      { timeout: config.ptyLimits.connectMs, maxBuffer: 1024 * 1024 },
+      (err, stdout) => resolve({
+        code: err ? (Number.isInteger(err.code) ? err.code : -1) : 0,
+        stdout: String(stdout ?? ''),
+      }),
+    );
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(stdin ?? '');
+  });
+}
+
+// Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
+const worker = createAgentWorker({
+  store,
+  run: runOnDevice,
+  spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
+  notify: () => {},
+  commandOpts: { hubKeyPath: config.hubKeyPath },
 });
 
 function setSessionCookie(res, sid) {
@@ -257,10 +285,18 @@ app.post('/sessions', requireAuth, async (req, res) => {
   res.status(201).json({ session });
 });
 
-app.delete('/sessions/:id', requireAuth, (req, res) => {
+app.delete('/sessions/:id', requireAuth, async (req, res) => {
   const { id } = req.params;
-  if (!store.get(id)) return res.status(404).json({ error: 'unknown_session' });
-  bridgeAgent.deleteSession(id);
+  const session = store.get(id);
+  if (!session) return res.status(404).json({ error: 'unknown_session' });
+  if (session.provider === 'gemini') {
+    const devices = await loadDevices(config.devicesFile).catch(() => []);
+    const device = devices.find((d) => d.id === session.deviceId);
+    // A device that is gone from the registry cannot be cleaned; the session still goes.
+    if (device) await worker.remove(device, id);
+  } else {
+    bridgeAgent.deleteSession(id);
+  }
   store.remove(id);
   audit('session_kill', { id });
   res.status(204).end();
@@ -422,12 +458,24 @@ server.on('upgrade', async (req, socket, head) => {
     if (url.pathname === '/agent') {
       const session = store.get(url.searchParams.get('session'));
       if (!session || session.deviceId !== deviceId) return reject('404 Not Found', 'ws_bad_session');
-      return wss.handleUpgrade(req, socket, head, (ws) => bridgeAgent(ws, device, session));
+      return wss.handleUpgrade(req, socket, head, (ws) => (session.provider === 'gemini'
+        ? worker.attach(ws, device, session)
+        : bridgeAgent(ws, device, session)));
     }
     const bridge = url.pathname === '/run' ? bridgeShell : bridgePty;
     wss.handleUpgrade(req, socket, head, (ws) => bridge(ws, device));
   } catch (err) {
     reject('500 Internal Server Error', 'pty_upgrade_error', { msg: String(err?.message || err) });
+  }
+});
+
+// Pick up Gemini turns that were running when the hub went down.
+loadDevices(config.devicesFile).catch(() => []).then((devices) => {
+  for (const s of store.running()) {
+    if (s.provider !== 'gemini') continue;
+    const device = devices.find((d) => d.id === s.deviceId && d.enabled !== false);
+    if (device) worker.resume(device, s);
+    else store.setStatus(s.id, 'error');
   }
 });
 
@@ -445,6 +493,7 @@ const shutdown = createShutdownHandler({
       let error;
       try { ptySessions.closeAll(); } catch (caught) { error = caught; }
       try { bridgeAgent.closeAll(); } catch (caught) { error ??= caught; }
+      try { worker.closeAll(); } catch (caught) { error ??= caught; }
       if (error) throw error;
     },
   },
