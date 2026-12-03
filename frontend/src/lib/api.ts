@@ -127,6 +127,10 @@ export interface AgentSession {
   createdAt: number;
   provider?: 'claude' | 'gemini';
   model?: string | null;
+  /** When the current turn began (epoch ms), while status is 'running'. */
+  turnStartedAt?: number | null;
+  /** The newest result's ok; null before any result (stage 2, list only). */
+  lastResultOk?: boolean | null;
 }
 
 export async function createAgentSession(device: string, cwd?: string): Promise<AgentSession> {
@@ -144,6 +148,30 @@ export async function listAgentSessions(device: string): Promise<AgentSession[]>
 
 export async function killAgentSession(id: string): Promise<void> {
   await apiFetch(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// ── 나: the assistant's name and color, and the home conversation ─────────────
+export type CharacterColor = 'butter' | 'sky' | 'mint' | 'peach' | 'lilac';
+export interface MeSettings { name: string; color: CharacterColor }
+
+export async function getMe(): Promise<MeSettings> {
+  const res = await apiFetch('/api/me');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as unknown as MeSettings;
+}
+
+/** 400 (bad_name / bad_color) throws ApiError; the caller restores what was shown. */
+export async function updateMe(patch: Partial<MeSettings>): Promise<MeSettings> {
+  const res = await apiFetch('/api/me', { method: 'PUT', body: JSON.stringify(patch) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as unknown as MeSettings;
+}
+
+/** The home conversation's session (created on first use). 503 = no hub device registered. */
+export async function getHomeSession(): Promise<AgentSession> {
+  const res = await apiFetch('/api/home', { method: 'POST' });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)).session as AgentSession;
 }
 
 // ── Push (stage 1: "task finished / failed") ─────────────────────────────────

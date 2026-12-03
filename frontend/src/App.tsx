@@ -12,6 +12,7 @@ import { StocksBriefing } from './screens/StocksBriefing';
 import { Me } from './screens/Me';
 import { Machines } from './screens/Machines';
 import { DeviceConsole } from './screens/DeviceConsole';
+import { MeProvider } from './lib/me';
 
 /** Everything behind the PIN. Old paths (home-screen bookmarks) land on their new tab. */
 export function AuthedRoutes() {
@@ -70,7 +71,7 @@ export function App() {
         />
       )}
       {status === 'unauthed' && <Unlock onAuthed={ctx.onAuthed} />}
-      {status === 'authed' && <AuthedRoutes />}
+      {status === 'authed' && <MeProvider><AuthedRoutes /></MeProvider>}
     </AuthContext.Provider>
   );
 }

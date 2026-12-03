@@ -1,32 +1,42 @@
+/* Mockup .cmp: white 52px pill, the field, one 38px black round button. */
 .composer {
+  height: 52px;
+  border-radius: 26px;
+  background: var(--sf);
+  box-shadow: var(--sh);
   display: flex;
-  gap: 8px;
-  padding: 8px var(--gutter) calc(var(--safe-bottom) + 8px);
-  border-top: 1px solid var(--hair);
+  align-items: center;
+  gap: 10px;
+  padding: 0 7px 0 18px;
 }
+
 .input {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--hair);
-  border-radius: 10px;
-  background: var(--raised);
+  border: 0;
+  outline: 0;
+  background: transparent;
   color: var(--t1);
-  font: 400 16px var(--ui); /* 16px avoids iOS auto-zoom on focus */
+  font: inherit;
+  font-size: 16px; /* 16px: iOS does not zoom the page on focus */
+  font-weight: 500;
 }
+
 .input::placeholder { color: var(--t3); }
 
-.send, .stop {
-  flex: none;
-  min-height: 44px;
-  padding: 0 18px;
-  border: none;
-  border-radius: 10px;
-  font-size: 16px;
-  font-weight: 600;
+.go {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--ink-t);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
-.send { background: var(--accent); color: #fff; }
-.send:disabled { background: var(--card); color: var(--t3); cursor: default; }
-.stop { background: var(--danger); color: #fff; }
+
+.go svg { width: 20px; height: 20px; }
+.go:disabled { opacity: .35; cursor: default; }

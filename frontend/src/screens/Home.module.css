@@ -1,0 +1,27 @@
+/* Mockup: .hdr / .who / .nm / .doing / .rb */
+.hdr { display: flex; align-items: flex-start; justify-content: space-between; padding: 2px 0 0; }
+.rb {
+  width: 38px; height: 38px; flex-shrink: 0;
+  border-radius: 50%; background: var(--sf); box-shadow: var(--sh-s);
+  display: flex; align-items: center; justify-content: center; color: var(--t1);
+}
+.rb svg { width: 20px; height: 20px; }
+.who { display: flex; flex-direction: column; align-items: center; margin-top: -6px; }
+.nm {
+  margin-top: -5px; height: 24px; padding: 0 11px; border-radius: 12px;
+  background: var(--sf); box-shadow: var(--sh-s);
+  font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; position: relative;
+  max-width: 160px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.doing {
+  min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 12px; font-weight: 500; color: var(--t2); margin-top: 7px;
+}
+.dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+.error { margin: 16px 4px 0; font-size: 14px; font-weight: 500; color: var(--t2); text-align: center; }

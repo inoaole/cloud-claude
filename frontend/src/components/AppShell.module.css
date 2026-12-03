@@ -25,3 +25,6 @@
 }
 
 .dock > :not(nav) { align-self: stretch; }
+
+.fill { height: var(--vvh, 100dvh); }
+.fill .content { overflow: hidden; display: flex; flex-direction: column; padding-bottom: 0; }

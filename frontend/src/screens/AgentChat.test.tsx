@@ -382,3 +382,31 @@ describe('AgentChat — coming back to the app', () => {
   });
 });
 
+describe('AgentChat — home variant', () => {
+  it('my message is a pale blue bubble on the right, the reply a gray one on the left', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    await user.type(await screen.findByLabelText('메시지'), '안녕');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    await act(async () => lastWs!.emit({ type: 'assistant', text: '반가워요' }));
+    expect(screen.getByText('안녕').closest('[data-who]')).toHaveAttribute('data-who', 'me');
+    expect(screen.getByText('반가워요').closest('[data-who]')).toHaveAttribute('data-who', 'assistant');
+  });
+
+  it('an empty home chat greets first', async () => {
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    expect(await screen.findByText('무엇을 도와드릴까요?')).toBeInTheDocument();
+  });
+
+  it('reports busy to the screen around it', async () => {
+    const onBusy = vi.fn();
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" onBusy={onBusy} />);
+    await user.type(await screen.findByLabelText('메시지'), 'go');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    expect(onBusy).toHaveBeenLastCalledWith(true);
+    await act(async () => lastWs!.emit({ type: 'result', ok: true, ms: 5 }));
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+});
+

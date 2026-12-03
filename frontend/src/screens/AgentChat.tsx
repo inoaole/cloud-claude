@@ -180,10 +180,52 @@ const CLOSE_TEXT: Record<number, string> = {
 };
 
 /** Agent mode body — chat with claude on the device over /agent, in a specific session. */
-export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sessionId: string; label: string; onStatus: (c: Conn) => void }) {
+/** The home screen's conversation (DESIGN.md Companion bubbles): mine pale blue on the right, the
+    assistant's gray on the left, tool use as a quiet line between them. No starters, no footers. */
+function HomeTranscript({ turns, closedText }: { turns: Turn[]; closedText: string }) {
+  return (
+    <>
+      <div className={styles.day}>오늘</div>
+      {turns.length === 0 && <p className={styles.bubA} data-who="assistant">무엇을 도와드릴까요?</p>}
+      {turns.map((t) => (
+        <section key={t.id} className={styles.homeTurn}>
+          {t.prompt !== '(earlier)' && <p className={styles.bubMe} data-who="me">{t.prompt}</p>}
+          {t.blocks.map((b, i) => (b.kind === 'assistant'
+            ? <p key={i} className={styles.bubA} data-who="assistant">{b.text}{b.streaming && <span className={styles.caret} />}</p>
+            : (
+              <p key={b.id} className={styles.toolLine}>
+                <span>{b.status === 'failed' ? '못 했어요' : b.status === 'running' ? '하는 중' : '했어요'}</span>
+                <span className={styles.toolLineTarget}>{b.name} · {toolTarget(b.name, b.input)}</span>
+              </p>
+            )))}
+          {t.status === 'running' && !t.blocks.some((b) => b.kind === 'assistant' && b.streaming) && (
+            <p className={`${styles.bubA} ${styles.typing}`} data-who="assistant" aria-label="일하는 중">···</p>
+          )}
+          {t.status === 'failed' && <p className={styles.note}>실패했어요{t.errorText ? ` · ${t.errorText}` : ''}</p>}
+          {t.status === 'stopped' && <p className={styles.note}>멈췄어요</p>}
+        </section>
+      ))}
+      {closedText && turns.length > 0 && <p className={styles.note}>{closedText}</p>}
+    </>
+  );
+}
+
+export function AgentChat({ id, sessionId, label, onStatus, variant = 'console', onBusy }: {
+  id: string;
+  sessionId: string;
+  label: string;
+  onStatus: (c: Conn) => void;
+  /** 'home' = Companion bubbles for the home screen; 'console' = the device console's view. */
+  variant?: 'home' | 'console';
+  /** Told whenever a turn starts or ends, for the home screen's "doing" line and face. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const [turns, dispatch] = useReducer(reducer, []);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const onBusyRef = useRef(onBusy);
+  onBusyRef.current = onBusy;
+  useEffect(() => { onBusyRef.current?.(busy); }, [busy]);
   const [ready, setReady] = useState(false);
   const [closedText, setClosedText] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -298,7 +340,8 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
 
   return (
     <div className={styles.chat}>
-      <div className={styles.transcript} ref={scrollRef}>
+      <div className={variant === 'home' ? styles.homeList : styles.transcript} ref={scrollRef}>
+        {variant === 'home' ? <HomeTranscript turns={turns} closedText={closedText} /> : <>
         {turns.length === 0 && (
           <p className={styles.empty}>{closedText || `Chatting with your AI on ${label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.`}</p>
         )}
@@ -335,15 +378,25 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
             </footer>
           </section>
         ))}
+        </>}
       </div>
 
-      {turns.length === 0 && ready && <Chips items={STARTERS} onPick={send} />}
+      {variant === 'console' && turns.length === 0 && ready && <Chips items={STARTERS} onPick={send} />}
 
-      <Composer
-        value={input} onChange={setInput} onSubmit={onSend}
-        ready={ready} busy={busy} onStop={stop}
-        placeholder={ready ? 'Message AI…' : closedText ? 'Connection closed' : 'Connecting…'} ariaLabel="Message"
-      />
+      {variant === 'home' ? (
+        <Composer
+          value={input} onChange={setInput} onSubmit={onSend}
+          ready={ready} busy={busy} onStop={stop}
+          placeholder={ready ? '메시지' : closedText ? '연결이 끊겼어요' : '연결하는 중…'} ariaLabel="메시지"
+          sendLabel="보내기" stopLabel="멈추기"
+        />
+      ) : (
+        <Composer
+          value={input} onChange={setInput} onSubmit={onSend}
+          ready={ready} busy={busy} onStop={stop}
+          placeholder={ready ? 'Message AI…' : closedText ? 'Connection closed' : 'Connecting…'} ariaLabel="Message"
+        />
+      )}
     </div>
   );
 }
