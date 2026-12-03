@@ -93,7 +93,7 @@ test('pushFromMirror runs upload-pack as the workspace user by default', async (
 
 test('listRepos maps full_name and name, and throws on a non-200', async () => {
   let seen;
-  const fetch = async (url, init) => { seen = { url, init }; return { ok: true, json: async () => [{ full_name: 'o/a', name: 'a' }, { full_name: '../x', name: 'x' }] }; };
+  const fetch = async (url, init) => { seen = { url, init }; return { ok: true, json: async () => [{ full_name: 'o/a', name: 'a', permissions: { push: true } }, { full_name: '../x', name: 'x', permissions: { push: true } }] }; };
   assert.deepEqual(await listRepos({ token: 'T', fetch }), [{ fullName: 'o/a', name: 'a' }]);
   assert.match(seen.url, /^https:\/\/api\.github\.com\/user\/repos\?/);
   assert.equal(seen.init.headers.Authorization, 'Bearer T');
@@ -107,4 +107,13 @@ test('Final: workspaceBusy — a second workspace turn waits; the same task and 
   assert.equal(workspaceBusy(running, { id: 'a', repo: 'o/r' }), false);
   assert.equal(workspaceBusy(running, { id: 'c', repo: null }), false);
   assert.equal(workspaceBusy([{ id: 'h', repo: null }], { id: 'b', repo: 'o/x' }), false);
+});
+
+test('listRepos lists only repos the token may push to', async () => {
+  const fetch = async () => ({ ok: true, json: async () => [
+    { full_name: 'o/a', name: 'a', permissions: { push: true } },
+    { full_name: 'org/b', name: 'b', permissions: { push: false, pull: true } },
+    { full_name: 'o/c', name: 'c' },
+  ] });
+  assert.deepEqual(await listRepos({ token: 'T', fetch }), [{ fullName: 'o/a', name: 'a' }]);
 });
