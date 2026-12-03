@@ -29,7 +29,7 @@ import { createApprovals, headCommand } from './approvals.js';
 import { findCommand, parseFind } from './device-query.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
-import { handleBriefing, latestFor, trendFrom } from './market.js';
+import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
 import { handleMcp } from './mcp.js';
@@ -453,6 +453,9 @@ app.post('/api/market/briefing', async (req, res) => {
   });
   if (r.status === 200 && req.body?.date === todayInTz(Date.now(), config.tz)) {
     morning.maybeRun('briefing').catch((err) => audit('morning_error', { msg: String(err?.message || err) }));
+    // Once per run: a retried POST (stored: false) does not push again.
+    const stop = r.body.stored === true ? stopRulePush(req.body) : null;
+    if (stop) pusher.notify(stop).catch(() => {});
   }
   audit(r.status === 200 ? 'briefing_ok' : 'briefing_reject', {
     runId: req.body?.run_id, status: r.status,

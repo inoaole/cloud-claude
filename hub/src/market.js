@@ -110,3 +110,11 @@ export function trendFrom(rows) {
   return { dates, prices };
 }
 
+
+/** The stop-rule push for a newly stored briefing, or null when no rule was hit. A failed run's
+    checks are not trusted, so it never pushes. */
+export function stopRulePush(body) {
+  if (!body || body.status === 'failed' || !Array.isArray(body.watchlist_checks)) return null;
+  const hit = body.watchlist_checks.filter((c) => c?.triggered === true && typeof c.ticker === 'string').map((c) => c.ticker);
+  return hit.length ? { title: '손절 규칙에 닿았어요', body: hit.join(', '), url: '/stocks' } : null;
+}
