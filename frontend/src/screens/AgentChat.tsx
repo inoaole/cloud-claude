@@ -397,7 +397,12 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return undefined;
-    const keep = () => { const el = scrollRef.current; if (el && atBottom.current) el.scrollTo?.({ top: el.scrollHeight }); };
+    // Next frame: the pinned screen's own resize listener (registered after this child's) must
+    // shrink the list first, or the scroll is clamped to the old height.
+    const keep = () => requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el && atBottom.current) el.scrollTo?.({ top: el.scrollHeight });
+    });
     vv.addEventListener('resize', keep);
     return () => vv.removeEventListener('resize', keep);
   }, []);

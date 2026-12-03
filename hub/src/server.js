@@ -49,7 +49,10 @@ const me = createMe(db);
 for (const s of store.list()) {
   if (s.provider !== 'gemini' && ['starting', 'running', 'idle'].includes(s.status)) store.setStatus(s.id, 'exited');
   // A workspace task whose preparation the restart cut off would hold the workspace forever.
-  if (s.repo && !s.baseSha && s.status === 'starting') store.setStatus(s.id, 'error');
+  if (s.repo && !s.baseSha && s.status === 'starting') {
+    store.setStatus(s.id, 'error');
+    store.append(s.id, { type: 'note', text: '허브가 다시 시작돼서 준비가 멈췄어요. 이 작업을 지우고 다시 맡겨 주세요.', at: Date.now() });
+  }
 }
 
 const app = express();
@@ -391,17 +394,19 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
       return c.code === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
     },
     start: async (sha) => {
-      // Deleted while it was being prepared: its clone goes, and no turn starts.
-      if (!store.get(id)) { await removeDir(); return true; }
+      // Deleted while it was being prepared (DELETE marks it first, before its own awaits):
+      // its clone goes, and no turn starts.
+      if (store.get(id)?.status !== 'starting') { await removeDir(); return true; }
       store.update(id, { baseSha: sha });
       return worker.send(device, id, text);
     },
     note,
     fail: async (t) => {
       await removeDir();
-      if (!store.get(id)) return;
+      if (store.get(id)?.status !== 'starting') return;
       note(t);
-      store.setStatus(id, 'error');
+      // No clone any more: no baseSha, so the task never takes another turn.
+      store.update(id, { status: 'error', baseSha: null });
     },
   }).catch(() => {});
   return undefined;
@@ -441,6 +446,8 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
   const { id } = req.params;
   const session = store.get(id);
   if (!session) return res.status(404).json({ error: 'unknown_session' });
+  // A workspace task still being prepared must not start its turn while this delete awaits.
+  if (session.status === 'starting') store.setStatus(id, 'exited');
   if (session.provider === 'gemini') {
     const devices = await loadDevices(config.devicesFile).catch(() => []);
     // A device gone from the registry cannot be cleaned, but reading still stops and the session goes.

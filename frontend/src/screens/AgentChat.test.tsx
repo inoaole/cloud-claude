@@ -7,6 +7,8 @@ vi.mock('../lib/api', () => ({
   getPtyToken: vi.fn().mockResolvedValue('tok'),
   decideApproval: vi.fn(),
 }));
+import { useRef } from 'react';
+import { usePinToVisualViewport } from '../lib/viewport';
 import { AgentChat } from './AgentChat';
 
 class FakeWS {
@@ -537,6 +539,7 @@ describe('AgentChat — the keyboard', () => {
     list.dispatchEvent(new Event('scroll'));
     vv.height = 450;
     act(() => { vv.dispatchEvent(new Event('resize')); });
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
     return scrollTo;
   };
   it('a chat at the bottom stays at the bottom when the keyboard opens', async () => {
@@ -544,5 +547,27 @@ describe('AgentChat — the keyboard', () => {
   });
   it('a chat scrolled up is left where it is', async () => {
     expect(await setup(100)).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentChat — the keyboard, inside a pinned screen', () => {
+  class FakeVV extends EventTarget { height = 800; offsetTop = 0; }
+  function Screen() {
+    const ref = useRef<HTMLDivElement>(null);
+    usePinToVisualViewport(ref);
+    return <div data-testid="screen" ref={ref}><AgentChat sessionId="s1" id="workspace" label="작업 공간" onStatus={() => {}} /></div>;
+  }
+  it('scrolls to the bottom only after the screen has taken the new height', async () => {
+    const vv = new FakeVV();
+    vi.stubGlobal('visualViewport', vv);
+    const { container, getByTestId } = render(<Screen />);
+    await screen.findByLabelText('Message');
+    const list = container.querySelector('[class*="transcript"]') as HTMLDivElement;
+    const seen: string[] = [];
+    list.scrollTo = (() => { seen.push(getByTestId('screen').style.getPropertyValue('--vvh')); }) as unknown as typeof list.scrollTo;
+    vv.height = 450;
+    act(() => { vv.dispatchEvent(new Event('resize')); });
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    expect(seen).toEqual(['450px']);
   });
 });

@@ -487,3 +487,11 @@ test('Final: settingsFor gets the device the turn runs on', async () => {
   await started(h);
   assert.deepEqual(seen, ['hub']);
 });
+
+test('Final: a turn the hub starts (a new task) shows in an already open chat, as running', async () => {
+  const h = harness();
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  assert.equal(h.worker.send(h.device, h.session.id, 'first'), true);
+  assert.deepEqual(ws.sent.at(-1), { type: 'history', events: [{ type: 'user', text: 'first', at: 1000 }], running: true });
+});
