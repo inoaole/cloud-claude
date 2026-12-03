@@ -1,35 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { closeLabel, dayChange, holdings, remark, total, type Holding } from './stocks';
+import { closeLabel, money, pct, remark, signedMoney } from './stocks';
 import type { WatchlistCheck } from './api';
 
 // Made-up tickers and numbers. Never real positions (the repo is public).
-const h = (ticker: string, quantity: number, price: number | null, avgCost = 10): Holding =>
-  ({ ticker, quantity, avgCost, price, changeRate: price == null ? null : price / avgCost - 1 });
 const chk = (ticker: string, over: Partial<WatchlistCheck> = {}): WatchlistCheck =>
   ({ ticker, price: 10, rule: null, action: null, triggered: false, ...over });
 
 describe('stocks', () => {
-  it('holdings keeps only checks with a position', () => {
-    const out = holdings([
-      chk('AAA', { price: 12, position: { quantity: 3, avg_cost: 10, pnl_rate: 0.2 } }),
-      chk('WATCH'),
-    ]);
-    expect(out).toEqual([{ ticker: 'AAA', quantity: 3, avgCost: 10, price: 12, changeRate: 0.2 }]);
-  });
-
-  it('Review Focus 1: total adds priced holdings only and counts the missing ones', () => {
-    expect(total([h('AAA', 10, 5), h('BBB', 2, null)])).toEqual({ value: 50, missing: 1 });
-    expect(total([h('BBB', 2, null)])).toEqual({ value: null, missing: 1 });
-    expect(total([])).toEqual({ value: null, missing: 0 });
-  });
-
-  it('dayChange needs every holding priced on both of the last two days', () => {
-    const hs = [h('AAA', 10, 5), h('BBB', 2, 20)];
-    const trend = { dates: ['d1', 'd2'], prices: { AAA: [4, 5], BBB: [20, 20] } };
-    expect(dayChange(trend, hs)).toEqual({ amount: 10, rate: 10 / 80 });
-    expect(dayChange({ ...trend, prices: { AAA: [4, 5], BBB: [null, 20] } }, hs)).toBeNull();
-    expect(dayChange({ dates: ['d2'], prices: { AAA: [5], BBB: [20] } }, hs)).toBeNull();
-    expect(dayChange(trend, [])).toBeNull();
+  it('money, signedMoney and pct read the way the tab shows them', () => {
+    expect(money(16420000, 'krw')).toBe('₩16,420,000');
+    expect(money(12430, 'usd')).toBe('$12,430');
+    expect(money(126.65, 'usd')).toBe('$126.65');
+    expect(signedMoney(-33000, 'krw')).toBe('−₩33,000');
+    expect(signedMoney(930, 'usd', 0)).toBe('+$930');
+    expect(pct(0.081)).toBe('+8.1%');
+    expect(pct(-0.002)).toBe('−0.2%');
   });
 
   it('remark names triggered tickers, admits unknown prices, or says nothing crossed', () => {

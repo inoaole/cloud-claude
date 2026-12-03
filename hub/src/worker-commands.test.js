@@ -5,8 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import {
-  startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS,
-  WORKER_SETTINGS, WORKSPACE_SETTINGS, settingsForSession, homeSettings, WORKER_ENV, TASK_PREAMBLE, taskPrepare,
+  startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS, WORKER_SETTINGS, WORKSPACE_SETTINGS, settingsForSession, homeSettings, WORKER_ENV, TASK_PREAMBLE, taskPrepare, STOCK_SETTINGS,
 } from './worker-commands.js';
 
 const hub = { id: 'hub', role: 'hub' };
@@ -171,4 +170,11 @@ test('Final: a repo task on a device that does not run as the worker user gets t
   // runAs removed from devices.json: never "any command" as the hub's own user.
   assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, { id: 'workspace', role: 'hub' }), WORKER_SETTINGS);
   assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, undefined), WORKER_SETTINGS);
+});
+
+test('a stock ask may only search the web and read pages; everything else is denied', () => {
+  const { allow, deny } = JSON.parse(STOCK_SETTINGS).permissions;
+  assert.deepEqual(allow, ['search_web(*)', 'read_url(*)']);
+  assert.deepEqual(deny, ['command(*)', 'write_file(*)', 'mcp(*)', 'execute_url(*)', 'read_file(*)']);
+  assert.equal(settingsForSession({ id: 'k', kind: 'stock', repo: null }, '/home/u', false, { runAs: 'ccworker' }), STOCK_SETTINGS);
 });

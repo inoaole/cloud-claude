@@ -181,7 +181,8 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
   /** After a task turn: store the diff stat; open an approval if there is something to push.
       True when it sent the approval push (the caller then skips its "작업이 끝났어요" push). */
   async function afterTurn(session, final) {
-    if (!final?.ok || !session?.cwd || session.id === homeId?.()) return false;
+    // A stock ask (0.17.0) has no repo to diff or push.
+    if (!final?.ok || !session?.cwd || session.id === homeId?.() || session.kind === 'stock') return false;
     const device = await findDevice(session.deviceId);
     if (!device) return false;
     let r;

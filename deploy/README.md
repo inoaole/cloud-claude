@@ -207,3 +207,15 @@ Limits:
 The Projects tab and `hub/src/brief.js` are gone. On the hub, delete the 2-hourly cron line that
 ran it (`crontab -e`, the `cc-brief.lock` line) and, if you like, `data/briefs/`, `brief.log`,
 `projects.json` and `~/.gemini/config/agents/cloud-claude-brief.md`.
+
+## 0.17.0: stocks on Toss
+
+- The stocks tab reads the Toss Securities Open API from the hub (`hub/src/toss.js`).
+  - It reads only: prices, candles, stocks, exchange rate, holdings, accounts, market calendar.
+  - Order paths are not in the client, and any other path throws before a request is made.
+- Set `TOSSINVEST_CLIENT_ID`, `TOSSINVEST_CLIENT_SECRET` and `TOSSINVEST_ACCOUNT` in the hub `.env`.
+  - These are the same values the briefing runner uses.
+  - The hub's public IP must be on Toss's allowed-IP list.
+- "AI에게 묻기" runs agy as the workspace user in `CC_ASK_ROOT` (default `/home/ccworker/ask`).
+  - It is allowed web search and page reads only.
+  - It takes the workspace's one-agy-at-a-time slot.

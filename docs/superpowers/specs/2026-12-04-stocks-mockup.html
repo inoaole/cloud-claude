@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse · Pickle 문법으로 — 시안 5</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root { --t1:#111112; --t2:#62666D; --t3:#9BA0A8; --sf:#FFFFFF; --bub:#ECEEF2; --me:#D9E8FF; --fill:#F0F2F5; --line:#E6E8EC; --blue:#0064E0; --blue-t:#E5F0FF; --ink:#111112; --ink-t:#FFFFFF; --up:#E0525A; --dn:#3B78E0;
+    --sh:0 1px 2px rgba(17,24,39,.05), 0 10px 26px -12px rgba(17,24,39,.16); --sh-s:0 0 0 1px rgba(17,24,39,.05), 0 2px 8px -2px rgba(17,24,39,.10);
+    --bg:linear-gradient(180deg,#FBFCFD 0%,#F4F6F9 46%,#E4EEFD 100%); --term:#15171B; }
+  .nt { --t1:#F2F3F5; --t2:#A3A8B0; --t3:#6A7078; --sf:#1B1E23; --bub:#23272D; --me:#1F3B66; --fill:#23272E; --line:#2B2F36; --blue:#4D9BFF; --blue-t:#172A45; --ink:#F2F3F5; --ink-t:#111112; --up:#F08A8F; --dn:#7FB0F0;
+    --sh:0 0 0 1px rgba(255,255,255,.06); --sh-s:0 0 0 1px rgba(255,255,255,.08); --bg:linear-gradient(180deg,#0E1013 0%,#111418 52%,#131D2D 100%); --term:#0B0C0E; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:#FBFCFD; color:#111112; font-family:"Wanted Sans Variable","Wanted Sans",-apple-system,"Apple SD Gothic Neo",sans-serif; -webkit-font-smoothing:antialiased; padding:0 48px 96px; }
+  .pg { max-width:1560px; margin:0 auto; }
+  .bar { position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:10px; padding:16px 0; background:rgba(251,252,253,.86); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+  .bar .hint { font-size:13px; font-weight:600; color:#62666D; margin-right:4px; }
+  .bar button { all:unset; cursor:pointer; width:44px; height:44px; border-radius:50%; background:#fff; box-shadow:var(--sh-s); display:inline-flex; align-items:center; justify-content:center; }
+  .bar button.on { box-shadow:0 0 0 2px #111112; }
+  .bar button svg { width:32px; height:33px; }
+  .eyebrow { font-size:12.5px; font-weight:600; letter-spacing:.06em; color:#62666D; margin-top:26px; }
+  h1 { font-size:56px; font-weight:700; letter-spacing:-.04em; line-height:1.12; margin-top:12px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  h1 svg { width:66px; height:68px; }
+  .lede { font-size:18px; line-height:1.62; color:#62666D; max-width:780px; margin-top:14px; font-weight:500; }
+  h2 { font-size:26px; font-weight:700; letter-spacing:-.03em; margin:76px 0 20px; }
+  .phones { display:flex; flex-wrap:wrap; gap:40px 30px; margin-top:40px; align-items:flex-start; }
+  .pcol { width:360px; }
+  .pname { font-size:14px; font-weight:700; margin:0 8px 12px; display:flex; justify-content:space-between; } .pname span { color:#62666D; font-weight:500; }
+  .pcap { font-size:13.5px; line-height:1.65; color:#62666D; margin:16px 8px 0; font-weight:500; } .pcap b { color:#111112; font-weight:700; }
+
+  .ph { width:360px; height:780px; border-radius:53px; background:#0A0A0B; padding:9px; position:relative; box-shadow:0 0 0 1.5px #2b2b2e, inset 0 0 0 1px #3a3a3d, 0 44px 70px -44px rgba(17,24,39,.5); }
+  .ph::before { content:''; position:absolute; left:-3.5px; top:148px; width:3px; height:54px; border-radius:2px 0 0 2px; background:#1d1d1f; box-shadow:0 70px 0 #1d1d1f; }
+  .ph::after { content:''; position:absolute; right:-3.5px; top:188px; width:3px; height:86px; border-radius:0 2px 2px 0; background:#1d1d1f; }
+  .scr { position:relative; height:100%; border-radius:44px; overflow:hidden; background:var(--bg); color:var(--t1); font-size:15px; }
+  .isl { position:absolute; top:11px; left:50%; width:96px; height:28px; margin-left:-48px; border-radius:14px; background:#000; z-index:9; }
+  .hi { position:absolute; bottom:7px; left:50%; width:126px; height:4.5px; margin-left:-63px; border-radius:3px; background:var(--t1); opacity:.9; z-index:9; }
+  .sb { height:52px; padding:9px 30px 0 36px; display:flex; align-items:center; justify-content:space-between; font-size:15.5px; font-weight:700; }
+  .sb svg { width:64px; height:12px; fill:currentColor; }
+  .ic { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+  .rb { width:38px; height:38px; border-radius:50%; background:var(--sf); box-shadow:var(--sh-s); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .rb.k { background:var(--ink); color:var(--ink-t); box-shadow:none; }
+
+  /* chat home */
+  .hdr { display:flex; align-items:flex-start; justify-content:space-between; padding:2px 16px 0; }
+  .who { display:flex; flex-direction:column; align-items:center; margin-top:-6px; }
+  .who .ch { width:64px; height:66px; }
+  .nm { margin-top:-5px; height:24px; padding:0 11px; border-radius:12px; background:var(--sf); box-shadow:var(--sh-s); font-size:12.5px; font-weight:700; display:inline-flex; align-items:center; position:relative; }
+  .doing { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:500; color:var(--t2); margin-top:7px; }
+  .doing i, .dot { width:6px; height:6px; border-radius:50%; background:var(--blue); box-shadow:0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); display:inline-block; }
+  .chat { padding:12px 14px 0; display:flex; flex-direction:column; gap:7px; }
+  .day { align-self:center; font-size:11.5px; font-weight:600; color:var(--t3); margin:2px 0 3px; }
+  .a, .u { max-width:82%; padding:10px 14px; font-size:15.5px; line-height:1.48; font-weight:500; }
+  .a { align-self:flex-start; background:var(--bub); border-radius:20px 20px 20px 7px; }
+  .u { align-self:flex-end; background:var(--me); border-radius:20px 20px 7px 20px; }
+  .card { align-self:stretch; background:var(--sf); border-radius:22px; padding:14px; box-shadow:var(--sh); }
+  .ch1 { display:flex; align-items:center; gap:10px; }
+  .tile { width:38px; height:38px; border-radius:12px; background:var(--fill); display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:19px; }
+  .tile .ic { width:19px; height:19px; } .tile.k { background:var(--ink); color:var(--ink-t); }
+  .ch1 div > b { display:block; font-size:15.5px; font-weight:700; letter-spacing:-.01em; } .ch1 div > span { display:block; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:1px; }
+  .ch1 .ic.cv { margin-left:auto; width:16px; height:16px; color:var(--t3); }
+  .code { margin-top:11px; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:12px; background:var(--fill); border-radius:12px; padding:10px 12px; }
+  .hintl { font-size:12.5px; color:var(--t2); font-weight:500; margin:9px 2px 0; }
+  .btns { display:flex; gap:8px; margin-top:12px; }
+  .deny, .allow { flex:1; height:44px; border-radius:22px; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:700; }
+  .deny { background:var(--fill); } .allow { background:var(--blue); color:#fff; }
+  .nt .allow { color:#0B1220; }
+  .stk { display:flex; align-items:center; justify-content:space-between; padding:13px 14px; }
+  .stk .k { display:block; font-size:12px; color:var(--t2); font-weight:500; } .stk .v { font-size:25px; font-weight:700; letter-spacing:-.03em; } .stk .v small { font-size:13px; font-weight:500; color:var(--t2); margin-left:6px; letter-spacing:0; }
+  .up { color:var(--up); } .dn { color:var(--dn); }
+  .spk { width:86px; height:34px; fill:none; overflow:visible; flex-shrink:0; }
+  .spk .ln { stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; } .spk circle { fill:currentColor; } .spk .bs { stroke:var(--t3); stroke-width:1; stroke-dasharray:2 4; opacity:.7; }
+  .spk.s { width:50px; height:22px; } .spk.s .ln { stroke-width:1.7; }
+  .qr { display:flex; gap:7px; flex-wrap:wrap; }
+  .q { height:34px; padding:0 13px; border-radius:17px; background:var(--sf); box-shadow:var(--sh-s); display:inline-flex; align-items:center; gap:6px; font-size:13.5px; font-weight:600; }
+
+  /* dock */
+  .dock { position:absolute; left:14px; right:14px; bottom:22px; z-index:4; display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .cmp { align-self:stretch; height:52px; border-radius:26px; background:var(--sf); box-shadow:var(--sh); display:flex; align-items:center; gap:10px; padding:0 7px 0 15px; color:var(--t3); font-weight:500; }
+  .cmp span { flex:1; } .cmp .ic { color:var(--t2); }
+  .go { width:38px; height:38px; border-radius:50%; background:var(--ink); color:var(--ink-t); display:flex; align-items:center; justify-content:center; }
+  .tabs { height:50px; padding:5px; border-radius:25px; background:var(--sf); box-shadow:var(--sh); display:flex; gap:2px; }
+  .tabs a { width:56px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center; color:var(--t2); }
+  .tabs a.on { background:var(--fill); color:var(--t1); }
+  .tabs svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tabs a.on .f { fill:currentColor; }
+
+  /* tab screens */
+  .cnt { padding:0 16px; }
+  .top { display:flex; align-items:center; justify-content:space-between; margin:2px 2px 0; }
+  .ttl { font-size:27px; font-weight:700; letter-spacing:-.035em; }
+  .pill { height:26px; padding:0 10px; border-radius:13px; display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; background:var(--fill); color:var(--t2); white-space:nowrap; }
+  .pill.b { background:var(--blue-t); color:var(--blue); } .pill.w { background:var(--sf); box-shadow:var(--sh-s); }
+  .lab { font-size:13px; font-weight:600; color:var(--t2); margin:20px 6px 9px; }
+  .term { margin-top:11px; background:var(--term); border-radius:14px; padding:11px 13px; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:11.5px; line-height:1.7; color:#C9CED6; }
+  .term i { font-style:normal; color:#6B7280; } .term b { font-weight:500; color:#7FE0A6; }
+  .lr { display:flex; align-items:center; gap:11px; padding:11px 0; position:relative; }
+  .lr + .lr::before { content:''; position:absolute; top:0; left:var(--in,0px); right:0; height:1px; background:var(--line); }
+  .lr .x { flex:1; min-width:0; } .lr .x b { display:block; font-size:15px; font-weight:600; letter-spacing:-.01em; } .lr .x span { display:flex; align-items:center; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:1px; }
+  .lr .v { font-size:13px; color:var(--t2); font-weight:500; display:flex; align-items:center; gap:5px; white-space:nowrap; } .lr .v .ic { width:15px; height:15px; color:var(--t3); }
+  .lr .v.lk { color:var(--blue); font-weight:700; }
+  .ck { width:22px; height:22px; border-radius:50%; background:var(--blue-t); color:var(--blue); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .ck svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .df { display:inline-flex; gap:2px; margin-left:7px; } .df i { width:5px; height:9px; border-radius:1.5px; background:#3FB97F; } .df i.m { background:var(--t3); opacity:.55; }
+  .hero { text-align:center; margin-top:14px; }
+  .hero .k { font-size:12.5px; font-weight:500; color:var(--t2); }
+  .hero .v { font-size:48px; font-weight:700; letter-spacing:-.045em; line-height:1.12; } .hero .v sup { font-size:22px; vertical-align:top; position:relative; top:8px; margin-right:2px; letter-spacing:0; color:var(--t2); font-weight:600; }
+  .chg { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 12px; border-radius:14px; font-size:13.5px; font-weight:700; margin-top:4px; background:color-mix(in srgb, var(--up) 12%, transparent); }
+  .chg span { color:var(--t2); font-weight:500; }
+  .l5 { display:block; width:100%; height:46px; margin-top:10px; fill:none; overflow:visible; } .l5 .ln { stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; } .l5 circle { fill:currentColor; } .l5 .bs { stroke:var(--t3); stroke-width:1; stroke-dasharray:2 4; opacity:.7; }
+  .say { display:flex; align-items:flex-end; gap:7px; margin-top:14px; } .say .ch { width:30px; height:31px; flex-shrink:0; margin-bottom:2px; } .say .a { max-width:none; flex:1; font-size:14.5px; }
+  .sr { display:flex; align-items:center; gap:12px; padding:11px 0; position:relative; } .sr + .sr::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; background:var(--line); }
+  .sr .x { flex:1; } .sr .x b { display:block; font-size:15px; font-weight:700; } .sr .x span { display:block; font-size:12px; color:var(--t2); font-weight:500; margin-top:1px; font-variant-numeric:tabular-nums; }
+  .sr .z { text-align:right; width:72px; font-variant-numeric:tabular-nums; } .sr .z b { display:block; font-size:15px; font-weight:600; } .sr .z span { display:block; font-size:12.5px; font-weight:700; margin-top:1px; }
+  .th { display:flex; align-items:center; gap:10px; padding:0 16px 10px; } .th .mid { flex:1; text-align:center; } .th .mid b { display:block; font-size:15.5px; font-weight:700; letter-spacing:-.01em; } .th .mid span { font-size:12px; color:var(--t2); font-weight:500; }
+  .stp { display:flex; align-items:center; gap:10px; font-size:14px; font-weight:500; padding:5px 0; } .stp em { font-style:normal; color:var(--t3); font-size:12.5px; margin-left:auto; font-variant-numeric:tabular-nums; } .stp .ck { width:18px; height:18px; } .stp .ck svg { width:10px; height:10px; }
+  .me-h { display:flex; flex-direction:column; align-items:center; margin-top:0; }
+  .me-h .ch { width:104px; height:107px; } .me-h b { font-size:24px; font-weight:700; letter-spacing:-.03em; margin-top:2px; }
+  .cols { display:flex; gap:10px; margin-top:12px; } .cols span { width:40px; height:40px; border-radius:50%; background:var(--sf); box-shadow:var(--sh-s); display:flex; align-items:center; justify-content:center; } .cols span.on { box-shadow:0 0 0 2px var(--t1); } .cols .ch { width:29px; height:30px; }
+
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:26px; } @media (max-width:1100px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:#fff; border-radius:28px; padding:30px 32px; box-shadow:var(--sh); }
+  .pk { font-size:12.5px; font-weight:600; letter-spacing:.05em; color:#62666D; }
+  .li { display:grid; grid-template-columns:140px 1fr; gap:16px; padding:13px 0; border-top:1px solid #E6E8EC; font-size:14px; line-height:1.6; } .li:first-of-type { border-top:0; } .li b { font-weight:700; } .li span { color:#62666D; font-weight:500; }
+
+  /* ── 주식 v2 (2026-12-04) ── */
+  .seg { display:inline-flex; height:30px; padding:3px; border-radius:15px; background:var(--sf); box-shadow:var(--sh-s); }
+  .seg span { min-width:32px; padding:0 10px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:700; color:var(--t3); }
+  .seg span.on { background:var(--ink); color:var(--ink-t); }
+  .find { height:44px; margin-top:12px; border-radius:22px; background:var(--sf); box-shadow:var(--sh-s); display:flex; align-items:center; gap:8px; padding:0 15px; color:var(--t3); font-size:14.5px; font-weight:500; }
+  .find .ic { color:var(--t2); width:18px; height:18px; } .find b { color:var(--t1); font-weight:600; }
+  .hero .sub { font-size:13px; font-weight:500; color:var(--t3); margin-top:2px; font-variant-numeric:tabular-nums; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:0; margin-top:14px; background:var(--sf); border-radius:22px; box-shadow:var(--sh); }
+  .two > div { padding:12px 14px; } .two > div + div { border-left:1px solid var(--line); }
+  .two .k { font-size:12px; font-weight:600; color:var(--t2); } .two .k em { font-style:normal; color:var(--t3); font-weight:500; }
+  .two .n { font-size:19px; font-weight:700; letter-spacing:-.02em; margin-top:3px; font-variant-numeric:tabular-nums; }
+  .two .r { font-size:12.5px; font-weight:700; margin-top:1px; font-variant-numeric:tabular-nums; }
+  .chart { margin-top:12px; background:var(--sf); border-radius:22px; box-shadow:var(--sh); padding:12px 14px 10px; }
+  .chart svg { display:block; width:100%; height:92px; overflow:visible; }
+  .chart .ln { fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; } .chart .bs { stroke:var(--t3); stroke-width:1; stroke-dasharray:2 4; } .chart text { font-size:10px; fill:var(--t3); font-weight:600; }
+  .per { display:flex; justify-content:space-between; margin-top:8px; }
+  .per span { flex:1; height:30px; border-radius:15px; display:flex; align-items:center; justify-content:center; font-size:12.5px; font-weight:700; color:var(--t2); }
+  .per span.on { background:var(--fill); color:var(--t1); }
+  .meta { display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600; color:var(--t3); margin:8px 4px 0; } .meta i { width:6px; height:6px; border-radius:50%; background:#3FB97F; }
+  .tg { display:inline-flex; align-items:center; height:22px; padding:0 8px; border-radius:11px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .tg.up { background:color-mix(in srgb, var(--up) 12%, transparent); } .tg.dn { background:color-mix(in srgb, var(--dn) 12%, transparent); }
+  .sr .z { width:auto; } .sr .z .t { display:block; font-size:11.5px; color:var(--t3); font-weight:600; margin-top:3px; }
+  .tk { width:38px; height:38px; border-radius:12px; background:var(--fill); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:800; letter-spacing:-.02em; color:var(--t2); flex-shrink:0; }
+  .kv { display:flex; justify-content:space-between; padding:9px 0; font-size:14px; font-weight:500; position:relative; font-variant-numeric:tabular-nums; } .kv + .kv::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; background:var(--line); } .kv span { color:var(--t2); } .kv b { font-weight:700; }
+  .ans .lead { font-size:16px; font-weight:700; letter-spacing:-.015em; line-height:1.45; }
+  .ans .h { font-size:12px; font-weight:700; color:var(--t2); margin:14px 0 6px; }
+  .why { display:flex; gap:10px; padding:7px 0; font-size:14px; font-weight:500; line-height:1.45; }
+  .why b { width:20px; height:20px; border-radius:50%; background:var(--fill); font-size:11.5px; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:1px; }
+  .nw { display:flex; align-items:center; gap:10px; padding:9px 0; position:relative; } .nw + .nw::before { content:''; position:absolute; top:0; left:48px; right:0; height:1px; background:var(--line); }
+  .nw .x b { display:block; font-size:14px; font-weight:600; line-height:1.35; } .nw .x span { font-size:12px; color:var(--t3); font-weight:500; }
+  .nw .ic { width:16px; height:16px; color:var(--t3); margin-left:auto; }
+  .foot { font-size:11.5px; color:var(--t3); font-weight:500; margin-top:10px; }
+  .scroll { position:absolute; top:52px; bottom:0; left:0; right:0; overflow:hidden; }
+</style>
+</head>
+<body><div class="pg"><svg width="0" height="0" style="position:absolute"><defs>
+  <radialGradient id="g-butter" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#FFF4C7"/><stop offset=".5" stop-color="#FFD961"/><stop offset="1" stop-color="#EDA428"/></radialGradient>
+  <radialGradient id="g-sky" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#E6F0FF"/><stop offset=".5" stop-color="#9CC2FF"/><stop offset="1" stop-color="#5A8BE6"/></radialGradient>
+  <radialGradient id="g-mint" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#E2FAEE"/><stop offset=".5" stop-color="#8FDDB6"/><stop offset="1" stop-color="#45AA7C"/></radialGradient>
+  <radialGradient id="g-peach" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#FFE7DD"/><stop offset=".5" stop-color="#FFAE92"/><stop offset="1" stop-color="#EC7656"/></radialGradient>
+  <radialGradient id="g-lilac" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#F1EAFF"/><stop offset=".5" stop-color="#C3AEFF"/><stop offset="1" stop-color="#8B6FE4"/></radialGradient>
+  <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="soft2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter>
+  <path id="blob" d="M60 22c28 0 46 19 46 47 0 25-19 41-46 41S14 94 14 69c0-28 18-47 46-47z"/>
+  <path id="sprout" d="M57 25c-4-10 2-18 13-19 1 10-4 17-11 20z"/>
+  <clipPath id="cb"><use href="#blob"/></clipPath>
+  <g id="shade"><ellipse cx="60" cy="116" rx="27" ry="5" fill="#0B1220" opacity=".16" filter="url(#soft)"/></g>
+  <g id="gloss" clip-path="url(#cb)"><ellipse cx="62" cy="108" rx="44" ry="16" fill="#000" opacity=".10" filter="url(#soft)"/><ellipse cx="40" cy="43" rx="16" ry="9" fill="#fff" opacity=".6" transform="rotate(-30 40 43)" filter="url(#soft2)"/></g>
+  <g id="f-smile"><ellipse cx="47" cy="66" rx="5.200" ry="7.400" fill="#17181B"/><ellipse cx="73" cy="66" rx="5.200" ry="7.400" fill="#17181B"/><circle cx="49" cy="62.500" r="2" fill="#fff"/><circle cx="75" cy="62.500" r="2" fill="#fff"/><ellipse cx="36" cy="79" rx="6" ry="3.600" fill="#FF6B6B" opacity=".32"/><ellipse cx="84" cy="79" rx="6" ry="3.600" fill="#FF6B6B" opacity=".32"/><path d="M55 79q5 5 10 0" fill="none" stroke="#17181B" stroke-width="2.600" stroke-linecap="round"/></g>
+  <g id="f-work"><ellipse cx="50" cy="69" rx="5.200" ry="7" fill="#17181B"/><ellipse cx="76" cy="69" rx="5.200" ry="7" fill="#17181B"/><circle cx="51.500" cy="66" r="1.900" fill="#fff"/><circle cx="77.500" cy="66" r="1.900" fill="#fff"/><ellipse cx="38" cy="81" rx="6" ry="3.400" fill="#FF6B6B" opacity=".28"/><ellipse cx="88" cy="81" rx="6" ry="3.400" fill="#FF6B6B" opacity=".28"/><path d="M59 82h8" fill="none" stroke="#17181B" stroke-width="2.600" stroke-linecap="round"/></g>
+  <g id="f-sleep"><path d="M42 67q5 4.500 10 0M68 67q5 4.500 10 0" fill="none" stroke="#17181B" stroke-width="2.600" stroke-linecap="round"/><ellipse cx="36" cy="78" rx="6" ry="3.600" fill="#FF6B6B" opacity=".28"/><ellipse cx="84" cy="78" rx="6" ry="3.600" fill="#FF6B6B" opacity=".28"/><ellipse cx="60" cy="80" rx="2.600" ry="2" fill="#17181B"/></g>
+  <symbol id="sbar" viewBox="0 0 64 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.500" y="5.600" width="3" height="6.400" rx="1"/><rect x="9" y="3.200" width="3" height="8.800" rx="1"/><rect x="13.500" y=".6" width="3" height="11.400" rx="1"/><path d="M30.500 2.200c2.700 0 5.200 1 7 2.800l-1.500 1.600a7.900 7.900 0 0 0-11 0L23.500 5c1.800-1.800 4.300-2.800 7-2.800zm0 4.200c1.500 0 2.900.6 3.900 1.600l-3.900 4-3.900-4c1-1 2.400-1.600 3.900-1.600z"/><rect x="43" y=".8" width="18.500" height="10.400" rx="3.300" fill="none" stroke="currentColor" stroke-width="1" opacity=".45"/><rect x="44.700" y="2.500" width="13" height="7" rx="1.800"/><rect x="62.400" y="4" width="1.400" height="4" rx=".7" opacity=".5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 22 22"><path class="f" d="M11 3.500c4.400 0 8 3 8 6.800s-3.600 6.800-8 6.800c-.9 0-1.800-.1-2.600-.4L4.500 18.500l.9-3.400C4 13.900 3 12.200 3 10.300c0-3.800 3.600-6.800 8-6.800z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 22 22"><rect x="3" y="4" width="16" height="14" rx="3.500"/><path d="M7 9l2.600 2L7 13M12.200 13.200h3"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 22 22"><path d="M3.500 15.500 8 10.800l3.300 2.900L17 6.500"/><circle class="f" cx="17.500" cy="6" r="1.600"/></symbol>
+  <symbol id="i-me" viewBox="0 0 22 22"><circle class="f" cx="11" cy="7.600" r="3.300"/><path class="f" d="M4.500 18.200a6.500 6.500 0 0 1 13 0z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 22 22"><path d="M6 8.500h10M6 13.500h10"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 22 22"><path d="M6 15.500V10a5 5 0 0 1 10 0v5.500l1.500 1.500h-13zM9.500 18.500a1.700 1.700 0 0 0 3 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 22 22"><path d="M11 5v12M5 11h12"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 22 22"><rect x="8.200" y="3" width="5.600" height="10" rx="2.800"/><path d="M5 10.500a6 6 0 0 0 12 0M11 16.500V19"/></symbol>
+  <symbol id="i-up" viewBox="0 0 22 22"><path d="M11 17.500V5M5.500 10.500 11 5l5.500 5.500"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 22 22"><path d="M8.500 5 14.500 11l-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 22 22"><path d="M13.500 5 7.500 11l6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 22 22"><circle cx="5.500" cy="11" r="1.200" fill="currentColor"/><circle cx="11" cy="11" r="1.200" fill="currentColor"/><circle cx="16.500" cy="11" r="1.200" fill="currentColor"/></symbol>
+  <symbol id="i-push" viewBox="0 0 22 22"><path d="M11 14.500V4.500M6.500 9 11 4.500 15.500 9M5 18h12"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 22 22"><rect x="5" y="10" width="12" height="8.500" rx="2.500"/><path d="M8 10V7.500a3 3 0 0 1 6 0V10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 22 22"><path d="M17.500 12.800A7 7 0 1 1 9.200 4.500a5.400 5.400 0 0 0 8.300 8.300z"/></symbol>
+  <symbol id="i-mac" viewBox="0 0 22 22"><rect x="3.500" y="4" width="15" height="10.500" rx="2"/><path d="M8 18h6M11 14.500V18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 12 12"><path d="M2.500 6.200 5 8.600l4.500-5"/></symbol>
+</defs></svg>
+<div class="eyebrow">주식 탭 v2 · 시안 · 2026-12-04</div>
+<h1>숫자에 이름을 붙이고, 토스 숫자 그대로</h1>
+<p class="lede">우리 디자인 시스템(Companion: Wanted Sans, 무채색 크롬과 한 가지 파랑, 흰 카드, 한국식 상승 빨강·하락 파랑) 그대로예요. 참고한 화면: 토스증권 <b>내 투자</b>(총 손익과 일간 손익을 이름 붙여 나란히), Robinhood(그래프 아래 기간 알약), Apple 주식(종목 줄 오른쪽 변동률 배지). 숫자는 모두 예시예요.</p>
+<div class="phones">
+<div class="pcol"><div class="pname">주식 <span>첫 화면</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>7:41</span><svg><use href="#sbar"/></svg></div><div class="scroll"><div class="cnt">
+<div class="top"><span class="ttl">주식</span><span class="seg"><span class="on">원</span><span>$</span></span></div>
+<div class="find"><svg class="ic" viewBox="0 0 22 22"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l4 4"/></svg>종목 검색</div>
+<div class="hero"><div class="k">내 주식 평가금액</div><div class="v"><sup>₩</sup>16,420,000</div><div class="sub">$12,430 · 1달러 1,321원</div></div>
+<div class="two"><div><div class="k">총 손익 <em>원금 대비</em></div><div class="n up">+₩1,230,000</div><div class="r up">+8.1%</div></div>
+<div><div class="k">오늘</div><div class="n dn">−₩33,000</div><div class="r dn">−0.2%</div></div></div>
+<div class="chart"><svg viewBox="0 0 300 92"><path class="bs" d="M0 78H300"/><text x="300" y="90" text-anchor="end">원금 ₩15,190,000</text><path class="ln" style="stroke:var(--up)" d="M2 70 L24 66 46 68 68 58 90 61 112 52 134 55 156 46 178 49 200 38 222 42 244 32 266 35 288 22 300 24"/><circle cx="300" cy="24" r="3.5" fill="var(--up)"/></svg>
+<div class="per"><span>1주</span><span class="on">1달</span><span>3달</span><span>1년</span></div></div>
+<div class="meta"><i></i>미국장 열림 · 토스 기준 · 방금</div>
+<div class="say"><svg class="ch"></svg><div class="a">NVDA가 오늘 3% 내렸어요. 정해둔 선 $119까지 4% 남았어요.</div></div>
+</div></div><div class="dock"><div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a class="on"><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div></div><div class="hi"></div></div></div><p class="pcap"><b>큰 숫자 하나, 그 아래 이름 붙은 두 칸.</b> 총 손익(원금 대비)과 오늘이 같은 무게로 나란히 있어 "이게 뭐지"가 없어요. 원/$는 오른쪽 위에서 바꿔요. 그래프는 원금선 위에서 움직이고, 기간은 아래 알약으로 골라요.</p></div>
+<div class="pcol"><div class="pname">주식 <span>아래로 내리면 · 검색</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>7:41</span><svg><use href="#sbar"/></svg></div><div class="scroll"><div class="cnt">
+<div class="top"><span class="ttl">주식</span><span class="seg"><span class="on">원</span><span>$</span></span></div>
+<div class="lab">내 종목</div>
+<div class="card" style="padding:2px 14px">
+<div class="sr"><div class="tk">NV</div><div class="x"><b>NVDA</b><span>12주 · 평단 $122.40</span></div><div class="z"><b>₩167,300</b><span class="tg dn">−3.1%</span><span class="t">총 +3.6%</span></div></div>
+<div class="sr"><div class="tk">PL</div><div class="x"><b>PLTR</b><span>40주 · 평단 $35.36</span></div><div class="z"><b>₩54,800</b><span class="tg up">+1.2%</span><span class="t">총 +17.3%</span></div></div>
+<div class="sr"><div class="tk">AM</div><div class="x"><b>AMD</b><span>8주 · 평단 $161.70</span></div><div class="z"><b>₩218,400</b><span class="tg up">+0.4%</span><span class="t">총 +2.1%</span></div></div>
+</div>
+<div class="lab">검색</div>
+<div class="find" style="margin-top:0"><svg class="ic" viewBox="0 0 22 22"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l4 4"/></svg><b>엔비</b></div>
+<div class="card" style="padding:2px 14px;margin-top:10px">
+<div class="sr"><div class="tk">NV</div><div class="x"><b>엔비디아</b><span>NVDA · 나스닥 · 보유 중</span></div><div class="z"><b>$126.65</b><span class="tg dn">−3.1%</span></div></div>
+<div class="sr"><div class="tk">NV</div><div class="x"><b>엔비디아 2배 레버리지</b><span>NVDL · 나스닥</span></div><div class="z"><b>$58.20</b><span class="tg dn">−6.0%</span></div></div>
+</div>
+</div></div><div class="dock"><div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a class="on"><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div></div><div class="hi"></div></div></div><p class="pcap"><b>종목 줄은 가격, 오늘 배지, 총 수익률 세 겹.</b> 오늘은 색 배지로, 총 수익률은 작은 회색 글자로 나눠 한눈에 구분돼요. 검색은 한글 이름으로도 찾고, 보유 중이면 표시해요.</p></div>
+<div class="pcol"><div class="pname">종목 <span>누르면 열려요</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>7:41</span><svg><use href="#sbar"/></svg></div><div class="scroll"><div class="th"><span class="rb"><svg class="ic"><use href="#i-back"/></svg></span><div class="mid"><b>NVDA</b><span>엔비디아 · 나스닥</span></div><span class="rb"><svg class="ic"><use href="#i-more"/></svg></span></div>
+<div class="cnt">
+<div class="hero" style="margin-top:2px"><div class="v"><sup>$</sup>126.65</div><div class="sub">₩167,300</div><span class="chg" style="background:color-mix(in srgb, var(--dn) 12%, transparent)"><b class="dn">−$4.05 (−3.1%)</b><span>오늘</span></span></div>
+<div class="chart"><svg viewBox="0 0 300 92"><path class="bs" d="M0 52H300"/><text x="300" y="48" text-anchor="end">평단 $122.40</text><path class="ln" style="stroke:var(--dn)" d="M2 30 L27 26 52 34 77 28 102 36 127 30 152 42 177 38 202 46 227 40 252 52 277 50 300 58"/><circle cx="300" cy="58" r="3.5" fill="var(--dn)"/></svg>
+<div class="per"><span>1일</span><span>1주</span><span class="on">1달</span><span>1년</span></div></div>
+<div class="card" style="margin-top:12px;padding:4px 14px">
+<div class="kv"><span>보유</span><b>12주</b></div><div class="kv"><span>평가금액</span><b>₩2,007,600</b></div><div class="kv"><span>내 손익</span><b class="up">+₩67,400 (+3.6%)</b></div><div class="kv"><span>정해둔 선</span><b>$119 아래면 절반 정리</b></div>
+</div>
+<div class="qr" style="margin-top:12px"><span class="q">왜 떨어졌어?</span><span class="q">관련 뉴스</span><span class="q">더 사도 될까?</span></div>
+</div></div><div class="dock"><div class="cmp"><span>NVDA에 대해 묻기</span><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div></div><div class="hi"></div></div></div><p class="pcap"><b>시세 → 그래프 → 내 보유 → 바로 묻기.</b> 그래프의 점선은 평단이라 내가 이익인지 바로 보여요. 정해둔 선도 같은 카드에 있어요. 아래 알약을 누르면 바로 물어봐요.</p></div>
+<div class="pcol"><div class="pname">묻기 <span>AI 답</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>7:41</span><svg><use href="#sbar"/></svg></div><div class="scroll"><div class="th"><span class="rb"><svg class="ic"><use href="#i-back"/></svg></span><div class="mid"><b>NVDA 묻기</b><span>뉴스와 토스 시세를 봐요</span></div><span class="rb"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+<div class="chat" style="padding-top:2px">
+<div class="u">왜 떨어졌어?</div>
+<div class="say" style="margin-top:2px;align-items:flex-start"><svg class="ch"></svg>
+<div class="card ans" style="flex:1;padding:14px">
+<div class="lead">수출 규제 보도에 반도체주가 함께 빠졌어요. NVDA만의 악재는 아니에요.</div>
+<div class="h">이유</div>
+<div class="why"><b>1</b>미국이 AI 칩 수출 규제를 넓힌다는 보도</div>
+<div class="why"><b>2</b>반도체 지수 −2.8%, 나스닥 −1.4%로 같이 하락</div>
+<div class="why"><b>3</b>실적 발표 앞두고 차익 실현</div>
+<div class="h">관련 뉴스</div>
+<div class="nw"><span class="tile"><svg class="ic" viewBox="0 0 22 22"><rect x="3.5" y="4" width="15" height="14" rx="3"/><path d="M7 8.5h8M7 11.5h8M7 14.5h5"/></svg></span><div class="x"><b>美, AI 칩 수출 규제 확대 검토</b><span>로이터 · 3시간 전</span></div><svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></div>
+<div class="nw"><span class="tile"><svg class="ic" viewBox="0 0 22 22"><rect x="3.5" y="4" width="15" height="14" rx="3"/><path d="M7 8.5h8M7 11.5h8M7 14.5h5"/></svg></span><div class="x"><b>반도체주 일제히 약세, 엔비디아 3%↓</b><span>한국경제 · 5시간 전</span></div><svg class="ic" viewBox="0 0 22 22"><use href="#i-chev"/></svg></div>
+<div class="foot">~ 뉴스 2건과 토스 시세로 요약했어요.</div>
+</div></div>
+<div class="qr" style="margin-top:6px;padding-left:37px"><span class="q">더 떨어질까?</span><span class="q">정해둔 선 다시 보기</span></div>
+</div></div><div class="dock"><div class="cmp"><span>NVDA에 대해 더 묻기</span><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div></div><div class="hi"></div></div></div><p class="pcap"><b>첫 줄이 결론, 그다음 이유 셋, 그다음 원문 뉴스.</b> 이 종목만 다루는 따로 떨어진 대화예요. 웹 뉴스를 읽어도 기기와 주문에는 손대지 못해요. 뉴스 줄을 누르면 원문이 열려요.</p></div>
+</div></div><script>
+  var COL = 'butter';
+  function draw(s) {
+    var c = s.dataset.col || COL, f = s.dataset.face || 'smile';
+    s.setAttribute('viewBox', '0 0 120 124');
+    s.innerHTML = '<use href="#shade"/><use href="#sprout" fill="url(#g-' + c + ')"/><use href="#blob" fill="url(#g-' + c + ')"/><use href="#gloss"/><use href="#f-' + f + '"/>';
+  }
+  function paint() { document.querySelectorAll('svg.ch').forEach(draw); }
+  function pick(c) {
+    COL = c; paint();
+    document.querySelectorAll('.bar button[data-c]').forEach(function (b) { b.classList.toggle('on', b.dataset.c === c); });
+    document.querySelectorAll('.cols span[data-sw]').forEach(function (b) { b.classList.toggle('on', b.dataset.sw === c); });
+  }
+  document.querySelectorAll('.bar button[data-c]').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.c); }); });
+  document.querySelectorAll('.cols span[data-sw]').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.sw); }); });
+  paint();
+</script></body></html>

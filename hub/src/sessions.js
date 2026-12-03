@@ -65,7 +65,7 @@ const parseDiff = (v) => { try { return v ? JSON.parse(v) : null; } catch { retu
 const toSession = (r) => r && ({
   id: r.id,
   deviceId: r.device_id,
-  kind: 'agent',
+  kind: r.kind ?? 'agent',
   title: r.title,
   cwd: r.cwd,
   provider: r.provider,
@@ -83,11 +83,17 @@ const toSession = (r) => r && ({
   ...(r.last_ok !== undefined ? { lastResultOk: r.last_ok == null ? null : Boolean(r.last_ok) } : {}),
 });
 
+/** What the app lists: stock asks only when asked for by kind, everything else otherwise. The full
+    list (store.list) still holds both, because the workspace's one-at-a-time rule counts asks. */
+export function listedSessions(sessions, kind) {
+  return sessions.filter((s) => (kind === 'stock' ? s.kind === 'stock' : s.kind !== 'stock'));
+}
+
 /** The session store over an opened db (see openDb). */
 export function createSessionStore(db) {
   const q = {
-    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at, ask_push, base_sha, repo)
-      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt, @askPush, @baseSha, @repo)`),
+    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at, ask_push, base_sha, repo, kind)
+      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt, @askPush, @baseSha, @repo, @kind)`),
     tail: db.prepare('SELECT event FROM transcript_events WHERE session_id = ? ORDER BY seq DESC LIMIT 12'),
     get: db.prepare('SELECT * FROM agent_sessions WHERE id = ?'),
     all: db.prepare(`SELECT s.*, ${LAST_OK} FROM agent_sessions s ORDER BY created_at DESC, rowid DESC`),
@@ -103,11 +109,11 @@ export function createSessionStore(db) {
 
   const get = (id) => toSession(q.get.get(id)) || null;
 
-  function create({ deviceId, cwd, title, provider = 'claude', model = null, askPush = true, baseSha = null, repo = null } = {}, now = Date.now()) {
+  function create({ deviceId, cwd, title, provider = 'claude', model = null, askPush = true, baseSha = null, repo = null, kind = 'agent' } = {}, now = Date.now()) {
     if (!deviceId) throw new Error('deviceId required');
     assertAgentProvider(provider);
     const id = crypto.randomBytes(6).toString('base64url');
-    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now, askPush: askPush ? 1 : 0, baseSha, repo });
+    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now, askPush: askPush ? 1 : 0, baseSha, repo, kind });
     return get(id);
   }
 

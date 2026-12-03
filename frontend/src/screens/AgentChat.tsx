@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { getPtyToken } from '../lib/api';
 import { Composer } from '../components/Composer';
 import { Character, type CharacterSpec } from '../components/Character';
@@ -217,9 +217,10 @@ function StepsCard({ tools, onToggle }: { tools: Extract<Block, { kind: 'tool' }
 /** The conversation (DESIGN.md Companion bubbles): mine pale blue on the right, the speaker's gray on
     the left. Home shows what the assistant looked at as a source line; tasks and devices show their
     steps as a card, and an avatar beside the speaker. */
-function Transcript({ turns, closedText, avatar, steps, onToggle }: {
+function Transcript({ turns, closedText, avatar, steps, onToggle, renderAssistant }: {
   turns: Turn[]; closedText: string; avatar?: CharacterSpec; steps: boolean;
   onToggle: (turnId: string, toolId: string) => void;
+  renderAssistant?: (text: string) => ReactNode | null;
 }) {
   const now = Date.now();
   let shownDay = '';
@@ -255,6 +256,16 @@ function Transcript({ turns, closedText, avatar, steps, onToggle }: {
               if (b.kind !== 'assistant') return null;
               const first = !spoke;
               spoke = true;
+              // A finished answer may be drawn by the screen (the stock ask's card) instead of a bubble.
+              const custom = b.streaming ? null : renderAssistant?.(b.text) ?? null;
+              if (custom) {
+                return (
+                  <div key={i} className={styles.says}>
+                    {avatar && (first ? <Character kind={avatar.kind} color={avatar.color} face={face} size={30} /> : <span className={styles.avatarGap} />)}
+                    {custom}
+                  </div>
+                );
+              }
               return bubble(i, b.text, b.streaming, face, first);
             })}
             {sources.length > 0 && t.status !== 'running' && <p className={styles.sources}>출처 · {sources.join(' · ')}</p>}
@@ -271,7 +282,7 @@ function Transcript({ turns, closedText, avatar, steps, onToggle }: {
   );
 }
 
-export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = false, placeholder = '메시지' }: {
+export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = false, placeholder = '메시지', renderAssistant }: {
   id: string;
   sessionId: string;
   label: string;
@@ -281,6 +292,8 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
   /** Show each turn's tool calls as a steps card (tasks and devices) instead of a source line. */
   steps?: boolean;
   placeholder?: string;
+  /** Draws a finished assistant answer itself (return null to keep the bubble). */
+  renderAssistant?: (text: string) => ReactNode | null;
   /** Told whenever a turn starts or ends, for the home screen's "doing" line and face. */
   onBusy?: (busy: boolean) => void;
 }) {
@@ -432,7 +445,7 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
     <div className={styles.chat}>
       <div className={styles.homeList} ref={scrollRef} onScroll={onListScroll}>
         <Transcript
-          turns={turns} closedText={closedText} avatar={avatar} steps={steps}
+          turns={turns} closedText={closedText} avatar={avatar} steps={steps} renderAssistant={renderAssistant}
           onToggle={(turnId, toolId) => dispatch({ type: 'TOGGLE', turnId, toolId })}
         />
       </div>

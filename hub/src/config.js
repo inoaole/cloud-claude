@@ -35,8 +35,15 @@ export const config = {
   // The hub workspace (0.15.0): GitHub token for mirrors and approved pushes (never given to the worker),
   // where the mirrors live (readable by the worker user), and the worker user's task clones.
   githubToken: process.env.HUB_GH_TOKEN || process.env.GITHUB_TOKEN || '',
+  // 0.17.0: Toss Securities Open API, read-only (same key as the briefing runner).
+  toss: {
+    clientId: process.env.TOSSINVEST_CLIENT_ID || '',
+    clientSecret: process.env.TOSSINVEST_CLIENT_SECRET || '',
+    account: process.env.TOSSINVEST_ACCOUNT || '',
+  },
   mirrorRoot: process.env.CC_MIRROR_ROOT || '/srv/cc-mirrors',
   workRoot: process.env.CC_WORK_ROOT || '/home/ccworker/work',
+  askRoot: process.env.CC_ASK_ROOT || '/home/ccworker/ask', // 0.17.0: scratch folders of stock asks
   // Web push (stage 1). Generate once with `npx web-push generate-vapid-keys`; keep the private
   // key in the hub's .env only. Without both keys, task notifications are off.
   vapid: {

@@ -376,6 +376,42 @@ export async function getMarketTrend(days = 30): Promise<{ dates: string[]; pric
   return (await res.json()) as { dates: string[]; prices: Record<string, (number | null)[]> };
 }
 
+// ── Stocks on Toss (0.17.0) ─────────────────────────────────────────────────
+export interface Money2 { krw: number | null; usd: number | null }
+export interface StockHolding {
+  symbol: string; name: string | null; quantity: number | null; avgCost: number | null;
+  price: Money2; today: { rate: number | null }; total: { rate: number | null };
+}
+export type StocksOverview =
+  | { source: 'toss'; asOf: string; fx: { usdKrw: number | null };
+      total: { value: Money2; cost: Money2; pnl: Money2 & { rate: number | null }; today: Money2 & { rate: number | null } };
+      holdings: StockHolding[] }
+  | { source: 'briefing'; error: string; date: string | null; holdings: StockHolding[] };
+export type Period = '1w' | '1m' | '3m' | '1y';
+export interface StockChart { points: { t: string; close: number }[]; base: number | null }
+export interface StockHit { symbol: string; name: string; held: boolean }
+export interface StockDetail {
+  symbol: string; name: string | null; market: string | null; price: Money2; today: { usd: number | null; rate: number | null };
+  held: { quantity: number | null; avgCost: number | null; value: Money2; pnl: { usd: number | null; rate: number | null } } | null;
+  rule: { rule: string | null; action: string | null; origin: string | null } | null;
+}
+const getJson = async <T,>(path: string): Promise<T> => {
+  const res = await apiFetch(path);
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as T;
+};
+export const getStocksOverview = () => getJson<StocksOverview>('/api/stocks/overview');
+export const getStockChart = (symbol: string, period: Period) =>
+  getJson<StockChart>(`/api/stocks/chart?symbol=${encodeURIComponent(symbol)}&period=${period}`);
+export const searchStocks = (q: string) => getJson<StockHit[]>(`/api/stocks/search?q=${encodeURIComponent(q)}`);
+export const getStock = (symbol: string) => getJson<StockDetail>(`/api/stocks/${encodeURIComponent(symbol)}`);
+/** "AI에게 묻기": `symbol` may be 'find' (find a ticker from a company name). 409 = the workspace is busy. */
+export async function askStock(symbol: string, text: string, fresh = false): Promise<AgentSession> {
+  const res = await apiFetch(`/api/stocks/${encodeURIComponent(symbol)}/ask`, { method: 'POST', body: JSON.stringify({ text, fresh }) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)).session as AgentSession;
+}
+
 export async function getMarketLatest(): Promise<MarketLatest> {
   const res = await apiFetch('/api/market/latest');
   if (!res.ok) throw new ApiError(res.status, await readJson(res));

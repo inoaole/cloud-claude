@@ -87,6 +87,7 @@ export function openDb(file) {
   addColumn(db, 'agent_sessions', 'base_sha', 'TEXT');
   addColumn(db, 'agent_sessions', 'diff', 'TEXT');
   addColumn(db, 'agent_sessions', 'repo', 'TEXT'); // 0.15.0: owner/name of a hub-workspace task
+  addColumn(db, 'agent_sessions', 'kind', "TEXT NOT NULL DEFAULT 'agent'"); // 0.17.0: 'stock' = an ask about a stock
   return db;
 }
 
