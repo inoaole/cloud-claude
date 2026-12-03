@@ -3,6 +3,7 @@
 // tailnet says is away is answered "not reachable" at once, without an ssh attempt.
 import { buildRollup, todayInTz } from './rollup.js';
 import { getNote } from './notes.js';
+import { requestFresh } from './home.js';
 import { latestFor } from './market.js';
 import { latestBriefing, lastBriefing } from './db.js';
 import { queryCommand, findCommand, parseFind, DENIED_EXIT, NOT_FOUND_EXIT, NOT_A_FILE_EXIT } from './device-query.js';
@@ -128,6 +129,15 @@ export function createHubTools({ db, store, me, loadDevices, readStatus, probe, 
         const want = String(a.name ?? '').toLowerCase();
         const hits = parseFind(r.text).filter((p) => p.split('/').pop().toLowerCase().includes(want));
         return hits.length ? { text: cut(hits.join('\n')) } : { text: `No git project named "${a.name ?? ''}" under ~ (5 levels deep).` };
+      },
+    },
+    {
+      name: 'fresh_start',
+      description: 'Start a fresh conversation from the next message, keeping only this summary. Call it when a topic is done or the conversation got long. Write the summary in Korean, a few lines: what was decided and what is still open.',
+      inputSchema: OBJ({ summary: { type: 'string', description: 'A few lines to carry into the next conversation' } }, ['summary']),
+      call: async (a) => {
+        requestFresh(me, a.summary);
+        return { text: '다음 메시지부터 새 대화로 시작해요.' };
       },
     },
   ];

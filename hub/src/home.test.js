@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDb } from './db.js';
 import { createSessionStore } from './sessions.js';
 import { createMe } from './me.js';
-import { homePrepare, HOME_PREAMBLE } from './home.js';
+import { homePrepare, HOME_PREAMBLE, requestFresh } from './home.js';
 
 const CID = '09b81b83-45af-40de-b4fc-7de66a735b57';
 const DAY1 = Date.parse('2026-12-03T01:00:00Z'); // 10:00 KST
@@ -16,8 +16,9 @@ function setup() {
   me.update({ name: '모모' });
   const s = store.create({ deviceId: 'hub', title: '홈', provider: 'gemini', model: 'm' });
   let now = DAY1;
-  const prepare = homePrepare({ me, store, tz: 'Asia/Seoul', now: () => now });
-  return { store, me, s, prepare, at: (t) => { now = t; } };
+  const posted = [];
+  const prepare = homePrepare({ me, store, tz: 'Asia/Seoul', now: () => now, post: (id, e) => posted.push([id, e]) });
+  return { store, me, s, prepare, posted, at: (t) => { now = t; } };
 }
 
 test('first turn of a new day drops the conversation and adds the preamble', () => {
@@ -59,4 +60,72 @@ test('morning text is passed until a successful result follows it', () => {
 
 test('the preamble points at device_find for project locations', () => {
   assert.match(HOME_PREAMBLE('x'), /device_find/);
+});
+
+const ongoing = ({ store, me, s }, turnStartedAt = DAY1 - 60_000) => {
+  me.setSetting('homeDay', '2026-12-03');
+  store.update(s.id, { conversationId: CID, turnStartedAt });
+};
+
+test('the assistant asked: fresh, with its summary after the preamble, once', () => {
+  const h = setup();
+  ongoing(h);
+  requestFresh(h.me, '주식 얘기 끝. 내일 NVDA 다시 보기로 함.');
+  const input = h.prepare(h.store.get(h.s.id), '안녕');
+  assert.equal(h.store.get(h.s.id).conversationId, null);
+  assert.ok(input.startsWith('너는 "모모"'));
+  assert.ok(input.includes('[지난 대화 요약]\n주식 얘기 끝. 내일 NVDA 다시 보기로 함.\n\n안녕'));
+  assert.deepEqual(h.posted.map(([id, e]) => [id, e.type, e.text]), [[h.s.id, 'note', '새 대화를 시작했어요.']]);
+  h.store.update(h.s.id, { conversationId: CID });
+  assert.equal(h.prepare(h.store.get(h.s.id), '또'), '또'); // only once
+});
+
+test('the owner asked (no summary): fresh without a summary block', () => {
+  const h = setup();
+  ongoing(h);
+  requestFresh(h.me);
+  const input = h.prepare(h.store.get(h.s.id), '안녕');
+  assert.equal(h.store.get(h.s.id).conversationId, null);
+  assert.ok(!input.includes('[지난 대화 요약]'));
+  assert.equal(h.posted.length, 1);
+});
+
+test('the summary is cut to 1000 characters', () => {
+  const h = setup();
+  requestFresh(h.me, 'ㄱ'.repeat(1500));
+  assert.equal([...h.me.getSetting('homeFresh')].length, 1000);
+});
+
+test('after 40 turns in one conversation the next starts fresh, and the count starts over', () => {
+  const h = setup();
+  ongoing(h);
+  for (let i = 0; i < 40; i += 1) assert.equal(h.prepare(h.store.get(h.s.id), 'x'), 'x');
+  h.prepare(h.store.get(h.s.id), 'x');
+  assert.equal(h.store.get(h.s.id).conversationId, null);
+  h.store.update(h.s.id, { conversationId: CID });
+  assert.equal(h.prepare(h.store.get(h.s.id), 'y'), 'y');
+});
+
+test('six idle hours start fresh; five do not; a first turn is not idle', () => {
+  const h = setup();
+  ongoing(h, DAY1 - 5 * 3600_000);
+  assert.equal(h.prepare(h.store.get(h.s.id), 'x'), 'x');
+  h.store.update(h.s.id, { turnStartedAt: DAY1 - 6 * 3600_000 - 1 });
+  h.prepare(h.store.get(h.s.id), 'x');
+  assert.equal(h.store.get(h.s.id).conversationId, null);
+  const g = setup();
+  g.me.setSetting('homeDay', '2026-12-03');
+  g.prepare(g.store.get(g.s.id), 'first');
+  assert.equal(g.posted.length, 0); // the very first conversation gets no "새 대화" line
+});
+
+test('Final: a summary survives a fresh turn that never got a conversation, and goes once one exists', () => {
+  const h = setup();
+  ongoing(h);
+  requestFresh(h.me, '요약 한 줄');
+  assert.ok(h.prepare(h.store.get(h.s.id), 'a').includes('[지난 대화 요약]\n요약 한 줄'));
+  // The turn failed to start: still no conversation id. The next turn carries the summary again.
+  assert.ok(h.prepare(h.store.get(h.s.id), 'b').includes('[지난 대화 요약]\n요약 한 줄'));
+  h.store.update(h.s.id, { conversationId: CID }); // that one started
+  assert.equal(h.prepare(h.store.get(h.s.id), 'c'), 'c');
 });

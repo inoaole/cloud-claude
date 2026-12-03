@@ -7,6 +7,7 @@ const api = vi.hoisted(() => ({
   updateMe: vi.fn(),
   getHomeSession: vi.fn(),
   listAllSessions: vi.fn(),
+  freshHome: vi.fn(),
   ApiError: class extends Error { constructor(public status: number) { super(String(status)); } },
 }));
 vi.mock('../lib/api', () => api);
@@ -139,3 +140,17 @@ describe('Home — polling', () => {
     expect(api.listAllSessions.mock.calls.length).toBe(calls);
   });
 });
+
+describe('Home — 새 대화', () => {
+  it('tapping the character offers 새 대화, which asks the hub once and closes', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    api.freshHome.mockResolvedValue(undefined);
+    show();
+    await user.click(await screen.findByRole('button', { name: '나비 메뉴' }));
+    await user.click(screen.getByRole('button', { name: '새 대화' }));
+    expect(api.freshHome).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: '새 대화' })).toBeNull();
+  });
+});
+

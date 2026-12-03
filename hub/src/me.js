@@ -7,6 +7,7 @@ const DEFAULTS = { name: '자비스', color: 'butter' };
 export function createMe(db) {
   const read = db.prepare('SELECT value FROM settings WHERE key = ?');
   const write = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  const del = db.prepare('DELETE FROM settings WHERE key = ?');
   const get = (key) => read.get(key)?.value ?? null;
   return {
     get: () => ({ name: get('name') ?? DEFAULTS.name, color: get('color') ?? DEFAULTS.color, homeSessionId: get('homeSessionId') }),
@@ -25,6 +26,7 @@ export function createMe(db) {
     setHomeSessionId: (id) => write.run('homeSessionId', id),
     getSetting: get,
     setSetting: (key, value) => write.run(key, String(value)),
+    clearSetting: (key) => del.run(key),
   };
 }
 

@@ -221,6 +221,12 @@ export async function getChangedFiles(id: string): Promise<{ total: number; file
   return (await readJson(res)) as { total: number; files: ChangedFile[] };
 }
 
+/** "새 대화" on home: the next home turn starts a fresh conversation (0.16.1). */
+export async function freshHome(): Promise<void> {
+  const res = await apiFetch('/api/me/fresh', { method: 'POST' });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+}
+
 export async function killAgentSession(id: string): Promise<void> {
   await apiFetch(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
