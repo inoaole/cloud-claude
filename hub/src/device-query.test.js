@@ -114,3 +114,38 @@ test('queryCommand rejects a bad verb and a newline path', () => {
   assert.throws(() => queryCommand(dev, 'read', ''), /bad path/);
   assert.deepEqual(queryCommand(dev, 'ps').file, 'bash');
 });
+
+test('case does not get around the guard (macOS paths ignore case)', async () => {
+  const h = home();
+  fs.writeFileSync(path.join(h, 'proj', '.ENV'), 'SECRET=1');
+  const ssh = fs.existsSync(path.join(h, '.SSH')) ? '~/.SSH/id_ed25519' : null; // case-insensitive disk only
+  for (const p of ['~/proj/.ENV', ...(ssh ? [ssh, '~/proj/../.Ssh/./id_ed25519'] : [])]) {
+    const r = await runIn(h, 'read', p);
+    assert.equal(r.code, DENIED_EXIT, p);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('a denied folder that is itself a symlink is still refused', async () => {
+  const h = home();
+  fs.mkdirSync(path.join(h, 'dotfiles', 'gh'), { recursive: true });
+  fs.writeFileSync(path.join(h, 'dotfiles', 'gh', 'hosts.yml'), 'oauth: abc');
+  fs.mkdirSync(path.join(h, '.config'));
+  fs.symlinkSync(path.join(h, 'dotfiles', 'gh'), path.join(h, '.config', 'gh'));
+  fs.writeFileSync(path.join(h, 'dotfiles', 'sshconf'), 'Host x');
+  fs.symlinkSync(path.join(h, 'dotfiles', 'sshconf'), path.join(h, '.ssh', 'config'));
+  for (const p of ['~/.config/gh/hosts.yml', '~/.ssh/config']) {
+    const r = await runIn(h, 'read', p);
+    assert.equal(r.code, DENIED_EXIT, p);
+    assert.equal(r.stdout, '');
+  }
+});
+
+test('the hub device registry and shell history are refused', async () => {
+  const h = home();
+  for (const f of ['devices.json', '.zsh_history', '.bash_history', '.git-credentials']) {
+    fs.writeFileSync(path.join(h, f), 'ingestToken: x');
+    const r = await runIn(h, 'read', `~/${f}`);
+    assert.equal(r.code, DENIED_EXIT, f);
+  }
+});

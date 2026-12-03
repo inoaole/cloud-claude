@@ -880,13 +880,13 @@ export function childEnv(env, provider = 'claude') {
 }
 
 /** `agy -p` once, input on stdin, JSON envelope unwrapped. `agent` names an agy agent profile, if any. */
-export function runGemini(prompt, input, spawnFn = spawn, agent = null) {
+export function runGemini(prompt, input, spawnFn = spawn, agent = null, model = config.agentModel) {
   return new Promise((resolve, reject) => {
     const settings = {
       agentMode: '', toolPermission: 'strict',
       permissions: { deny: ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url'].map((action) => `${action}(*)`) },
     };
-    const args = ['-p', prompt, '--model', config.agentModel, ...(agent ? ['--agent', agent] : []),
+    const args = ['-p', prompt, '--model', model, ...(agent ? ['--agent', agent] : []),
       '--disable-slash-commands', '--output-format', 'json', '--settings', JSON.stringify(settings), '--print-timeout', '5m'];
     const child = spawnFn(path.join(os.homedir(), '.local/bin/agy'), args, { env: childEnv(process.env, 'gemini'), cwd: os.tmpdir() });
     let out = '';

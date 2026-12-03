@@ -110,3 +110,11 @@ test('long output is cut', async () => {
   assert.ok(r.text.length <= 16000 + 10);
   assert.match(r.text, /… \(cut\)$/);
 });
+
+test('stocks says a failed briefing failed', async () => {
+  const { db, call } = setup();
+  const { insertBriefing } = await import('./db.js');
+  insertBriefing(db, { run_id: 'r1', date: '2026-12-03', status: 'failed', payload: JSON.stringify({ date: '2026-12-03', status: 'failed', watchlist_checks: [] }), audio_path: null, created_at: NOW });
+  const body = JSON.parse((await call('stocks')).text);
+  assert.equal(body.status, 'failed');
+});

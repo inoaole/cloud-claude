@@ -58,13 +58,13 @@ export function createHubTools({ db, store, me, loadDevices, readStatus, probe, 
     },
     {
       name: 'stocks',
-      description: "Today's stock briefing: state (ready, pending, missing), holdings with price, stop rule hit (triggered) and action.",
+      description: "Today's stock briefing: state (ready, pending, missing), status (failed = today's run failed, its data is not trustworthy), holdings with price, stop rule hit (triggered) and action.",
       inputSchema: OBJ(),
       call: async () => {
         const l = latestFor((d) => latestBriefing(db, d), now(), () => lastBriefing(db));
         return json({
           state: l.state,
-          ...(l.briefing ? { date: l.briefing.date ?? null, checks: checksOf(l.briefing) } : {}),
+          ...(l.briefing ? { date: l.briefing.date ?? null, status: l.briefing.status ?? null, checks: checksOf(l.briefing) } : {}),
           ...(l.last ? { last: { date: l.last.date ?? null, checks: checksOf(l.last) } } : {}),
         });
       },

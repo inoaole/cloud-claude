@@ -20,12 +20,14 @@ export function gatherMorning({ db, store, homeSessionId, devices, tz, now, sinc
     .filter((s) => s.id !== homeSessionId && s.status !== 'running' && (s.turnStartedAt ?? 0) > since && s.lastResultOk != null)
     .map((s) => ({ title: s.title, ok: s.lastResultOk }));
   const l = latestFor((d) => latestBriefing(db, d), now, () => lastBriefing(db));
-  const checks = Array.isArray(l.briefing?.watchlist_checks) ? l.briefing.watchlist_checks : [];
+  // Today's run can be in and failed: that is not "ready", and must not read as a calm market.
+  const state = l.state === 'ready' && l.briefing?.status === 'failed' ? 'failed' : l.state;
+  const checks = state === 'ready' && Array.isArray(l.briefing?.watchlist_checks) ? l.briefing.watchlist_checks : [];
   const y = buildRollup(db, { date: todayInTz(now - 864e5, tz), tz, now });
   return {
     date: todayInTz(now, tz),
     tasks,
-    stocks: { state: l.state, triggered: checks.filter((c) => c?.triggered === true).map((c) => c.ticker) },
+    stocks: { state, triggered: checks.filter((c) => c?.triggered === true).map((c) => c.ticker) },
     yesterday: { commitCount: y.commitCount, sessions: y.sessions.length },
     offline: devices.filter((d) => d.status === 'offline').map((d) => d.label || d.id),
   };
@@ -42,8 +44,11 @@ export function morningText(f) {
     const failed = f.tasks.filter((t) => !t.ok).length;
     parts.push(`밤사이 작업 ${f.tasks.length}개가 끝났어요${failed ? ` (실패 ${failed}개)` : ''}.`);
   }
+  if (f.yesterday.commitCount) parts.push(`어제 커밋 ${f.yesterday.commitCount}개를 남겼어요.`);
   if (f.stocks.triggered.length) parts.push(`손절 규칙에 닿은 종목이 있어요: ${f.stocks.triggered.join(', ')}.`);
-  if (f.stocks.state !== 'ready') parts.push('오늘 주식 브리핑은 아직 못 받았어요.');
+  else if (f.stocks.state === 'ready') parts.push('오늘 주식 브리핑이 왔어요. 손절 규칙에 닿은 종목은 없어요.');
+  if (f.stocks.state === 'failed') parts.push('오늘 주식 브리핑이 실패했어요.');
+  else if (f.stocks.state !== 'ready') parts.push('오늘 주식 브리핑은 아직 못 받았어요.');
   if (f.offline.length) parts.push(`${f.offline.join(', ')}에 연결이 안 돼요.`);
   return parts.join(' ');
 }

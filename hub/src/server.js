@@ -153,7 +153,8 @@ const morning = createMorning({
       devices: await probeAll(devices, await readTailnetStatus()),
     });
   },
-  runGemini: (prompt, input) => runGemini(prompt, input),
+  // The fast home model: the morning call is short, so it barely overlaps a home turn (one agy at a time).
+  runGemini: (prompt, input) => runGemini(prompt, input, undefined, null, config.homeModel),
   usage: () => agyUsage(),
   post: (evt) => { const id = me.get().homeSessionId; if (id && store.get(id)) worker.post(id, evt); },
   push: (p) => pusher.notify(p),

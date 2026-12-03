@@ -2,8 +2,10 @@
 // process names. Each verb is a fixed shell script; the only variable part is the path, always quoted.
 //
 // Before any verb runs, the script resolves the path on the device (folders with `cd -P`, a symlinked
-// file one level with `readlink`; a longer chain is refused) and refuses credential locations by the
-// RESOLVED path, so a symlink in an allowed folder cannot reach ~/.ssh. Refused = exit 4, no output.
+// file one level with `readlink`; a longer chain is refused) and refuses credential locations by both
+// the path as given and the RESOLVED path. A symlink in an allowed folder cannot reach ~/.ssh, and a
+// symlinked ~/.ssh or ~/.config/gh cannot lead out of it. Matching ignores case (macOS disks do).
+// Refused = exit 4, no output.
 import { deviceCommand, sq } from './agent.js';
 
 export const NOT_FOUND_EXIT = 3;
@@ -13,7 +15,8 @@ export const READ_CAP = 65536;
 
 const DENIED_DIRS = ['.ssh', '.gnupg', '.aws', '.gemini', '.claude', '.kube', '.docker', '.config/gh'];
 // Matched against the last path component only, so `~/projects/token-bucket/src` stays readable.
-const DENIED_NAMES = ['.netrc', '.npmrc', '.pypirc', '.env*', '*.pem', '*.key', 'id_*', '*credential*', '*secret*', '*token*'];
+const DENIED_NAMES = ['.netrc', '.npmrc', '.pypirc', '.env*', '*.pem', '*.key', 'id_*', '*credential*', '*secret*', '*token*',
+  'devices.json', '*_history', '.git-credentials']; // the hub's registry holds ingest tokens; shell history holds pasted keys
 
 const VERBS = {
   ls: `ls -la -- "$r" | head -200`,
@@ -34,21 +37,27 @@ function shellPath(p) {
   return sq(p);
 }
 
+const DENY = [
+  'shopt -s nocasematch',
+  `deny() { case "$1" in ${DENIED_DIRS.flatMap((d) => [d, `${d}/*`, `*/${d}`, `*/${d}/*`]).join('|')}) exit ${DENIED_EXIT} ;; esac`,
+  `  case "\${1##*/}" in ${DENIED_NAMES.join('|')}) exit ${DENIED_EXIT} ;; esac; }`,
+].join('\n');
+
 const RESOLVE = [
+  'deny "$p"',
   'if [ -L "$p" ]; then t=$(readlink -- "$p"); case "$t" in /*) ;; *) t="$(dirname -- "$p")/$t" ;; esac; p=$t;',
   `  [ -L "$p" ] && exit ${DENIED_EXIT}; fi`, // a chain of links: refuse rather than follow
   `[ -e "$p" ] || exit ${NOT_FOUND_EXIT}`,
   `if [ -d "$p" ]; then r=$(cd -P -- "$p" 2>/dev/null && pwd) || exit ${NOT_FOUND_EXIT}`,
   `else d=$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd) || exit ${NOT_FOUND_EXIT}; r="$d/$(basename -- "$p")"; fi`,
-  `case "$r" in ${DENIED_DIRS.flatMap((d) => [`*/${d}`, `*/${d}/*`]).join('|')}) exit ${DENIED_EXIT} ;; esac`,
-  `case "\${r##*/}" in ${DENIED_NAMES.join('|')}) exit ${DENIED_EXIT} ;; esac`,
+  'deny "$r"',
 ].join('\n');
 
 /** The inner shell for one verb. Exported for the test that runs it. */
 export function queryScript(verb, path) {
   if (!Object.hasOwn(VERBS, verb)) throw new Error('bad verb');
   if (verb === 'ps') return VERBS.ps;
-  return `p=${shellPath(assertPath(path))}\n${RESOLVE}\n${VERBS[verb]}`;
+  return `${DENY}\np=${shellPath(assertPath(path))}\n${RESOLVE}\n${VERBS[verb]}`;
 }
 
 /** verb: 'ls' | 'read' | 'git' | 'ps' (ps takes no path). */

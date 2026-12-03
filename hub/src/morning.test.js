@@ -141,3 +141,27 @@ test('agyUsage reads the weekly fraction and is null on garbage', async () => {
   assert.equal(await agyUsage(exec(out, true)), null);
   assert.equal(await agyUsage(exec('{}')), null);
 });
+
+test('the code text names every reason changed() counts', () => {
+  const only = (over) => ({ ...QUIET, ...over });
+  for (const [facts, needle] of [
+    [only({ tasks: [{ title: 'a', ok: true }] }), '작업 1개'],
+    [only({ stocks: { state: 'ready', triggered: ['AAA'] } }), 'AAA'],
+    [only({ yesterday: { commitCount: 3, sessions: 1 } }), '어제 커밋 3개'],
+    [only({ stocks: { state: 'ready', triggered: [] } }), '오늘 주식 브리핑이 왔어요'],
+  ]) {
+    assert.equal(changed(facts), true);
+    assert.ok(morningText(facts).includes(needle), `${morningText(facts)} lacks ${needle}`);
+  }
+});
+
+test("a failed briefing for today is not news that looks calm", () => {
+  const db = openDb(':memory:');
+  const store = createSessionStore(db);
+  const now = KST('2026-12-04T09:10:00');
+  insertBriefing(db, { run_id: 'r1', date: '2026-12-04', status: 'failed', payload: JSON.stringify({ date: '2026-12-04', status: 'failed', watchlist_checks: [] }), audio_path: null, created_at: now });
+  const f = gatherMorning({ db, store, homeSessionId: null, tz: 'Asia/Seoul', now, since: now - 864e5, devices: [] });
+  assert.equal(f.stocks.state, 'failed');
+  assert.equal(changed(f), false);
+  assert.ok(morningText({ ...f, tasks: [{ title: 'a', ok: true }] }).includes('오늘 주식 브리핑이 실패했어요'));
+});
