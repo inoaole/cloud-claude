@@ -17,13 +17,29 @@ timeline). Both compile on the hub (needs `build-essential`). After a `hub/packa
 change, run `npm install` in `hub/` on the hub (node 20) so the addons rebuild before restart.
 
 ## Deploy an update
-Build the frontend locally, ship `frontend/dist` (atomic swap) + changed `hub/` files, then:
+
+From the repo root on the Mac, with the committed tree you want on the hub:
 ```bash
-sudo systemctl restart cloud-claude-hub   # supervised restart; auto-recovers if it crashes
-systemctl status cloud-claude-hub --no-pager
-curl -s localhost:8787/healthz
+./deploy/deploy.sh            # tests, build, backup, copy, switch, restart, verify — or roll back
 ```
-Logs: `journalctl -u cloud-claude-hub -f` (or `~/cloud-claude/hub.log`).
+It needs the `hub` ssh alias (`~/.ssh/config`: the hub's public IP, user `ubuntu`, the Mac's
+`id_ed25519_cloud_claude_hub` key), so it works without Tailscale.
+
+What it does and why, since each step was once done by hand and once got missed:
+- **The app is served from `PWA_DIR`** (`.env`), a folder under `frontend/releases/`, not from
+  `frontend/dist`. Each deploy makes a new `release-<time>-<sha>` folder and points `PWA_DIR` at
+  it. (2026-12-03: `dist` was replaced but `PWA_DIR` still named the old release, so the hub ran
+  0.11.0 while the phone got the old screens.) The newest three releases are kept.
+- Backups go to `~/cc-backups/` on the hub: `code-<time>.tgz` (hub, shared, deploy, `.env`,
+  VERSION; last five) and `timeline-<time>.db` (sqlite3 `.backup`; last three).
+- `npm install` runs only when `hub/package-lock.json` changed; the systemd unit is copied and
+  reloaded only when `deploy/cloud-claude-hub.service` changed.
+- After the restart it checks that `/healthz` reports `VERSION` and that the served
+  `index.html` loads the bundle it just built. Any failure from the first copy on restores the
+  code backup (including `.env`, so the previous `PWA_DIR`) and restarts. The db is not restored.
+- Logs: `ssh hub journalctl -u cloud-claude-hub -f` (or `~/cloud-claude/hub.log`).
+
+CI (`.github/workflows/ci.yml`) runs the same tests and build on every PR; it never deploys.
 
 ## Background agent and push (0.11.0)
 
