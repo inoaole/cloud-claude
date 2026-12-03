@@ -183,3 +183,13 @@ test('prepareTask: no sha, a refused start and a throw each end with their text,
   assert.equal(PREP_TEXT.cloneFailed, '작업 폴더를 만들지 못했어요.');
   assert.equal(PREP_TEXT.startFailed, '작업을 시작하지 못했어요.');
 });
+
+test('workspaceBusy: a stock ask is workspace work too, both ways', () => {
+  const sha = 'a'.repeat(40);
+  const ask = { id: 'k', repo: null, kind: 'stock', status: 'running' };
+  const task = { id: 't', repo: 'o/r', status: 'running', baseSha: sha };
+  assert.equal(workspaceBusy([ask], { id: null, repo: 'o/x' }), true); // a task waits for the ask
+  assert.equal(workspaceBusy([task], { id: null, kind: 'stock' }), true); // an ask waits for the task
+  assert.equal(workspaceBusy([ask], { id: 'k', kind: 'stock' }), false); // its own next turn
+  assert.equal(workspaceBusy([{ ...ask, status: 'idle' }], { id: null, kind: 'stock' }), false);
+});

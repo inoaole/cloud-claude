@@ -91,7 +91,7 @@ export function createHubTools({ db, store, me, loadDevices, readStatus, probe, 
       inputSchema: OBJ(),
       call: async () => {
         const home = me.get().homeSessionId;
-        return json(store.list().filter((s) => s.id !== home).slice(0, 20).map(
+        return json(store.list().filter((s) => s.id !== home && s.kind !== 'stock').slice(0, 20).map(
           ({ id, title, deviceId, status, lastResultOk, turnStartedAt }) => ({ id, title, deviceId, status, lastResultOk, turnStartedAt })));
       },
     },

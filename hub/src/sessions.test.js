@@ -5,6 +5,7 @@ import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { openDb } from './db.js';
 import { createSessionStore, previewOf } from './sessions.js';
+import { listedSessions } from './sessions.js';
 
 let store;
 beforeEach(() => { store = createSessionStore(openDb(':memory:')); });
@@ -185,4 +186,16 @@ test('list adds preview to running sessions only', () => {
 test('repo round-trips on the session', () => {
   assert.equal(store.create({ deviceId: 'w', cwd: '/w/r-x', provider: 'gemini', repo: 'o/r' }).repo, 'o/r');
   assert.equal(store.create({ deviceId: 'w', provider: 'gemini' }).repo, null);
+});
+
+test('a stock ask keeps its kind; the app list leaves it out unless asked', () => {
+  const db = openDb(':memory:');
+  const store = createSessionStore(db);
+  const k = store.create({ deviceId: 'workspace', provider: 'gemini', kind: 'stock', title: 'NVDA 묻기', cwd: '/home/ccworker/ask/x' });
+  const t = store.create({ deviceId: 'workspace', provider: 'gemini', title: 'task', repo: 'o/r' });
+  assert.equal(store.get(k.id).kind, 'stock');
+  assert.equal(store.get(t.id).kind, 'agent');
+  assert.deepEqual(listedSessions(store.list(), undefined).map((s) => s.id), [t.id]);
+  assert.deepEqual(listedSessions(store.list(), 'stock').map((s) => s.id), [k.id]);
+  assert.equal(store.list().length, 2); // the busy rule still sees both
 });

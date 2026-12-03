@@ -52,8 +52,16 @@ export const WORKSPACE_SETTINGS = JSON.stringify({
 /** The agy settings for a session's turns: the home assistant's; a workspace task's, only when it has a
     repo AND its device runs as the worker user (never "any command" as the hub's own user, say if
     runAs were removed from devices.json); else the narrow worker list (a task on a device such as a Mac). */
+/** A stock ask (0.17.0): web search and page reads only. Every other known kind is denied, so nothing
+    meets a missing rule (Diagnosis 0.15.2); spiked headless as ccworker on 2026-12-04: SUCCESS. */
+export const STOCK_SETTINGS = JSON.stringify({ permissions: {
+  allow: ['search_web(*)', 'read_url(*)'],
+  deny: ['command(*)', 'write_file(*)', 'mcp(*)', 'execute_url(*)', 'read_file(*)'],
+} });
+
 export function settingsForSession(session, homeDir, isHome, device) {
   if (isHome) return homeSettings(homeDir);
+  if (session?.kind === 'stock') return STOCK_SETTINGS;
   return session?.repo && device?.runAs ? WORKSPACE_SETTINGS : WORKER_SETTINGS;
 }
 

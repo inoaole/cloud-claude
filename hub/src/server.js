@@ -19,7 +19,7 @@ import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllo
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler, jsonErrorHandler } from './server-lifecycle.js';
-import { createSessionStore } from './sessions.js';
+import { createSessionStore, listedSessions } from './sessions.js';
 import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
@@ -30,6 +30,7 @@ import { createApprovals, headCommand, changedFilesCommand, parseChangedFiles } 
 import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush, prepareTask } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { createToss } from './toss.js';
+import { stockPrompt } from './stock-ask.js';
 import { overview as stocksOverview, chart as stocksChart, search as stocksSearch, symbol as stocksSymbol } from './stocks.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
@@ -141,7 +142,7 @@ const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
 const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now, post: (id, evt) => worker.post(id, evt) });
 const worker = createAgentWorker({
   settingsFor: (s, device) => settingsForSession(s, os.homedir(), isHome(s), device),
-  prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : taskPrepare(s, text)),
+  prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : s.kind === 'stock' ? prepareStock(s, text) : taskPrepare(s, text)),
   // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
   afterTurn: (s, final) => approvals.afterTurn(s, final),
   // The morning call is the hub's other agy: the home chat waits while it runs.
@@ -321,7 +322,7 @@ app.post('/note', requireAuth, (req, res) => {
 
 // ── Agent sessions (Device plane, v0.6) ───────────────────────────────────────
 app.get('/sessions', requireAuth, (req, res) => {
-  res.json({ sessions: store.list(req.query.device) });
+  res.json({ sessions: listedSessions(store.list(req.query.device), req.query.kind) });
 });
 
 // "바뀐 파일 보기": a task's changed files since its base, read on the device as its user.
@@ -473,7 +474,8 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
     const device = devices.find((d) => d.id === session.deviceId) ?? null;
     await worker.remove(device, id);
     // A workspace task's clone goes too (only ever under the work root).
-    if (device?.runAs && session.cwd?.startsWith(`${config.workRoot}/`)) {
+    // A workspace task's clone, or a stock ask's scratch folder (only ever under those roots).
+    if (device?.runAs && (session.cwd?.startsWith(`${config.workRoot}/`) || session.cwd?.startsWith(`${config.askRoot}/`))) {
       await runOnDevice(deviceCommand(device, `rm -rf ${sq(assertCwd(session.cwd))}`, { hubKeyPath: config.hubKeyPath }));
     }
   } else {
@@ -593,6 +595,42 @@ app.get('/api/stocks/search', requireAuth, stocksRoute((req) => stocksSearch(tos
 app.get('/api/stocks/:symbol', requireAuth, (req, res, next) => {
   if (!SYMBOL_RE.test(req.params.symbol)) return res.status(400).json({ error: 'bad_symbol' });
   return stocksRoute(() => stocksSymbol(toss, briefingPayload(), req.params.symbol))(req, res, next);
+});
+
+// "AI에게 묻기" (spec §5.3): a `stock` session on the workspace device, web-only, with the hub's Toss
+// numbers in each prompt. `find` asks the AI to find a ticker from a company name.
+const stockFacts = new Map(); // session id → { facts, asOf }, read by prepareStock (prepare is sync)
+const ASK_REUSE_MS = 6 * 3600 * 1000;
+function prepareStock(s, text) {
+  const f = stockFacts.get(s.id);
+  return stockPrompt({ name: me.get().name, facts: f?.facts ?? null, asOf: f?.asOf ?? '', text, first: s.conversationId == null });
+}
+app.post('/api/stocks/:symbol/ask', requireAuth, async (req, res) => {
+  const raw = req.params.symbol;
+  const sym = raw === 'find' ? 'find' : SYMBOL_RE.test(raw) ? raw.toUpperCase() : null;
+  const text = req.body?.text;
+  if (!sym) return res.status(400).json({ error: 'bad_symbol' });
+  if (typeof text !== 'string' || !text.trim() || text.length > 2000) return res.status(400).json({ error: 'bad_text' });
+  const devices = await loadDevices(config.devicesFile).catch(() => []);
+  const ws = devices.find((d) => d.role === 'hub' && d.runAs && d.enabled !== false);
+  if (!ws) return res.status(503).json({ error: 'no_workspace' });
+  if (workspaceBusy(store.list(), { id: null, kind: 'stock' })) return res.status(409).json({ error: 'busy' });
+  const title = sym === 'find' ? '종목 찾기' : `${sym} 묻기`;
+  const now = Date.now();
+  let session = req.body?.fresh ? null : store.list(ws.id).find((s) => s.kind === 'stock' && s.title === title
+    && s.status !== 'error' && s.turnStartedAt != null && now - s.turnStartedAt < ASK_REUSE_MS) ?? null;
+  if (!session) {
+    const dir = `${config.askRoot}/${crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_')}`;
+    const mk = await runOnDevice(deviceCommand(ws, `mkdir -p ${sq(assertCwd(dir))}`, { hubKeyPath: config.hubKeyPath }));
+    if (mk.code !== 0) return res.status(502).json({ error: 'ask_folder_failed' });
+    session = store.create({ deviceId: ws.id, cwd: dir, provider: 'gemini', kind: 'stock', title, model: ws.agentModel || config.agentModel });
+  }
+  const facts = sym === 'find' ? null : await stocksSymbol(toss, briefingPayload(), sym).catch(() => null);
+  const asOf = new Intl.DateTimeFormat('sv-SE', { timeZone: config.tz, dateStyle: 'short', timeStyle: 'short' }).format(new Date());
+  stockFacts.set(session.id, { facts, asOf });
+  if (!worker.send(ws, session.id, text.trim())) return res.status(409).json({ error: 'busy' });
+  audit('stock_ask', { id: session.id, symbol: sym });
+  return res.status(201).json({ session: store.get(session.id) });
 });
 
 app.get('/api/market/latest', requireAuth, (_req, res) => {
