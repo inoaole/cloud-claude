@@ -25,6 +25,28 @@ curl -s localhost:8787/healthz
 ```
 Logs: `journalctl -u cloud-claude-hub -f` (or `~/cloud-claude/hub.log`).
 
+## Background agent and push (0.11.0)
+
+Gemini sessions run each turn in tmux on the target device, so a task keeps going when the app
+closes or the hub restarts. Turn files live on the device in `~/.cloud-claude/agent/<session>/`
+(`turn.in`, `log.ndjson`, `err.log`); deleting the session in the app deletes the folder.
+
+Every device that runs tasks (the hub and the MacBook Pro) needs `tmux` and a signed-in `agy`
+on the PATH that `bash -lc` sees (`/opt/homebrew/bin`, `/usr/local/bin` and `~/.local/bin` are
+added for you).
+
+After pulling 0.11.0 on the hub:
+```bash
+cd ~/cloud-claude/hub && npm install            # adds web-push
+npx web-push generate-vapid-keys                # once; copy both keys into ~/cloud-claude/.env:
+#   VAPID_PUBLIC_KEY=...
+#   VAPID_PRIVATE_KEY=...                       # hub only; never commit
+sudo cp ~/cloud-claude/deploy/cloud-claude-hub.service /etc/systemd/system/   # adds KillMode=process
+sudo systemctl daemon-reload && sudo systemctl restart cloud-claude-hub
+```
+Then on the phone (the Home Screen app, iOS 16.4+): Settings → Notifications → Task finished.
+Without the VAPID keys the hub logs one warning at boot and sends no notifications.
+
 ## Gemini through Google AI Pro (Antigravity CLI)
 
 Install the official `agy` Linux CLI as the hub's `ubuntu` service user. The verified
