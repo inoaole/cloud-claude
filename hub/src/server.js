@@ -18,7 +18,7 @@ import { loadDevices, readTailnetStatus, probeAll } from './devices.js';
 import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed } from './pty.js';
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
-import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
+import { createPtyBridge, createShutdownHandler, jsonErrorHandler } from './server-lifecycle.js';
 import { createSessionStore } from './sessions.js';
 import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
@@ -32,9 +32,8 @@ import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
-import { handleMcp } from './mcp.js';
+import { mcpHandler } from './mcp.js';
 import { createHubTools } from './hub-tools.js';
-import crypto from 'node:crypto';
 import os from 'node:os';
 import { homePrepare } from './home.js';
 import { createMorning, gatherMorning } from './morning.js';
@@ -136,7 +135,8 @@ const worker = createAgentWorker({
   prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : taskPrepare(s, text)),
   // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
   afterTurn: (s, final) => approvals.afterTurn(s, final),
-  busy: () => false,
+  // The morning call is the hub's other agy: the home chat waits while it runs.
+  busy: (s) => isHome(s) && morning.running(),
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
@@ -513,18 +513,7 @@ const hubTools = createHubTools({
   tz: config.tz,
   now: Date.now,
 });
-function mcpAuthorized(header) {
-  if (!config.mcpToken) return false;
-  const want = Buffer.from(`Bearer ${config.mcpToken}`);
-  const got = Buffer.from(String(header ?? ''));
-  return got.length === want.length && crypto.timingSafeEqual(got, want);
-}
-app.post('/mcp', async (req, res) => {
-  if (!mcpAuthorized(req.headers.authorization)) return res.status(401).json({ error: 'unauthorized' });
-  const reply = await handleMcp(req.body, hubTools);
-  if (reply === null) return res.status(202).end();
-  res.json(reply);
-});
+app.post('/mcp', mcpHandler({ tools: hubTools, token: config.mcpToken }));
 app.all('/mcp', (_req, res) => res.status(405).end());
 // agy probes OAuth metadata before using an HTTP MCP server; the SPA fallback must not answer 200.
 app.get('/.well-known/*', (_req, res) => res.status(404).end());
@@ -548,6 +537,7 @@ app.use(
 app.get('*', (_req, res) => {
   res.sendFile(path.join(config.paths.pwaDir, 'index.html'));
 });
+app.use(jsonErrorHandler(audit));
 
 // ── WS /pty relay: phone ⟷ hub ⟷ (ssh) ⟷ tmux ─────────────────────────────────
 const server = http.createServer(app);

@@ -1,7 +1,7 @@
 // The home conversation's turn input (stage 3). The chat on the phone runs on without a break; agy's
 // conversation starts fresh each day (each turn re-reads the whole conversation, which costs quota).
 // A fresh conversation opens with who the assistant is and how it answers. A morning message the hub
-// posted on its own is passed on once, so a reply to it makes sense to agy.
+// posted on its own is passed on until a turn after it ends well, so a reply to it makes sense to agy.
 import { todayInTz } from './rollup.js';
 
 export const HOME_PREAMBLE = (name) => `너는 "${name}", 이 사람의 개인 비서다. 한국어 해요체로 짧게 답한다. `
@@ -21,11 +21,11 @@ export function homePrepare({ me, store, tz, now }) {
       fresh = true;
     }
     let prefix = fresh ? HOME_PREAMBLE(me.get().name) : '';
-    const morning = store.read(session.id).findLast((e) => e.type === 'morning');
-    const seen = Number(me.getSetting('homeMorningSeen') ?? 0);
-    if (morning && Number(morning.at) > seen) {
-      prefix += `[오늘 아침 네가 먼저 보낸 말]\n${morning.text}\n\n`;
-      me.setSetting('homeMorningSeen', morning.at);
+    // agy has seen the morning message once a turn after it ended well; until then, pass it on.
+    const events = store.read(session.id);
+    const at = events.findLastIndex((e) => e.type === 'morning');
+    if (at >= 0 && !events.slice(at + 1).some((e) => e.type === 'result' && e.ok === true)) {
+      prefix += `[오늘 아침 네가 먼저 보낸 말]\n${events[at].text}\n\n`;
     }
     return prefix + text;
   };

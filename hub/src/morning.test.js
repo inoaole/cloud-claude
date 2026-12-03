@@ -95,7 +95,7 @@ test('busy home turn defers without marking the day', async () => {
 
 test('morningText says unknown stocks as not received', () => {
   const t = morningText({ ...FACTS, tasks: [{ title: 'a', ok: true }, { title: 'b', ok: false }], stocks: { state: 'missing', triggered: [] }, offline: ['MacBook Pro'] });
-  assert.equal(t, '좋은 아침이에요. 밤사이 작업 2개가 끝났어요 (실패 1개). 오늘 주식 브리핑은 아직 못 받았어요. MacBook Pro에 연결이 안 돼요.');
+  assert.equal(t, '좋은 아침이에요. 어제부터 작업 2개가 끝났어요 (실패 1개). 오늘 주식 브리핑은 아직 못 받았어요. MacBook Pro에 연결이 안 돼요.');
   assert.equal(morningText({ ...QUIET, stocks: { state: 'ready', triggered: ['AAA', 'BBB'] } }), '좋은 아침이에요. 손절 규칙에 닿은 종목이 있어요: AAA, BBB.');
 });
 
@@ -164,4 +164,22 @@ test("a failed briefing for today is not news that looks calm", () => {
   assert.equal(f.stocks.state, 'failed');
   assert.equal(changed(f), false);
   assert.ok(morningText({ ...f, tasks: [{ title: 'a', ok: true }] }).includes('오늘 주식 브리핑이 실패했어요'));
+});
+
+test('running() is true while the morning call runs, false after', async () => {
+  let release;
+  const h = setup({ gemini: () => new Promise((r) => { release = () => r('좋은 아침이에요.'); }) });
+  assert.equal(h.morning.running(), false);
+  const p = h.morning.maybeRun('tick');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(h.morning.running(), true);
+  release();
+  await p;
+  assert.equal(h.morning.running(), false);
+});
+
+test('running() is false again after a failure', async () => {
+  const h = setup({ gemini: async () => { throw new Error('x'); } });
+  await h.morning.maybeRun('tick');
+  assert.equal(h.morning.running(), false);
 });

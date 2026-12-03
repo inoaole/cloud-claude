@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleMcp } from './mcp.js';
+import { handleMcp, mcpHandler } from './mcp.js';
 
 const tools = [
   { name: 'echo', description: 'Echo', inputSchema: { type: 'object' }, call: async (a) => ({ text: `hi ${a.x}` }) },
@@ -55,4 +55,34 @@ test('garbage is -32600', async () => {
     assert.equal(r.error.code, -32600);
     assert.equal(r.id, null);
   }
+});
+
+function fakeRes() {
+  return {
+    code: 200, body: undefined, ended: false,
+    status(c) { this.code = c; return this; },
+    json(b) { this.body = b; this.ended = true; return this; },
+    end() { this.ended = true; return this; },
+  };
+}
+const req = (auth, body = rpc('tools/list')) => ({ headers: auth ? { authorization: auth } : {}, body });
+
+test('mcpHandler: 401 without, with a wrong, or with any token when the hub has none', async () => {
+  for (const [token, auth] of [['T', undefined], ['T', 'Bearer X'], ['T', 'Bearer TT'], ['', 'Bearer '], ['', 'Bearer x']]) {
+    const res = fakeRes();
+    await mcpHandler({ tools, token })(req(auth), res);
+    assert.equal(res.code, 401, `${token}/${auth}`);
+  }
+});
+
+test('mcpHandler: 202 for a notification, JSON for a call', async () => {
+  const h = mcpHandler({ tools, token: 'T' });
+  const n = fakeRes();
+  await h(req('Bearer T', { jsonrpc: '2.0', method: 'notifications/initialized' }), n);
+  assert.equal(n.code, 202);
+  assert.equal(n.body, undefined);
+  const c = fakeRes();
+  await h(req('Bearer T'), c);
+  assert.equal(c.code, 200);
+  assert.equal(c.body.result.tools.length, 2);
 });

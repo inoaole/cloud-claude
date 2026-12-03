@@ -82,3 +82,17 @@ export function createShutdownHandler({
     }
   };
 }
+
+/** Last express handler: errors answer JSON, never express's HTML page with a stack trace. */
+export function jsonErrorHandler(audit = () => {}) {
+  return (err, _req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err?.status ?? err?.statusCode) || 500;
+    if (status >= 500) {
+      audit('server_error', { msg: String(err?.message || err) });
+      return res.status(500).json({ error: 'server_error' });
+    }
+    const error = err?.type === 'entity.parse.failed' ? 'bad_json' : err?.type === 'entity.too.large' ? 'too_large' : 'bad_request';
+    return res.status(status).json({ error });
+  };
+}
