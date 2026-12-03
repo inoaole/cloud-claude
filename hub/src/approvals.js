@@ -5,6 +5,7 @@
 // device's user. Deny → nothing runs. Never a force push. The card shows in the task chat and in home.
 import crypto from 'node:crypto';
 import { assertCwd, deviceCommand, sq } from './agent.js';
+import { mirrorPath } from './workspace.js';
 
 const SHA = /^[0-9a-f]{40}$/;
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
@@ -59,7 +60,11 @@ export function pushCommand(device, cwd, sha, branch, opts = {}) {
  * @param notify   ({title, body, url, sessionId}) → push
  * @param homeId   () → the home session id, or null
  */
-export function createApprovals({ db, store, run, loadDevices, post, notify, homeId, commandOpts = {}, now = Date.now }) {
+/**
+ * @param workspace  {mirrorRoot, pushFromMirror(args) → {code, output}} for devices that run as another
+ *                   user (the hub workspace, 0.15.0): their pushes go through the hub's mirror.
+ */
+export function createApprovals({ db, store, run, loadDevices, post, notify, homeId, workspace, commandOpts = {}, now = Date.now }) {
   const q = {
     insert: db.prepare(`INSERT INTO approvals (id, session_id, device_id, cwd, action, branch, sha, status, created_at)
       VALUES (@id, @sessionId, @deviceId, @cwd, 'push', @branch, @sha, 'pending', @createdAt)`),
@@ -113,8 +118,22 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     const device = await findDevice(row.device_id);
     let status = 'failed';
     let output;
+    const session = store.get(row.session_id);
     if (!device) output = `The device ${row.device_id} is not in the hub's list.`;
-    else {
+    else if (device.runAs) {
+      if (!session?.repo || !workspace) output = '작업이 지워져서 올릴 수 없어요.';
+      else {
+        let r;
+        try {
+          r = await workspace.pushFromMirror({
+            mirror: mirrorPath(workspace.mirrorRoot, session.repo), dir: row.cwd, runAs: device.runAs,
+            fullName: session.repo, sha: row.sha, branch: row.branch,
+          });
+        } catch (e) { r = { code: -1, output: String(e?.message || e) }; }
+        if (r.code === 0) status = 'done';
+        output = String(r.output ?? '').slice(-OUTPUT_CHARS) || (r.code === 0 ? null : `git push exited with ${r.code}.`);
+      }
+    } else {
       let r;
       try { r = await run(pushCommand(device, row.cwd, row.sha, row.branch, commandOpts)); } catch (e) { r = { code: -1, stdout: String(e?.message || e) }; }
       if (r.code === 0) { status = 'done'; output = String(r.stdout ?? '').slice(-OUTPUT_CHARS) || null; }

@@ -79,14 +79,15 @@ const toSession = (r) => r && ({
   askPush: r.ask_push == null ? true : Boolean(r.ask_push),
   baseSha: r.base_sha ?? null,
   diff: parseDiff(r.diff),
+  repo: r.repo ?? null,
   ...(r.last_ok !== undefined ? { lastResultOk: r.last_ok == null ? null : Boolean(r.last_ok) } : {}),
 });
 
 /** The session store over an opened db (see openDb). */
 export function createSessionStore(db) {
   const q = {
-    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at, ask_push, base_sha)
-      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt, @askPush, @baseSha)`),
+    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at, ask_push, base_sha, repo)
+      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt, @askPush, @baseSha, @repo)`),
     tail: db.prepare('SELECT event FROM transcript_events WHERE session_id = ? ORDER BY seq DESC LIMIT 12'),
     get: db.prepare('SELECT * FROM agent_sessions WHERE id = ?'),
     all: db.prepare(`SELECT s.*, ${LAST_OK} FROM agent_sessions s ORDER BY created_at DESC, rowid DESC`),
@@ -102,11 +103,11 @@ export function createSessionStore(db) {
 
   const get = (id) => toSession(q.get.get(id)) || null;
 
-  function create({ deviceId, cwd, title, provider = 'claude', model = null, askPush = true, baseSha = null } = {}, now = Date.now()) {
+  function create({ deviceId, cwd, title, provider = 'claude', model = null, askPush = true, baseSha = null, repo = null } = {}, now = Date.now()) {
     if (!deviceId) throw new Error('deviceId required');
     assertAgentProvider(provider);
     const id = crypto.randomBytes(6).toString('base64url');
-    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now, askPush: askPush ? 1 : 0, baseSha });
+    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now, askPush: askPush ? 1 : 0, baseSha, repo });
     return get(id);
   }
 

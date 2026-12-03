@@ -181,3 +181,8 @@ test('list adds preview to running sessions only', () => {
   assert.deepEqual(byId[a.id].preview, ['working']);
   assert.equal(byId[b.id].preview, undefined);
 });
+
+test('repo round-trips on the session', () => {
+  assert.equal(store.create({ deviceId: 'w', cwd: '/w/r-x', provider: 'gemini', repo: 'o/r' }).repo, 'o/r');
+  assert.equal(store.create({ deviceId: 'w', provider: 'gemini' }).repo, null);
+});
