@@ -18,7 +18,7 @@ test('the prompt never appears in the command: it travels on stdin', () => {
   const { file, args } = startTurnCommand(hub, session, {});
   assert.equal(file, 'bash');
   assert.match(args.at(-1), /cat > "\$d\/turn\.in"/);
-  assert.match(args.at(-1), /tmux new-session -d -s cc-Ab3_-xYz /);
+  assert.match(args.at(-1), /tmux -L cc new-session -d -s cc-Ab3_-xYz /);
 });
 
 test('a continued turn passes --conversation, a first turn does not', () => {
@@ -85,7 +85,7 @@ test('the turn script really runs: input from turn.in, output and exit code land
 test('the start command reports the log size before it starts the turn', () => {
   const inner = startTurnCommand(hub, session, {}).args.at(-1);
   assert.match(inner, /wc -c < "\$d\/log\.ndjson"/);
-  assert.ok(inner.indexOf('wc -c') < inner.indexOf('tmux new-session'));
+  assert.ok(inner.indexOf('wc -c') < inner.indexOf('tmux -L cc new-session'));
 });
 
 test('the worker may run read-only commands only: nothing that writes, deletes, installs, runs code or pushes', () => {
@@ -151,4 +151,33 @@ test('taskPrepare adds the preamble only on a fresh conversation', () => {
 
 test('removeCommand also kills the task terminal', () => {
   assert.match(removeCommand(hub, session.id).args.at(-1), new RegExp(`cct-${session.id}`));
+});
+
+test('turn sessions live on the cc socket', () => {
+  assert.match(startTurnCommand(hub, session, {}).args.at(-1), /tmux -L cc new-session -d -s cc-Ab3_-xYz /);
+  for (const c of [aliveCommand(hub, session.id), stopCommand(hub, session.id), removeCommand(hub, session.id)]) {
+    assert.match(c.args.at(-1), /tmux -L cc (has|kill)-session -t =cc-Ab3_-xYz/);
+  }
+  assert.match(removeCommand(hub, session.id).args.at(-1), /tmux kill-session -t =cct-Ab3_-xYz/);
+});
+
+test('a mac start refuses without the keep session, before writing anything', () => {
+  const mac = { id: 'mac', os: 'macos', sshUser: 'u', sshHost: 'h' };
+  const inner = startTurnCommand(mac, session, { hubKeyPath: '/k' }).args.at(-1);
+  assert.match(inner, /tmux -L cc has-session -t =keep/);
+  assert.ok(inner.indexOf('has-session -t =keep') < inner.indexOf('cat > '));
+  assert.doesNotMatch(startTurnCommand(hub, session, {}).args.at(-1), /=keep/);
+});
+
+test('a mac start really exits 3 and writes nothing when the keep session is missing', () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cc-mac-'));
+  const bin = path.join(home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\nexit 1\n');
+  chmodSync(path.join(bin, 'tmux'), 0o755);
+  const inner = startTurnCommand({ id: 'mac', os: 'macos', role: 'hub' }, session, {}).args.at(-1);
+  const r = spawnSync('bash', ['-c', inner], { env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, input: 'PROMPT', encoding: 'utf8' });
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /login session/);
+  assert.throws(() => readFileSync(path.join(home, '.cloud-claude', 'agent', session.id, 'turn.in')));
 });

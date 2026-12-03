@@ -69,6 +69,15 @@ export function homeSettings(homeDir) {
 
 const PATH_EXPORT = 'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"';
 
+// Turns run on their own tmux server. Over ssh, macOS keeps the login keychain locked, and agy's login
+// lives there: on a Mac this server must be the one the LaunchAgent starts in the login session
+// (deploy/macos/cloud-claude-tmux.plist, session `keep`). Sessions created in it over ssh can use the
+// keychain. Without it a Mac refuses to start a turn rather than start one that cannot log in.
+export const TASK_TMUX = 'tmux -L cc';
+export const MAC_SERVER_MISSING_EXIT = 3;
+const macGuard = (device) => (device.os !== 'macos' ? ''
+  : `${TASK_TMUX} has-session -t =keep 2>/dev/null || { echo 'No cc tmux in the login session: install deploy/macos/cloud-claude-tmux.plist' >&2; exit ${MAC_SERVER_MISSING_EXIT}; }; `);
+
 function id(sessionId) {
   if (typeof sessionId !== 'string' || !/^[A-Za-z0-9_-]{8}$/.test(sessionId)) throw new Error('unsafe session id');
   return sessionId;
@@ -97,7 +106,7 @@ export function turnScript(session, settings = WORKER_SETTINGS) {
 export function startTurnCommand(device, session, opts = {}) {
   const script = turnScript(session, opts.settings);
   return deviceCommand(device,
-    `${PATH_EXPORT}; d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && { wc -c < "$d/log.ndjson" 2>/dev/null || echo 0; } && tmux new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
+    `${PATH_EXPORT}; ${macGuard(device)}d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && { wc -c < "$d/log.ndjson" 2>/dev/null || echo 0; } && ${TASK_TMUX} new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
     opts);
 }
 
@@ -110,14 +119,14 @@ export function tailCommand(device, sessionId, offset, opts = {}) {
 /** Prints `alive` while the turn's tmux session exists, else `gone`. */
 export function aliveCommand(device, sessionId, opts = {}) {
   return deviceCommand(device,
-    `${PATH_EXPORT}; tmux has-session -t =${tmuxName(sessionId)} 2>/dev/null && echo alive || echo gone`, opts);
+    `${PATH_EXPORT}; ${TASK_TMUX} has-session -t =${tmuxName(sessionId)} 2>/dev/null && echo alive || echo gone`, opts);
 }
 
 export function stopCommand(device, sessionId, opts = {}) {
-  return deviceCommand(device, `${PATH_EXPORT}; tmux kill-session -t =${tmuxName(sessionId)} 2>/dev/null; true`, opts);
+  return deviceCommand(device, `${PATH_EXPORT}; ${TASK_TMUX} kill-session -t =${tmuxName(sessionId)} 2>/dev/null; true`, opts);
 }
 
 export function removeCommand(device, sessionId, opts = {}) {
   return deviceCommand(device,
-    `${PATH_EXPORT}; tmux kill-session -t =${tmuxName(sessionId)} 2>/dev/null; tmux kill-session -t =${taskTerminalName(sessionId)} 2>/dev/null; rm -rf ${dir(sessionId)}`, opts);
+    `${PATH_EXPORT}; ${TASK_TMUX} kill-session -t =${tmuxName(sessionId)} 2>/dev/null; tmux kill-session -t =${taskTerminalName(sessionId)} 2>/dev/null; rm -rf ${dir(sessionId)}`, opts);
 }
