@@ -520,3 +520,29 @@ describe('AgentChat — approvals', () => {
     expect(screen.queryByRole('button', { name: '허용' })).not.toBeInTheDocument();
   });
 });
+
+describe('AgentChat — the keyboard', () => {
+  class FakeVV extends EventTarget { height = 800; offsetTop = 0; }
+  const setup = async (scrollTop: number) => {
+    const vv = new FakeVV();
+    vi.stubGlobal('visualViewport', vv);
+    const { container } = render(<AgentChat sessionId="s1" id="workspace" label="작업 공간" onStatus={() => {}} />);
+    await screen.findByLabelText('Message');
+    const list = container.querySelector('[class*="transcript"]') as HTMLDivElement;
+    Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true });
+    list.scrollTop = scrollTop;
+    const scrollTo = vi.fn();
+    list.scrollTo = scrollTo as unknown as typeof list.scrollTo;
+    list.dispatchEvent(new Event('scroll'));
+    vv.height = 450;
+    act(() => { vv.dispatchEvent(new Event('resize')); });
+    return scrollTo;
+  };
+  it('a chat at the bottom stays at the bottom when the keyboard opens', async () => {
+    expect(await setup(700)).toHaveBeenCalledWith({ top: 1000 });
+  });
+  it('a chat scrolled up is left where it is', async () => {
+    expect(await setup(100)).not.toHaveBeenCalled();
+  });
+});

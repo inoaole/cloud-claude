@@ -1,6 +1,8 @@
 .screen {
   position: fixed;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
   height: var(--vvh, 100dvh);
   display: grid;
   grid-template-rows: auto 1fr;

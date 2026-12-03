@@ -388,6 +388,20 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
 
   useEffect(() => { scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight }); }, [turns]);
 
+  // When the keyboard opens the list gets shorter from the bottom: a chat that was at its end stays there.
+  const atBottom = useRef(true);
+  const onListScroll = () => {
+    const el = scrollRef.current;
+    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const keep = () => { const el = scrollRef.current; if (el && atBottom.current) el.scrollTo?.({ top: el.scrollHeight }); };
+    vv.addEventListener('resize', keep);
+    return () => vv.removeEventListener('resize', keep);
+  }, []);
+
   const send = useCallback((text: string) => {
     const t = text.trim();
     const ws = wsRef.current;
@@ -402,7 +416,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
 
   return (
     <div className={`${styles.chat} ${variant === 'console' ? styles.console : ''}`}>
-      <div className={variant === 'home' ? styles.homeList : styles.transcript} ref={scrollRef}>
+      <div className={variant === 'home' ? styles.homeList : styles.transcript} ref={scrollRef} onScroll={onListScroll}>
         {variant === 'home' ? <HomeTranscript turns={turns} closedText={closedText} /> : <>
         {turns.length === 0 && (
           <p className={styles.empty}>{closedText || `Chatting with your AI on ${label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.`}</p>
