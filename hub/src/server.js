@@ -22,6 +22,8 @@ import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
 import { buildShellCommand, createShellBridge } from './shell.js';
 import { createSessionStore } from './sessions.js';
 import { createAgentWorker } from './worker.js';
+import { createPusher } from './push.js';
+import webpush from 'web-push';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
 import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
@@ -120,12 +122,21 @@ function runOnDevice({ file, args }, stdin) {
   });
 }
 
+let sendPush = null;
+if (config.vapid.publicKey && config.vapid.privateKey) {
+  webpush.setVapidDetails(config.vapid.subject, config.vapid.publicKey, config.vapid.privateKey);
+  sendPush = (subscription, payload) => webpush.sendNotification(subscription, payload, { TTL: 3600 });
+} else {
+  console.warn('[push] VAPID keys are not set — task notifications are off.');
+}
+const pusher = createPusher({ db, send: sendPush, audit });
+
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
 const worker = createAgentWorker({
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
-  notify: () => {},
+  notify: pusher.notify,
   commandOpts: { hubKeyPath: config.hubKeyPath },
 });
 
@@ -306,6 +317,14 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
 // A short-lived, single-use WS token is minted here (authenticated, same-origin cookie)
 // and then presented on the WS query string. WS cookies are CSRF-hijackable, so the token
 // — not the cookie — authorizes the socket, alongside an Origin check (codex hardening).
+// ── Push ─────────────────────────────────────────────────────────────────────
+app.get('/api/push/key', requireAuth, (_req, res) => res.json({ key: config.vapid.publicKey || null }));
+app.post('/api/push/subscribe', requireAuth, (req, res) => {
+  try { pusher.subscribe(req.body); } catch { return res.status(400).json({ error: 'bad_subscription' }); }
+  audit('push_subscribe', {});
+  res.status(204).end();
+});
+
 app.post('/pty/token', requireAuth, (req, res) => {
   const { token, ttl } = issueWsToken(req.sid);
   audit('pty_token_issued');

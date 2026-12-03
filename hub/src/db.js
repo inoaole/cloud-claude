@@ -63,6 +63,11 @@ export function openDb(file) {
       session_id TEXT NOT NULL, seq INTEGER NOT NULL, event TEXT NOT NULL,
       PRIMARY KEY (session_id, seq)
     );
+
+    -- Web push subscriptions (one per phone/browser). keys = JSON {p256dh, auth}.
+    CREATE TABLE IF NOT EXISTS push_subs (
+      endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, created_at INTEGER NOT NULL
+    );
   `);
   return db;
 }

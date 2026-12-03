@@ -146,6 +146,20 @@ export async function killAgentSession(id: string): Promise<void> {
   await apiFetch(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+// ── Push (stage 1: "task finished / failed") ─────────────────────────────────
+/** The hub's VAPID public key, or null when the hub has push turned off. */
+export async function getPushKey(): Promise<string | null> {
+  const res = await apiFetch('/api/push/key');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return typeof body.key === 'string' ? body.key : null;
+}
+
+export async function savePushSubscription(sub: PushSubscriptionJSON): Promise<void> {
+  const res = await apiFetch('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+}
+
 // ── Health ──────────────────────────────────────────────────────────────────
 export type Health = { ok: boolean; version?: string };
 
