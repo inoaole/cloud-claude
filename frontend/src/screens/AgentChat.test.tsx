@@ -314,3 +314,70 @@ describe('AgentChat — the agent keeps working in the background', () => {
     expect(screen.queryByText(/may still be working/)).not.toBeInTheDocument();
   });
 });
+
+describe('AgentChat — coming back to the app', () => {
+  const becomeVisible = async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  };
+
+  it('reopens the socket when the page becomes visible after a close', async () => {
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    const first = lastWs;
+    await act(async () => first!.emitClose(1006));
+    await becomeVisible();
+    expect(lastWs).not.toBe(first);
+  });
+
+  it('two visibility events while reconnecting open one socket', async () => {
+    let made = 0;
+    vi.stubGlobal('WebSocket', class extends FakeWS { constructor() { super(); made += 1; lastWs = this; } });
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    await act(async () => lastWs!.emitClose(1006));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(made).toBe(2);
+  });
+
+  it('does not open a second socket when one is already open', async () => {
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    const first = lastWs;
+    await becomeVisible();
+    expect(lastWs).toBe(first);
+  });
+
+  it('history on a reconnect replaces stale turns instead of being ignored', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await user.type(await screen.findByLabelText('Message'), 'go');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => lastWs!.emitClose(1006));
+    await becomeVisible();
+    await act(async () => lastWs!.emit({
+      type: 'history',
+      running: false,
+      events: [{ type: 'user', text: 'go' }, { type: 'assistant', text: 'done while away' }, { type: 'result', ok: true, ms: 5 }],
+    }));
+    expect(screen.getAllByText('go')).toHaveLength(1);
+    expect(screen.getByText('done while away')).toBeInTheDocument();
+    expect(screen.getByText('Done')).toBeInTheDocument();
+    expect(screen.queryByText(/may still be working/)).not.toBeInTheDocument();
+  });
+
+  it('a busy status ends the refused prompt and says a task is already running', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await user.type(await screen.findByLabelText('Message'), 'again');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => lastWs!.emit({ type: 'status', state: 'busy' }));
+    expect(screen.getByText('A task is already running in this chat.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+  });
+});
+

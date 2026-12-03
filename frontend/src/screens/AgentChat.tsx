@@ -97,10 +97,8 @@ function reducer(turns: Turn[], a: Action): Turn[] {
         ...t, blocks: t.blocks.map((b) => (b.kind === 'tool' && b.id === a.toolId ? { ...b, expanded: !b.expanded } : b)),
       }));
     case 'HYDRATE': {
-      // Only ever fills an empty chat. On a live reconnect (socket dropped, component
-      // still mounted) the turns on screen are already correct, and replaying the
-      // transcript over them would duplicate every turn.
-      if (turns.length > 0) return turns;
+      // The hub's transcript is the truth: it has what happened while this screen was away,
+      // so it replaces the turns on screen (replacing, not appending, is what avoids duplicates).
       let next: Turn[] = [];
       for (const e of a.events) {
         switch (e.type) {
@@ -174,6 +172,7 @@ const TERMINAL_STATUS_TEXT: Record<string, string> = {
   client_too_slow: 'This Agent session stopped because the connection could not keep up.',
   idle_timeout: 'This Agent session closed after 30 minutes of inactivity.',
 };
+const BUSY_TEXT = 'A task is already running in this chat.';
 // A closed socket no longer means a dead Agent: the hub keeps it working and replays the chat.
 const DEFAULT_CLOSE_TEXT = 'Connection closed. The Agent may still be working. Reopen this chat to catch up.';
 const CLOSE_TEXT: Record<number, string> = {
@@ -193,8 +192,11 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
 
   useEffect(() => {
     let disposed = false;
+    let connecting = false; // a token is being fetched; wsRef is still empty
 
     const connect = async () => {
+      if (connecting) return;
+      connecting = true;
       onStatus('connecting'); setReady(false); setClosedText('');
       try {
         const token = await getPtyToken();
@@ -227,6 +229,12 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
             case 'tool_result': dispatch({ type: 'TOOL_RESULT', id: String(m.id), ok: Boolean(m.ok), output: String(m.output ?? '') }); break;
             case 'result': dispatch({ type: 'CLOSE', ok: Boolean(m.ok), ms: (m.ms as number) ?? null, text: m.ok ? null : String(m.text ?? ''), now: Date.now() }); setBusy(false); break;
             case 'status': {
+              if (m.state === 'busy') {
+                // The hub refused this prompt: end the optimistic turn with the reason.
+                dispatch({ type: 'CLOSE', ok: false, ms: null, text: BUSY_TEXT, now: Date.now() });
+                setBusy(false);
+                break;
+              }
               const text = TERMINAL_STATUS_TEXT[String(m.state ?? '')];
               if (text) { ended = text; finalizeActive(text); }
               break;
@@ -248,11 +256,23 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
         ws.onerror = () => { if (!disposed) onStatus('error'); };
       } catch {
         if (!disposed) onStatus('error');
+      } finally {
+        connecting = false;
       }
     };
     connectRef.current = () => { void connect(); };
     void connect();
-    return () => { disposed = true; try { wsRef.current?.close(); } catch { /* noop */ } };
+    // Back from the background: the socket died while the phone slept, so reopen it.
+    // The hub answers with the full history, which catches the chat up.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !wsRef.current && !disposed) void connect();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      try { wsRef.current?.close(); } catch { /* noop */ }
+    };
   }, [id, sessionId, onStatus]);
 
   useEffect(() => { scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight }); }, [turns]);
