@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./AgentSessions', () => ({
-  AgentSessions: () => <div>Agent sessions</div>,
+vi.mock('./DeviceScreen', () => ({
+  DeviceScreen: ({ initialSession }: { initialSession: string | null }) => <div>device screen {initialSession ?? 'new'}</div>,
 }));
 vi.mock('./AgentChat', () => ({ AgentChat: () => <div>Agent chat</div> }));
 vi.mock('./Terminal', () => ({ Terminal: () => <div>Terminal</div> }));
@@ -21,22 +21,7 @@ vi.mock('../lib/api', () => api);
 import { DeviceConsole } from './DeviceConsole';
 
 describe('DeviceConsole', () => {
-  it('announces transient connection status changes politely', () => {
-    render(
-      <MemoryRouter
-        initialEntries={[{ pathname: '/machines/hub', state: { label: 'Hub' } }]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
-        <Routes>
-          <Route path="/machines/:id" element={<DeviceConsole />} />
-        </Routes>
-      </MemoryRouter>,
-    );
 
-    const status = screen.getByRole('status');
-    expect(status).toHaveAttribute('aria-live', 'polite');
-    expect(status).toHaveTextContent('Connecting…');
-  });
 
   it('opens the session named in ?session= directly', async () => {
     api.listAgentSessions.mockResolvedValueOnce([{ id: 'abc12345', deviceId: 'hub', title: 'x', repo: null, status: 'idle', createdAt: 1 }]);
@@ -50,19 +35,10 @@ describe('DeviceConsole', () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(await screen.findByText('Agent chat')).toBeInTheDocument();
+    expect(await screen.findByText('device screen abc12345')).toBeInTheDocument();
   });
 
-  it('offers Agent and Terminal, not Shell', () => {
-    render(
-      <MemoryRouter initialEntries={['/machines/hub']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole('tab', { name: 'Agent' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Terminal' })).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Shell' })).not.toBeInTheDocument();
-  });
+
 });
 
 describe('DeviceConsole — task', () => {
@@ -87,5 +63,18 @@ describe('DeviceConsole — task', () => {
     expect(screen.getByText('Terminal')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '닫기' }));
     expect(screen.getByText('task screen README 다듬기')).toBeInTheDocument();
+  });
+});
+
+describe('DeviceConsole — the workspace', () => {
+  it('without a task, the workspace goes to the code tab', async () => {
+    const { useLocation } = await import('react-router-dom');
+    const Where = () => <div>AT {useLocation().pathname}</div>;
+    render(
+      <MemoryRouter initialEntries={['/machines/workspace']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /><Route path="*" element={<Where />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('AT /code')).toBeInTheDocument();
   });
 });

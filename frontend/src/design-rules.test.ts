@@ -12,7 +12,9 @@ describe('design rules (final review of stage 2)', () => {
   });
 
   it('C3: a chat with no tab dock below it clears the iOS home indicator', () => {
-    expect(read('./screens/DeviceConsole.module.css')).toMatch(/\.chatPad[^{]*\{[^}]*safe-bottom/);
+    for (const f of ['./screens/TaskScreen.module.css', './screens/DeviceScreen.module.css']) {
+      expect(read(f)).toMatch(/\.body[^{]*\{[^}]*safe-bottom/);
+    }
   });
 
   it('I7: losses in the briefing use the down color, the same one 주식 uses', () => {
