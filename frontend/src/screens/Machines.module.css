@@ -1,44 +1,19 @@
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  display: inline-block;
-}
-/* Monochrome + Action Blue only: online = filled accent, offline = hollow muted. */
-.online { background: var(--accent); box-shadow: 0 0 0 3px rgba(0, 102, 204, 0.18); }
-.offline { border: 1.5px solid var(--t3); }
-.disabled { border: 1.5px dashed var(--t3); opacity: 0.6; }
+.hint { text-align: center; color: var(--t3); font-size: 14px; padding: 48px 20px 12px; }
+.center { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 
-.disabledLabel { color: var(--t3); }
-
-.hint {
-  text-align: center;
-  color: var(--t4);
-  font-size: 14px;
-  padding: 48px 20px 12px;
+/* One round pill (DESIGN.md: other tabs get one round action on the right). */
+.pill {
+  height: 34px; padding: 0 14px; border-radius: 17px; border: 0; background: var(--sf); box-shadow: var(--sh-s);
+  font: 600 13.5px var(--ui); color: var(--t1); cursor: pointer;
 }
 
-.center { display: flex; flex-direction: column; align-items: center; }
-
-.retry,
-.recheck {
-  display: block;
-  margin: 8px auto 0;
-  padding: 10px 22px;
-  border: 1px solid var(--hair);
-  border-radius: var(--radius);
-  background: var(--card);
-  color: var(--accent);
-  font-size: 15px;
-  min-height: 44px;
-  cursor: pointer;
+.card { background: var(--card); border-radius: 22px; padding: 2px 14px; box-shadow: var(--sh); }
+.row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px;
+  border: 0; background: none; padding: 8px 0; text-align: left; cursor: pointer;
 }
-.retry:active,
-.recheck:active { background: var(--raised); }
-
-.recheck {
-  margin-top: 22px;
-  background: transparent;
-  border-color: transparent;
-  font-size: 14px;
-}
+.row + .row { border-top: 1px solid var(--hair); }
+.row:disabled { cursor: default; opacity: .6; }
+.x { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.name { font: 600 15.5px var(--ui); color: var(--t1); }
+.sub { font-size: 12.5px; font-weight: 500; color: var(--t3); }

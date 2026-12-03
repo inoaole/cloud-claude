@@ -5,55 +5,21 @@
   top: var(--vvt, 0px);
   height: var(--vvh, 100dvh);
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   background: var(--page);
   overflow: hidden;
 }
 
+/* The terminal, full screen over the task or device: a title and 닫기 above the live pty. */
+.legacy { min-height: 0; display: flex; flex-direction: column; }
 .bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  display: flex; align-items: center; gap: 10px;
   padding: calc(var(--safe-top) + 8px) var(--gutter) 8px;
   border-bottom: 1px solid var(--hair);
 }
-
-.back {
-  flex: none;
-  background: none;
-  border: none;
-  color: var(--accent);
-  font-size: 26px;
-  line-height: 1;
-  min-width: 44px;
-  min-height: 44px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--t1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.status { font-size: 11px; }
-.connecting { color: var(--t3); }
-.reconnecting { color: var(--t3); }
-.connected { color: var(--accent); }
-.error { color: var(--danger); }
-.closed { color: var(--t3); }
-
-.body { min-height: 0; overflow: hidden; }
-
-/* Mockup task detail: .qr .q pills under the header */
-.pills { display: flex; gap: 7px; padding: 8px 14px 0; }
-.pill {
-  height: 34px; padding: 0 13px; border-radius: 17px; border: 0; background: var(--sf); box-shadow: var(--sh-s);
-  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--t1); cursor: pointer;
-}
-.pill svg { width: 16px; height: 16px; }
+.mid { flex: 1; min-width: 0; }
+.title { font-size: 15px; font-weight: 600; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.close { flex: none; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: 600 16px var(--ui); cursor: pointer; }
+.body { flex: 1; min-height: 0; overflow: hidden; }
+.hint { padding: calc(var(--safe-top) + 24px) var(--gutter); font-size: 14px; color: var(--t3); text-align: center; }

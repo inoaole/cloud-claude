@@ -23,6 +23,37 @@ export function headCommand(device, cwd, opts = {}) {
   return deviceCommand(device, `cd ${sq(assertCwd(cwd))} && git rev-parse HEAD`, opts);
 }
 
+export const CHANGED_FILES_CAP = 200;
+
+/** A task's changed files since its base, for the "바뀐 파일 보기" sheet. Prints the total count, then
+    at most CHANGED_FILES_CAP lines of `ins<TAB>del<TAB>path` (numstat; new untracked files count their
+    lines as added, binary ones print `-`). Read-only: nothing in the folder is staged or written. */
+export function changedFilesCommand(device, cwd, baseSha, opts = {}) {
+  return deviceCommand(device, [
+    `cd ${sq(assertCwd(cwd))} || exit 3`,
+    `t=$(git -c core.quotePath=false diff --numstat ${sq(assertSha(baseSha))}) || exit 4`,
+    'u=$(git -c core.quotePath=false ls-files --others --exclude-standard) || exit 4',
+    'echo $(( $(printf "%s" "$t" | grep -c .) + $(printf "%s" "$u" | grep -c .) ))',
+    `{ printf '%s\n' "$t"; printf '%s\n' "$u" | head -${CHANGED_FILES_CAP} | while IFS= read -r f; do`
+      + ` [ -n "$f" ] || continue;`
+      + ` if [ ! -s "$f" ]; then printf '0\t0\t%s\n' "$f";`
+      + ` elif grep -Iq . "$f"; then printf '%s\t0\t%s\n' "$(wc -l < "$f" | tr -d ' ')" "$f";`
+      + ` else printf -- '-\t-\t%s\n' "$f"; fi; done; } | grep . | head -${CHANGED_FILES_CAP}`,
+  ].join('\n'), opts);
+}
+
+/** `{total, files: [{path, ins, del}]}` from changedFilesCommand's output; `-` (binary) reads as null. */
+export function parseChangedFiles(stdout) {
+  const [first, ...rest] = String(stdout ?? '').split('\n');
+  const files = [];
+  for (const line of rest) {
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
+    if (m) files.push({ path: m[3], ins: m[1] === '-' ? null : Number(m[1]), del: m[2] === '-' ? null : Number(m[2]) });
+  }
+  const total = Number.parseInt(first, 10);
+  return { total: Number.isInteger(total) ? Math.max(total, files.length) : files.length, files };
+}
+
 /** Five lines: HEAD, branch ('' when detached), origin's copy of the branch ('' when none),
     'origin' when that remote exists, and `git diff --shortstat <base>` ('' without a base). */
 export function afterTurnCommand(device, cwd, baseSha, opts = {}) {

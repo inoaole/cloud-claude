@@ -38,11 +38,11 @@ afterEach(() => vi.unstubAllGlobals());
 describe('AgentChat', () => {
   it('runs a turn: streams assistant text, shows a tool chip + result, closes with a summary', async () => {
     const user = userEvent.setup();
-    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    const input = await screen.findByLabelText('Message');
+    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} steps />);
+    const input = await screen.findByLabelText('메시지');
 
     await user.type(input, 'fix the bug');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(JSON.parse(lastWs!.sent.at(-1)!)).toMatchObject({ type: 'user', text: 'fix the bug' });
     expect(screen.getByText('fix the bug')).toBeInTheDocument();
 
@@ -55,101 +55,98 @@ describe('AgentChat', () => {
     });
 
     expect(screen.getByText('Looking…')).toBeInTheDocument();
-    expect(screen.getByText('Bash')).toBeInTheDocument();
-    expect(screen.getByText('npm test')).toBeInTheDocument();
-    expect(screen.getByText('Done')).toBeInTheDocument();
-    expect(screen.getByText('Ran 1')).toBeInTheDocument();
-    expect(screen.getByText('~2.4s')).toBeInTheDocument();
+    expect(screen.getByText('명령 실행 · npm test')).toBeInTheDocument();
+    expect(screen.queryByText(/^실패했어요/)).toBeNull();
+    expect(screen.queryByLabelText('일하는 중')).toBeNull();
   });
 
   it('surfaces the error text on a failed turn (e.g. claude not authenticated)', async () => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'hi');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'hi');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     await act(async () => {
       lastWs!.emit({ type: 'result', ok: false, ms: 800, text: 'Failed to authenticate. API Error: 401' });
     });
-    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText(/^실패했어요/)).toBeInTheDocument();
     expect(screen.getByText(/Failed to authenticate/)).toBeInTheDocument();
   });
 
   it('shows Stop while running and sends a stop message', async () => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'go');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'go');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
-    const stopBtn = await screen.findByRole('button', { name: 'Stop' });
+    const stopBtn = await screen.findByRole('button', { name: '멈추기' });
     await user.click(stopBtn);
     expect(JSON.parse(lastWs!.sent.at(-1)!)).toEqual({ type: 'stop' });
-    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(screen.getByText('멈췄어요')).toBeInTheDocument();
   });
 
-  it('expands a tool chip to show input + output on tap', async () => {
+  it('expands a step to show its output on tap', async () => {
     const user = userEvent.setup();
-    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'go');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} steps />);
+    await user.type(await screen.findByLabelText('메시지'), 'go');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     await act(async () => {
       lastWs!.emit({ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/a/auth.ts' } });
       lastWs!.emit({ type: 'tool_result', id: 't1', ok: true, output: 'FILE BODY' });
     });
-    // collapsed: target shows basename
-    expect(screen.getByText('auth.ts')).toBeInTheDocument();
-    await user.click(screen.getByText('Read'));
+    // collapsed: the Korean line with the file's name
+    await user.click(screen.getByText('auth.ts 읽음'));
     expect(screen.getByText(/FILE BODY/)).toBeInTheDocument();
   });
 
   it.each([
-    ['output_limit', 'This Agent session reached its output limit.'],
-    ['client_too_slow', 'This Agent session stopped because the connection could not keep up.'],
-    ['idle_timeout', 'This Agent session closed after 30 minutes of inactivity.'],
+    ['output_limit', '이 대화가 출력 한도에 닿았어요.'],
+    ['client_too_slow', '연결이 따라오지 못해서 이 대화를 멈췄어요.'],
+    ['idle_timeout', '30분 동안 아무 일이 없어서 이 대화를 닫았어요.'],
   ])('finalizes a running turn with fixed local copy for %s', async (state, localText) => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'work');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'work');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
     await act(async () => lastWs!.emit({ type: 'status', state, text: 'untrusted server text' }));
 
-    expect(screen.getByText('Failed')).toBeInTheDocument();
-    expect(screen.getByText(localText)).toBeInTheDocument();
+    expect(screen.getByText(/^실패했어요/)).toBeInTheDocument();
+    expect(screen.getByText(`실패했어요 · ${localText}`)).toBeInTheDocument();
     expect(screen.queryByText('untrusted server text')).not.toBeInTheDocument();
     expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText('Message'), 'again');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await user.type(screen.getByLabelText('메시지'), 'again');
+    expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
   });
 
   it('finalizes an active turn on process exit before socket close', async () => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'work');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'work');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
     await act(async () => lastWs!.emit({ type: 'exit', code: 1, text: 'untrusted' }));
 
-    expect(screen.getByText('Failed')).toBeInTheDocument();
-    expect(screen.getByText('The Agent process exited.')).toBeInTheDocument();
+    expect(screen.getByText(/^실패했어요/)).toBeInTheDocument();
+    expect(screen.getByText(/작업 프로그램이 끝났어요/)).toBeInTheDocument();
     expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText('Message'), 'again');
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await user.type(screen.getByLabelText('메시지'), 'again');
+    expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
   });
 
   it('finalizes an active turn on socket close without overwriting a completed result', async () => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'first');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'first');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     await act(async () => lastWs!.emit({ type: 'result', ok: true, ms: 1 }));
     await act(async () => lastWs!.emitClose());
-    expect(screen.getByText('Done')).toBeInTheDocument();
+    expect(screen.queryByText(/^실패했어요/)).toBeNull();
 
     render(<AgentChat sessionId="s2" id="d" label="D" onStatus={() => {}} />);
-    await user.type((await screen.findAllByLabelText('Message'))[1], 'second');
-    await user.click(screen.getAllByRole('button', { name: 'Send' })[1]);
+    await user.type((await screen.findAllByLabelText('메시지'))[1], 'second');
+    await user.click(screen.getAllByRole('button', { name: '보내기' })[1]);
     await act(async () => lastWs!.emitClose());
-    expect(screen.getByText(/The Agent may still be working\. Reopen this chat/)).toBeInTheDocument();
+    expect(screen.getAllByText(/작업은 계속될 수 있어요/)[0]).toBeInTheDocument();
     expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
   });
 });
@@ -157,7 +154,7 @@ describe('AgentChat', () => {
 describe('AgentChat — resuming after leaving the app', () => {
   it("a workspace task's preparation notes show in its chat, replayed and live", async () => {
     render(<AgentChat sessionId="s1" id="workspace" label="작업 공간" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    await screen.findByLabelText('메시지');
     act(() => { lastWs!.emit({ type: 'history', events: [{ type: 'note', text: '저장소를 받는 중이에요.', at: 1 }] }); });
     act(() => { lastWs!.emit({ type: 'note', text: '작업을 시작했어요.', at: 2 }); });
     expect(screen.getByText('저장소를 받는 중이에요.')).toBeInTheDocument();
@@ -167,8 +164,8 @@ describe('AgentChat — resuming after leaving the app', () => {
   it('rebuilds the chat from the hub transcript on reattach', async () => {
     // The bug: the transcript lived only in component state and the hub kept
     // nothing, so remounting showed an empty chat with no way to ask for history.
-    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} steps />);
+    await screen.findByLabelText('메시지');
 
     act(() => {
       lastWs!.emit({
@@ -185,14 +182,13 @@ describe('AgentChat — resuming after leaving the app', () => {
 
     expect(screen.getByText('run the tests')).toBeInTheDocument();
     expect(screen.getByText('All 12 tests pass.')).toBeInTheDocument();
-    expect(screen.getByText('Bash')).toBeInTheDocument();
-    expect(screen.getByText('Done')).toBeInTheDocument();
-    expect(screen.getByText('~4.2s')).toBeInTheDocument();
+    expect(screen.getByText('명령 실행 · npm test')).toBeInTheDocument();
+    expect(screen.queryByText(/^실패했어요/)).toBeNull();
   });
 
   it('replays multiple turns in order', async () => {
     render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    await screen.findByLabelText('메시지');
 
     act(() => {
       lastWs!.emit({
@@ -215,7 +211,7 @@ describe('AgentChat — resuming after leaving the app', () => {
 
   it('a turn still running when the app closed shows Stopped, not a live spinner', async () => {
     render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    await screen.findByLabelText('메시지');
 
     act(() => {
       lastWs!.emit({
@@ -225,19 +221,19 @@ describe('AgentChat — resuming after leaving the app', () => {
       });
     });
 
-    expect(screen.getByText('Stopped')).toBeInTheDocument();
-    expect(screen.queryByText('AI is working…')).not.toBeInTheDocument();
+    expect(screen.getByText('멈췄어요')).toBeInTheDocument();
+    expect(screen.queryByLabelText('일하는 중')).not.toBeInTheDocument();
   });
 
   it('history does not duplicate turns already on screen', async () => {
     // A live reconnect (socket dropped, component still mounted) replays the same
     // transcript. Folding it in again would double every turn.
     const user = userEvent.setup();
-    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    const input = await screen.findByLabelText('Message');
+    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} steps />);
+    const input = await screen.findByLabelText('메시지');
 
     await user.type(input, 'only once');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: '보내기' }));
 
     act(() => {
       lastWs!.emit({ type: 'history', events: [{ type: 'user', text: 'only once' }] });
@@ -250,7 +246,7 @@ describe('AgentChat — resuming after leaving the app', () => {
     // Every non-START action targeted turns[last]; with turns empty, map over [] threw
     // the event away. Mid-flight output after a reattach vanished silently.
     render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    await screen.findByLabelText('메시지');
 
     act(() => { lastWs!.emit({ type: 'assistant', text: 'orphaned but visible' }); });
 
@@ -263,7 +259,7 @@ describe('AgentChat — the agent keeps working in the background', () => {
     // The child now survives a detach, so an open turn is usually still working.
     // Calling that Stopped would be a lie and would invite a prompt on top of it.
     render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    await screen.findByLabelText('메시지');
 
     act(() => {
       lastWs!.emit({
@@ -273,13 +269,13 @@ describe('AgentChat — the agent keeps working in the background', () => {
       });
     });
 
-    expect(screen.getByText('AI is working…')).toBeInTheDocument();
-    expect(screen.queryByText('Stopped')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('일하는 중')).toBeInTheDocument();
+    expect(screen.queryByText('멈췄어요')).not.toBeInTheDocument();
   });
 
   it('work done while away is visible on return, and the turn closes normally', async () => {
-    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    render(<AgentChat sessionId="s1" id="macbook-pro" label="MacBook Pro" onStatus={() => {}} steps />);
+    await screen.findByLabelText('메시지');
 
     act(() => {
       lastWs!.emit({
@@ -292,38 +288,38 @@ describe('AgentChat — the agent keeps working in the background', () => {
         running: true,
       });
     });
-    expect(screen.getByText('Edit')).toBeInTheDocument();       // happened while away
-    expect(screen.getByText('AI is working…')).toBeInTheDocument();
+    expect(screen.getByText('parse.ts 고침')).toBeInTheDocument(); // happened while away
+    expect(screen.getByLabelText('일하는 중')).toBeInTheDocument();
 
     act(() => { lastWs!.emit({ type: 'result', ok: true, ms: 61000 }); });
-    expect(screen.getByText('Done')).toBeInTheDocument();
-    expect(screen.getByText('~61.0s')).toBeInTheDocument();
+    expect(screen.queryByLabelText('일하는 중')).toBeNull();
+    expect(screen.queryByText(/^실패했어요/)).toBeNull();
   });
 
   it('a socket close on an empty chat says so without inventing a turn', async () => {
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     await act(async () => lastWs!.emitClose());
-    expect(screen.getByText(/The Agent may still be working\. Reopen this chat/)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Connection closed')).toBeInTheDocument();
+    expect(screen.getAllByText(/작업은 계속될 수 있어요/)[0]).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('연결이 끊겼어요')).toBeInTheDocument();
     expect(screen.queryByText('(earlier)')).not.toBeInTheDocument();
-    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^실패했어요/)).not.toBeInTheDocument();
   });
 
   it('a session refused at the hub limit (4006) names the limit', async () => {
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     await act(async () => lastWs!.emitClose(4006));
-    expect(screen.getByText(/hub is at its Agent session limit/)).toBeInTheDocument();
+    expect(screen.getByText(/대화 수가 가득 찼어요/)).toBeInTheDocument();
   });
 
   it('a close after the Agent exited keeps the exit reason, not "may still be working"', async () => {
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     await act(async () => lastWs!.emit({ type: 'exit', code: 0 }));
     await act(async () => lastWs!.emitClose(1000));
-    expect(screen.getByText('The Agent process exited.')).toBeInTheDocument();
-    expect(screen.queryByText(/may still be working/)).not.toBeInTheDocument();
+    expect(screen.getByText(/작업 프로그램이 끝났어요/)).toBeInTheDocument();
+    expect(screen.queryByText(/작업은 계속될 수 있어요/)).not.toBeInTheDocument();
   });
 });
 
@@ -335,7 +331,7 @@ describe('AgentChat — coming back to the app', () => {
 
   it('reopens the socket when the page becomes visible after a close', async () => {
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     const first = lastWs;
     await act(async () => first!.emitClose(1006));
     await becomeVisible();
@@ -346,7 +342,7 @@ describe('AgentChat — coming back to the app', () => {
     let made = 0;
     vi.stubGlobal('WebSocket', class extends FakeWS { constructor() { super(); made += 1; lastWs = this; } });
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     await act(async () => lastWs!.emitClose(1006));
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     await act(async () => {
@@ -358,7 +354,7 @@ describe('AgentChat — coming back to the app', () => {
 
   it('replaces a socket that still looks open when the page becomes visible (iOS keeps dead ones OPEN)', async () => {
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     const first = lastWs!;
     await becomeVisible();
     expect(lastWs).not.toBe(first);
@@ -368,8 +364,8 @@ describe('AgentChat — coming back to the app', () => {
   it('history on a reconnect replaces stale turns instead of being ignored', async () => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'go');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'go');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     await act(async () => lastWs!.emitClose(1006));
     await becomeVisible();
     await act(async () => lastWs!.emit({
@@ -379,25 +375,25 @@ describe('AgentChat — coming back to the app', () => {
     }));
     expect(screen.getAllByText('go')).toHaveLength(1);
     expect(screen.getByText('done while away')).toBeInTheDocument();
-    expect(screen.getByText('Done')).toBeInTheDocument();
-    expect(screen.queryByText(/may still be working/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^실패했어요/)).toBeNull();
+    expect(screen.queryByText(/작업은 계속될 수 있어요/)).not.toBeInTheDocument();
   });
 
   it('a busy status ends the refused prompt and says a task is already running', async () => {
     const user = userEvent.setup();
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('Message'), 'again');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.type(await screen.findByLabelText('메시지'), 'again');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
     await act(async () => lastWs!.emit({ type: 'status', state: 'busy' }));
-    expect(screen.getByText('A task is already running in this chat.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    expect(screen.getByText(/이미 하고 있는 일이 있어요/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '멈추기' })).not.toBeInTheDocument();
   });
 });
 
 describe('AgentChat — home variant', () => {
   it('my message is a pale blue bubble on the right, the reply a gray one on the left', async () => {
     const user = userEvent.setup();
-    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
     await user.type(await screen.findByLabelText('메시지'), '안녕');
     await user.click(screen.getByRole('button', { name: '보내기' }));
     await act(async () => lastWs!.emit({ type: 'assistant', text: '반가워요' }));
@@ -406,14 +402,14 @@ describe('AgentChat — home variant', () => {
   });
 
   it('an empty home chat greets first', async () => {
-    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
     expect(await screen.findByText('무엇을 도와드릴까요?')).toBeInTheDocument();
   });
 
   it('reports busy to the screen around it', async () => {
     const onBusy = vi.fn();
     const user = userEvent.setup();
-    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" onBusy={onBusy} />);
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} onBusy={onBusy} />);
     await user.type(await screen.findByLabelText('메시지'), 'go');
     await user.click(screen.getByRole('button', { name: '보내기' }));
     expect(onBusy).toHaveBeenLastCalledWith(true);
@@ -422,7 +418,7 @@ describe('AgentChat — home variant', () => {
   });
 
   const homeWith = async (events: unknown[]) => {
-    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
     await screen.findByLabelText('메시지');
     await act(async () => lastWs!.emit({ type: 'history', events, running: false }));
   };
@@ -482,7 +478,7 @@ describe('AgentChat — home variant', () => {
 describe('AgentChat — final review fixes', () => {
   it('C1: a parent re-render with a new onStatus does not reopen the socket', async () => {
     const { rerender } = render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await screen.findByPlaceholderText('Message AI…');
+    await screen.findByPlaceholderText('메시지');
     const first = lastWs;
     rerender(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
     await act(async () => {});
@@ -494,7 +490,7 @@ describe('AgentChat — approvals', () => {
   const approval = { type: 'approval', id: 'ap1', repo: 'api-server', branch: 'fix/login', device: 'mac', command: 'git push origin fix/login', at: Date.now() };
 
   it('an approval event renders a card in the home chat; approval_update changes its status', async () => {
-    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
     await screen.findByLabelText('메시지');
     await act(async () => lastWs!.emit({ type: 'history', events: [], running: false }));
     await act(async () => lastWs!.emit(approval));
@@ -504,18 +500,18 @@ describe('AgentChat — approvals', () => {
     expect(screen.getByText('올렸어요')).toBeInTheDocument();
   });
 
-  it('a task chat shows the card too, without a You header', async () => {
+  it('a task chat shows the card too, and the prompt once', async () => {
     render(<AgentChat sessionId="s1" id="mac" label="mac" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
+    await screen.findByLabelText('메시지');
     await act(async () => lastWs!.emit({ type: 'history', events: [
       { type: 'user', text: 'fix it' }, { type: 'assistant', text: '고쳤어요.' }, { type: 'result', ok: true, ms: 5 }, approval,
     ], running: false }));
     expect(screen.getByText('api-server에 올리기')).toBeInTheDocument();
-    expect(screen.getAllByText('You')).toHaveLength(1);
+    expect(screen.getAllByText('fix it')).toHaveLength(1);
   });
 
   it('hydrate folds approval_update into the card', async () => {
-    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
     await screen.findByLabelText('메시지');
     await act(async () => lastWs!.emit({ type: 'history', events: [approval, { type: 'approval_update', id: 'ap1', status: 'denied', output: null }], running: false }));
     expect(screen.getByText('거절했어요')).toBeInTheDocument();
@@ -529,8 +525,8 @@ describe('AgentChat — the keyboard', () => {
     const vv = new FakeVV();
     vi.stubGlobal('visualViewport', vv);
     const { container } = render(<AgentChat sessionId="s1" id="workspace" label="작업 공간" onStatus={() => {}} />);
-    await screen.findByLabelText('Message');
-    const list = container.querySelector('[class*="transcript"]') as HTMLDivElement;
+    await screen.findByLabelText('메시지');
+    const list = container.querySelector('[class*="homeList"]') as HTMLDivElement;
     Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true });
     Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true });
     list.scrollTop = scrollTop;
@@ -561,13 +557,71 @@ describe('AgentChat — the keyboard, inside a pinned screen', () => {
     const vv = new FakeVV();
     vi.stubGlobal('visualViewport', vv);
     const { container, getByTestId } = render(<Screen />);
-    await screen.findByLabelText('Message');
-    const list = container.querySelector('[class*="transcript"]') as HTMLDivElement;
+    await screen.findByLabelText('메시지');
+    const list = container.querySelector('[class*="homeList"]') as HTMLDivElement;
     const seen: string[] = [];
     list.scrollTo = (() => { seen.push(getByTestId('screen').style.getPropertyValue('--vvh')); }) as unknown as typeof list.scrollTo;
     vv.height = 450;
     act(() => { vv.dispatchEvent(new Event('resize')); });
     await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
     expect(seen).toEqual(['450px']);
+  });
+});
+
+describe('AgentChat — one Companion chat (0.16.0)', () => {
+  const at = new Date(2026, 11, 3, 23, 41).getTime();
+  const turn = (withAt: boolean) => [
+    { type: 'user', text: 'README 다듬어 줘' },
+    { type: 'tool_use', id: 't1', name: 'read_file', input: { Path: '/w/README.md' }, ...(withAt ? { at } : {}) },
+    { type: 'tool_result', id: 't1', ok: true, output: '# golf-ai' },
+    { type: 'assistant', text: '정리했어요.' },
+    { type: 'result', ok: true, ms: 4200 },
+  ];
+  const open = async (props: Partial<Parameters<typeof AgentChat>[0]> = {}) => {
+    render(<AgentChat sessionId="s1" id="workspace" label="작업 공간" onStatus={() => {}} {...props} />);
+    await screen.findByLabelText('메시지');
+  };
+
+  it('with steps, a turn’s tools are Korean lines with their time; no Done or tool chips', async () => {
+    await open({ steps: true });
+    act(() => { lastWs!.emit({ type: 'history', events: turn(true) }); });
+    expect(screen.getByText('README.md 읽음')).toBeInTheDocument();
+    expect(screen.getByText('23:41')).toBeInTheDocument();
+    expect(screen.getByText('정리했어요.')).toBeInTheDocument();
+    expect(screen.queryByText(/You|Done|Failed|Stopped|Message AI/)).toBeNull();
+  });
+
+  it('old transcripts without times still show their steps', async () => {
+    await open({ steps: true });
+    act(() => { lastWs!.emit({ type: 'history', events: turn(false) }); });
+    expect(screen.getByText('README.md 읽음')).toBeInTheDocument();
+    expect(screen.queryByText(/^\d\d:\d\d$/)).toBeNull();
+  });
+
+  it('tapping a step shows its output', async () => {
+    const user = userEvent.setup();
+    await open({ steps: true });
+    act(() => { lastWs!.emit({ type: 'history', events: turn(true) }); });
+    await user.click(screen.getByRole('button', { name: /README.md 읽음/ }));
+    expect(screen.getByText('# golf-ai')).toBeInTheDocument();
+  });
+
+  it('the avatar speaks beside the assistant bubble', async () => {
+    await open({ avatar: { kind: 'acorn', color: 'natural' } });
+    act(() => { lastWs!.emit({ type: 'history', events: turn(true) }); });
+    expect(document.querySelector('svg[data-kind="acorn"]')).not.toBeNull();
+  });
+
+  it('a refused message says so in Korean', async () => {
+    const user = userEvent.setup();
+    await open();
+    await user.type(screen.getByLabelText('메시지'), 'hi{Enter}');
+    act(() => { lastWs!.emit({ type: 'status', state: 'busy' }); });
+    expect(screen.getByText(/이미 하고 있는 일이 있어요/)).toBeInTheDocument();
+  });
+
+  it('takes a placeholder', async () => {
+    await open({ placeholder: '이 작업에 한마디' });
+    expect(screen.getByPlaceholderText('이 작업에 한마디')).toBeInTheDocument();
   });
 });

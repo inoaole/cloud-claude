@@ -181,7 +181,7 @@ test('a line split across two chunks, with multibyte text, is read once and coun
   const bytes = Buffer.from(line);
   h.tail.stdout.emit('data', bytes.subarray(0, 40));
   h.tail.stdout.emit('data', bytes.subarray(40));
-  assert.deepEqual(ws.sent.slice(1), [{ type: 'assistant', text: '안녕하세요' }]);
+  assert.deepEqual(ws.sent.slice(1), [{ type: 'assistant', text: '안녕하세요', at: h.clock.nowMs }]);
   assert.equal(h.store.get(h.session.id).logOffset, bytes.length);
 });
 
@@ -494,4 +494,14 @@ test('Final: a turn the hub starts (a new task) shows in an already open chat, a
   h.worker.attach(ws, h.device, h.store.get(h.session.id));
   assert.equal(h.worker.send(h.device, h.session.id, 'first'), true);
   assert.deepEqual(ws.sent.at(-1), { type: 'history', events: [{ type: 'user', text: 'first', at: 1000 }], running: true });
+});
+
+test('stored turn events carry the time the hub saw them', async () => {
+  const h = harness();
+  await started(h);
+  h.clock.nowMs = 5000;
+  h.tail.feed(step(0, 'DONE', 'hi') + result('hi'));
+  const after = h.store.read(h.session.id).slice(1);
+  assert.ok(after.length >= 2);
+  for (const e of after) assert.equal(e.at, 5000, e.type);
 });

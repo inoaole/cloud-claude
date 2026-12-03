@@ -176,6 +176,10 @@ Once, on the hub as `ubuntu`, after deploying 0.15.0 (the script arrives with it
    back. Check with `sudo -n -u ccworker -H bash -lc 'agy usage'`.
 4. Add the device to `devices.json`:
    `{ "id": "workspace", "label": "작업 공간", "role": "hub", "runAs": "ccworker", "os": "linux", "agentProvider": "gemini" }`
+   0.16.0: a device entry may carry its worker's character, for example
+   `"character": { "kind": "acorn", "color": "natural" }` on `workspace` and
+   `"character": { "kind": "cloud", "color": "natural" }` on `macbook-pro`
+   (kinds `acorn`, `cloud`, `bean`; colors `natural`, `steel`, or the five assistant colors).
 5. Restart the hub (`sudo systemctl restart cloud-claude-hub`) for the new `.env` value. 새 작업 then
    lists the repos the token may push to; the hub also refuses any other repo.
 

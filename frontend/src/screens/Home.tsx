@@ -97,7 +97,6 @@ export function Home() {
           sessionId={session.id}
           label={name}
           onStatus={setConn}
-          variant="home"
           onBusy={onBusy}
         />
       )}
