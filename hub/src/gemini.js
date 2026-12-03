@@ -65,6 +65,10 @@ export function createGeminiMapper() {
       if (s.state === 'DONE') {
         out.push({ type: 'tool_result', id, ok: !info.error, output: asText(info.error) || asText(info.output) });
         state.done = true;
+      } else if (s.state === 'ERROR') {
+        // A failed tool (an MCP result with isError, a refused command) ends here, not at the turn's end.
+        out.push({ type: 'tool_result', id, ok: false, output: asText(info.output) || asText(info.error) });
+        state.done = true;
       }
     }
     return out;

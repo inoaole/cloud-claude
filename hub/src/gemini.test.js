@@ -75,3 +75,14 @@ test('a turn that ended on a refused action says so instead of finishing empty',
     text: 'Blocked: this needs a command that is not allowed yet. Only read-only commands can run for now.',
   });
 });
+
+test('an ERROR tool step ends the tool as failed', () => {
+  const map = agent.createEventMapper('gemini');
+  const parameters = { ServerName: 'hub', ToolName: 'device_git', Arguments: { device: 'mini', path: '~/api' } };
+  const tool = (over) => step({ step_index: 4, step_type: 'tool', tool_name: 'call_mcp_tool', ...over });
+  assert.deepEqual(map(tool({ state: 'ACTIVE', tool_info: { name: 'call_mcp_tool', parameters } })),
+    [{ type: 'tool_use', id: 'agy-4', name: 'call_mcp_tool', input: parameters }]);
+  assert.deepEqual(map(tool({ state: 'ERROR', tool_info: { parameters, output: 'Could not reach mini', error: { type: 'TOOL_ERROR', message: 'Could not reach mini' } } })),
+    [{ type: 'tool_result', id: 'agy-4', ok: false, output: 'Could not reach mini' }]);
+  assert.equal(map(result()).filter((e) => e.type === 'tool_result').length, 0);
+});
