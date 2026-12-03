@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,9 +12,10 @@ const chat = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }
 vi.mock('./AgentChat', () => ({ AgentChat: (p: Record<string, unknown>) => { chat.props = p; return <div>ask chat {String(p.sessionId)}</div>; } }));
 import { AskScreen } from './AskScreen';
 
+const Probe = () => { const l = useLocation(); return <div>{`LOC ${l.search || '-'} ${l.state == null ? 'none' : 'some'}`}</div>; };
 const show = (entry: string | { pathname: string; search?: string; state?: unknown }) => render(
   <MemoryRouter initialEntries={[entry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <Routes><Route path="/stocks/:symbol/ask" element={<AskScreen />} /></Routes>
+    <Routes><Route path="/stocks/:symbol/ask" element={<><AskScreen /><Probe /></>} /></Routes>
   </MemoryRouter>,
 );
 
@@ -56,4 +57,11 @@ describe('AskScreen', () => {
     expect(screen.getByText('~ 뉴스 1건과 토스 시세로 요약했어요.')).toBeInTheDocument();
     expect(renderAssistant('그냥 답이에요.')).toBeNull();
   });
+
+  it('Final: after asking, the opening question is cleared so back or reload does not ask again', async () => {
+    show(`/stocks/find/ask?q=${encodeURIComponent('어떤회사')}`);
+    await screen.findByText('ask chat k1');
+    expect(await screen.findByText('LOC - none')).toBeInTheDocument();
+  });
 });
+

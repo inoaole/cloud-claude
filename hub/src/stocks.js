@@ -3,7 +3,8 @@
 // (Toss sends 0.081 for 8.1%, checked live 2026-12-04).
 import { num } from './toss.js';
 
-const PERIODS = { '1w': 7, '1m': 31, '3m': 93, '1y': 365 };
+// Daily candles are trading days, about 21 a month (Final review I2).
+const PERIODS = { '1w': 5, '1m': 21, '3m': 63, '1y': 252 };
 const TICKER = /^[A-Za-z.]{1,6}$/;
 const usdKrw = async (toss) => num((await toss.get('/api/v1/exchange-rate', { baseCurrency: 'USD', quoteCurrency: 'KRW' }))?.rate);
 const both = (o) => ({ krw: num(o?.krw), usd: num(o?.usd) });
@@ -42,9 +43,20 @@ export async function overview(toss, briefing) {
   };
 }
 
+// Toss gives at most 200 candles per call (checked live: 252 → 400); older ones come with `before`.
+const PAGE = 200;
 const dailyCloses = async (toss, sym, count) => {
-  const r = await toss.get('/api/v1/candles', { symbol: sym, interval: '1d', count: String(count) });
-  return (r?.candles ?? []).map((c) => ({ t: String(c.timestamp).slice(0, 10), close: num(c.closePrice) }))
+  const rows = [];
+  let before = null;
+  while (rows.length < count) {
+    const params = { symbol: sym, interval: '1d', count: String(Math.min(PAGE, count - rows.length)), ...(before ? { before } : {}) };
+    const r = await toss.get('/api/v1/candles', params);
+    const page = r?.candles ?? [];
+    rows.push(...page);
+    if (page.length === 0 || !r?.nextBefore || rows.length >= count) break;
+    before = r.nextBefore;
+  }
+  return rows.map((c) => ({ t: String(c.timestamp).slice(0, 10), close: num(c.closePrice) }))
     .filter((p) => p.close != null).reverse(); // Toss sends newest first
 };
 

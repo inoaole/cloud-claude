@@ -27,3 +27,44 @@ test('facts read plainly, with unknowns said as unknown', () => {
   assert.match(f, /오늘 변동: 모름/);
   assert.match(f, /보유: 없음/);
 });
+
+import { openDb } from './db.js';
+import { createSessionStore } from './sessions.js';
+import { beginAsk } from './stock-ask.js';
+
+const WS = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
+function askHarness(send = () => true) {
+  const store = createSessionStore(openDb(':memory:'));
+  let n = 0;
+  const go = (over = {}) => beginAsk({ store, ws: WS, title: 'NVDA 묻기', fresh: false, now: 1000, model: 'm', newDir: () => `/home/ccworker/ask/d${(n += 1)}`, send, ...over });
+  return { store, go };
+}
+
+test('Final: two asks at once give one ask and one busy, with nothing left starting', () => {
+  const sent = [];
+  const h = askHarness((s) => { sent.push(s.id); h.store.setStatus(s.id, 'running'); return true; });
+  const a = h.go();
+  const b = h.go({ title: '종목 찾기' });
+  assert.ok(a.session);
+  assert.equal(b.busy, true);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(h.store.list().map((s) => s.status), ['running']);
+});
+
+test('Final: a refused send never leaves a new ask starting; a stock ask asks for no push', () => {
+  const h = askHarness(() => false);
+  const r = h.go();
+  assert.equal(r.busy, true);
+  const [s] = h.store.list();
+  assert.equal(s.status, 'error');
+  assert.equal(s.askPush, false);
+  assert.equal(r.cleanup, s.cwd); // the folder to remove
+});
+
+test('an ask in the last 6 hours is continued; fresh or older starts another', () => {
+  const h = askHarness((s) => { h.store.update(s.id, { status: 'idle', turnStartedAt: 1000 }); return true; });
+  const a = h.go();
+  assert.equal(h.go({ now: 1000 + 3600_000 }).session.id, a.session.id);
+  assert.notEqual(h.go({ now: 1000 + 3600_000, fresh: true }).session.id, a.session.id);
+  assert.notEqual(h.go({ now: 1000 + 7 * 3600_000 }).session.id, a.session.id);
+});

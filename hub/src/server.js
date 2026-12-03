@@ -30,7 +30,7 @@ import { createApprovals, headCommand, changedFilesCommand, parseChangedFiles } 
 import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush, prepareTask } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { createToss } from './toss.js';
-import { stockPrompt } from './stock-ask.js';
+import { stockPrompt, beginAsk } from './stock-ask.js';
 import { overview as stocksOverview, chart as stocksChart, search as stocksSearch, symbol as stocksSymbol } from './stocks.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
@@ -52,6 +52,8 @@ const me = createMe(db);
 for (const s of store.list()) {
   if (s.provider !== 'gemini' && ['starting', 'running', 'idle'].includes(s.status)) store.setStatus(s.id, 'exited');
   // A workspace task whose preparation the restart cut off would hold the workspace forever.
+  // A stock ask cut off before its turn started would hold the workspace forever (0.17.0, C1).
+  if (s.kind === 'stock' && s.status === 'starting') store.setStatus(s.id, 'error');
   if (s.repo && !s.baseSha && s.status === 'starting') {
     store.setStatus(s.id, 'error');
     store.append(s.id, { type: 'note', text: '허브가 다시 시작돼서 준비가 멈췄어요. 이 작업을 지우고 다시 맡겨 주세요.', at: Date.now() });
@@ -600,7 +602,6 @@ app.get('/api/stocks/:symbol', requireAuth, (req, res, next) => {
 // "AI에게 묻기" (spec §5.3): a `stock` session on the workspace device, web-only, with the hub's Toss
 // numbers in each prompt. `find` asks the AI to find a ticker from a company name.
 const stockFacts = new Map(); // session id → { facts, asOf }, read by prepareStock (prepare is sync)
-const ASK_REUSE_MS = 6 * 3600 * 1000;
 function prepareStock(s, text) {
   const f = stockFacts.get(s.id);
   return stockPrompt({ name: me.get().name, facts: f?.facts ?? null, asOf: f?.asOf ?? '', text, first: s.conversationId == null });
@@ -614,21 +615,21 @@ app.post('/api/stocks/:symbol/ask', requireAuth, async (req, res) => {
   const devices = await loadDevices(config.devicesFile).catch(() => []);
   const ws = devices.find((d) => d.role === 'hub' && d.runAs && d.enabled !== false);
   if (!ws) return res.status(503).json({ error: 'no_workspace' });
-  if (workspaceBusy(store.list(), { id: null, kind: 'stock' })) return res.status(409).json({ error: 'busy' });
-  const title = sym === 'find' ? '종목 찾기' : `${sym} 묻기`;
-  const now = Date.now();
-  let session = req.body?.fresh ? null : store.list(ws.id).find((s) => s.kind === 'stock' && s.title === title
-    && s.status !== 'error' && s.turnStartedAt != null && now - s.turnStartedAt < ASK_REUSE_MS) ?? null;
-  if (!session) {
-    const dir = `${config.askRoot}/${crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_')}`;
-    const mk = await runOnDevice(deviceCommand(ws, `mkdir -p ${sq(assertCwd(dir))}`, { hubKeyPath: config.hubKeyPath }));
-    if (mk.code !== 0) return res.status(502).json({ error: 'ask_folder_failed' });
-    session = store.create({ deviceId: ws.id, cwd: dir, provider: 'gemini', kind: 'stock', title, model: ws.agentModel || config.agentModel });
-  }
+  // Slow parts first (ssh, Toss); then busy check, session and send with no await between (C1).
+  const dir = `${config.askRoot}/${crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_')}`;
+  const mk = await runOnDevice(deviceCommand(ws, `mkdir -p ${sq(assertCwd(dir))}`, { hubKeyPath: config.hubKeyPath }));
+  if (mk.code !== 0) return res.status(502).json({ error: 'ask_folder_failed' });
   const facts = sym === 'find' ? null : await stocksSymbol(toss, briefingPayload(), sym).catch(() => null);
   const asOf = new Intl.DateTimeFormat('sv-SE', { timeZone: config.tz, dateStyle: 'short', timeStyle: 'short' }).format(new Date());
-  stockFacts.set(session.id, { facts, asOf });
-  if (!worker.send(ws, session.id, text.trim())) return res.status(409).json({ error: 'busy' });
+  const r = beginAsk({
+    store, ws, title: sym === 'find' ? '종목 찾기' : `${sym} 묻기`, fresh: Boolean(req.body?.fresh), now: Date.now(),
+    model: ws.agentModel || config.agentModel, newDir: () => dir,
+    send: (s) => { stockFacts.set(s.id, { facts, asOf }); return worker.send(ws, s.id, text.trim()); },
+  });
+  // The folder made above is unused when an ask was continued, or its turn was refused.
+  if (!r.session || r.session.cwd !== dir) runOnDevice(deviceCommand(ws, `rm -rf ${sq(assertCwd(dir))}`, { hubKeyPath: config.hubKeyPath })).catch(() => {});
+  if (r.busy) return res.status(409).json({ error: 'busy' });
+  const { session } = r;
   audit('stock_ask', { id: session.id, symbol: sym });
   return res.status(201).json({ session: store.get(session.id) });
 });

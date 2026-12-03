@@ -56,8 +56,11 @@ export function AskScreen() {
   const [text, setText] = useState('');
   const [fresh, setFresh] = useState(false);
   const asked = useRef(false);
+  const inFlight = useRef(false); // a double tap sends one ask
 
   const ask = async (t: string, isFresh: boolean) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError('');
     try {
       setSession(await askStock(sym, t, isFresh));
@@ -65,11 +68,15 @@ export function AskScreen() {
       setText('');
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409 ? BUSY : '물어보지 못했어요. 잠시 뒤에 다시 해 주세요.');
+    } finally {
+      inFlight.current = false;
     }
   };
   useEffect(() => {
     if (asked.current || !opening) return;
     asked.current = true; // once, also under StrictMode's double effect
+    // Back or reload must not ask again: drop the question from the history entry (Final review I1).
+    navigate(location.pathname, { replace: true, state: null });
     void ask(opening, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening]);

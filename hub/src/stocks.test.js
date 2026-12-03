@@ -78,7 +78,8 @@ test('overview: a missing Toss field is null, not a guess', async () => {
 test('chart: a period asks for that many daily candles, oldest first, with the average cost as base', async () => {
   const toss = fakeToss();
   const c = await chart(toss, { symbol: 'NVDA', period: '1m' });
-  assert.deepEqual(toss.calls.find(([p]) => p === '/api/v1/candles')[1], { symbol: 'NVDA', interval: '1d', count: '31' });
+  // Daily candles are trading days: 1달 ≈ 21 (Final review I2).
+  assert.deepEqual(toss.calls.find(([p]) => p === '/api/v1/candles')[1], { symbol: 'NVDA', interval: '1d', count: '21' });
   assert.deepEqual(c.points.map((p) => p.close), [130.7, 126.65]);
   assert.equal(c.base, 122.4);
   assert.equal((await chart(fakeToss(), { symbol: 'AMD', period: '1w' })).base, null);
@@ -114,4 +115,24 @@ test('symbol: price, today against the previous close, what I hold, and the brie
   const amd = await symbol(fakeToss(), BRIEFING, 'AMD');
   assert.equal(amd.held, null);
   assert.equal(amd.rule, null);
+});
+
+test('Final: a year is 252 trading days, fetched as 200 then the rest before the oldest', async () => {
+  const calls = [];
+  const day = (i) => new Date(Date.UTC(2026, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+  const toss = {
+    async get(path, params = {}) {
+      if (path === '/api/v1/holdings') return HOLDINGS;
+      calls.push(params);
+      const n = Number(params.count);
+      const end = params.before ? 52 : 252; // newest first, like Toss
+      const rows = Array.from({ length: n }, (_, k) => ({ timestamp: `${day(end - 1 - k)}T00:00:00.000+09:00`, closePrice: String(end - k) }));
+      return { candles: rows, nextBefore: params.before ? '' : `${day(52)}T00:00:00.000+09:00` };
+    },
+  };
+  const c = await chart(toss, { symbol: 'NVDA', period: '1y' });
+  assert.deepEqual(calls.map((p) => [p.count, p.before ?? null]), [['200', null], ['52', '2026-02-22T00:00:00.000+09:00']]);
+  assert.equal(c.points.length, 252);
+  assert.ok(c.points[0].t < c.points.at(-1).t); // oldest first, no overlap
+  assert.equal(new Set(c.points.map((p) => p.t)).size, 252);
 });
