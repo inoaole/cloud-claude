@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   getMe: vi.fn(),
   updateMe: vi.fn(),
   getHomeSession: vi.fn(),
+  listAllSessions: vi.fn(),
   ApiError: class extends Error { constructor(public status: number) { super(String(status)); } },
 }));
 vi.mock('../lib/api', () => api);
@@ -13,7 +14,7 @@ const chat = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }
 vi.mock('./AgentChat', () => ({
   AgentChat: (p: Record<string, unknown>) => { chat.props = p; return <div>chat for {String(p.sessionId)} on {String(p.id)}</div>; },
 }));
-import { Home } from './Home';
+import { Home, doingLine } from './Home';
 import { MeProvider } from '../lib/me';
 
 const session = (over = {}) => ({ id: 'home1234', deviceId: 'hub', kind: 'agent', title: '홈', cwd: null, status: 'idle', createdAt: 1, turnStartedAt: null, ...over });
@@ -28,6 +29,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-03T10:00:00+09:00'));
   api.getMe.mockResolvedValue({ name: '나비', color: 'mint' });
   api.getHomeSession.mockResolvedValue(session());
+  api.listAllSessions.mockResolvedValue([]);
   chat.props = null;
 });
 afterEach(() => vi.useRealTimers());
@@ -41,13 +43,28 @@ describe('Home', () => {
     expect(chat.props?.variant).toBe('home');
   });
 
-  it('shows 일하는 중이에요 · ~N분 and the work face while a turn runs', async () => {
-    api.getHomeSession.mockResolvedValue(session({ status: 'running', turnStartedAt: Date.now() - 3 * 60_000 }));
+  it('home busy wins: 답을 찾는 중이에요 and the work face', async () => {
+    api.listAllSessions.mockResolvedValue([session({ id: 'task1', title: 'fix login', status: 'running', turnStartedAt: Date.now() - 5 * 60_000 })]);
     const { container } = show();
     await screen.findByText(/chat for/);
     act(() => { (chat.props!.onBusy as (b: boolean) => void)(true); });
-    expect(screen.getByText('일하는 중이에요 · ~3분')).toBeInTheDocument();
+    expect(screen.getByText('답을 찾는 중이에요')).toBeInTheDocument();
     expect(container.querySelector('path[d="M59 82h8"]')).not.toBeNull();
+  });
+
+  it('a running task opened mid-turn shows its real minutes and the work face', async () => {
+    api.listAllSessions.mockResolvedValue([session({ id: 'task1', deviceId: 'mac', title: 'add dark toggle', status: 'running', turnStartedAt: Date.now() - 22 * 60_000 })]);
+    const { container } = show();
+    expect(await screen.findByText('add dark toggle 하는 중 · ~22분')).toBeInTheDocument();
+    expect(container.querySelector('path[d="M59 82h8"]')).not.toBeNull();
+  });
+
+  it('the home session is not counted as a task', async () => {
+    api.listAllSessions.mockResolvedValue([session({ status: 'running', turnStartedAt: Date.now() - 60_000 })]);
+    show();
+    await screen.findByText(/chat for/);
+    await act(async () => {});
+    expect(screen.queryByText(/하는 중/)).not.toBeInTheDocument();
   });
 
   it('at night with nothing running shows 지금은 쉬는 중이에요 and the sleep face', async () => {
@@ -88,5 +105,24 @@ describe('Home — final review fixes', () => {
     const before = chat.props;
     act(() => { screen.getByRole('button', { name: '다시 연결' }).click(); });
     expect(chat.props).not.toBe(before);
+  });
+});
+
+describe('doingLine', () => {
+  const now = Date.parse('2026-12-03T10:00:00+09:00');
+  const task = (title: string, mins: number | null) => ({ title, turnStartedAt: mins == null ? null : now - mins * 60_000 });
+  it('one running task shows its title and minutes', () => {
+    expect(doingLine({ homeBusy: false, tasks: [task('fix login', 7)], now, night: false })).toEqual({ text: 'fix login 하는 중 · ~7분', busy: true });
+    expect(doingLine({ homeBusy: false, tasks: [task('fix login', null)], now, night: true }).text).toBe('fix login 하는 중');
+  });
+  it('two running tasks show the count', () => {
+    expect(doingLine({ homeBusy: false, tasks: [task('a', 1), task('b', 2)], now, night: false })).toEqual({ text: '작업 2개 하는 중', busy: true });
+  });
+  it('home busy wins', () => {
+    expect(doingLine({ homeBusy: true, tasks: [task('a', 1)], now, night: true })).toEqual({ text: '답을 찾는 중이에요', busy: true });
+  });
+  it('nothing running: night rests, day says nothing', () => {
+    expect(doingLine({ homeBusy: false, tasks: [], now, night: true })).toEqual({ text: '지금은 쉬는 중이에요', busy: false });
+    expect(doingLine({ homeBusy: false, tasks: [], now, night: false })).toEqual({ text: '', busy: false });
   });
 });
