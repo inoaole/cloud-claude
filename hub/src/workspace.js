@@ -87,9 +87,37 @@ export async function listRepos({ token, fetch = globalThis.fetch }) {
 }
 
 /** The hub has room for one task agy at a time (1 GB): a second workspace turn waits. A workspace task
-    is one with a repo; `session.id` null = a task about to be created. */
-export function workspaceBusy(running, session) {
-  return Boolean(session?.repo) && running.some((s) => s.repo && s.id !== session.id);
+    is one with a repo; `session.id` null = a task about to be created. A task still being prepared
+    (`starting`) holds the workspace too, and refuses its own turns until its clone exists (`baseSha`). */
+export function workspaceBusy(sessions, session) {
+  if (!session?.repo) return false;
+  if (session.id && !session.baseSha) return true;
+  return sessions.some((s) => s.repo && s.id !== session.id && (s.status === 'running' || s.status === 'starting'));
+}
+
+export const PREP_TEXT = {
+  fetching: '저장소를 받는 중이에요.',
+  started: '작업을 시작했어요.',
+  syncFailed: (line) => `저장소를 받지 못했어요: ${line}`,
+  cloneFailed: '작업 폴더를 만들지 못했어요.',
+  startFailed: '작업을 시작하지 못했어요.',
+};
+
+/** A workspace task's preparation, after the hub has already answered: mirror, clone, first turn.
+    Progress goes to the task's chat (`note`); the first failure ends it (`fail`). */
+export async function prepareTask({ sync, clone, start, note, fail }) {
+  try {
+    note(PREP_TEXT.fetching);
+    const s = await sync();
+    if (!s.ok) return fail(PREP_TEXT.syncFailed(String(s.output ?? '').split('\n').map((l) => l.trim()).find(Boolean) ?? ''));
+    const sha = await clone();
+    if (!sha) return fail(PREP_TEXT.cloneFailed);
+    note(PREP_TEXT.started);
+    if (!(await start(sha))) return fail(PREP_TEXT.startFailed);
+  } catch {
+    return fail(PREP_TEXT.cloneFailed);
+  }
+  return undefined;
 }
 
 /** Asked before mirroring: the token may also read repos it cannot push to (an organization's), and a

@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useRef } from 'react';
+import { usePinToVisualViewport } from '../lib/viewport';
 import { TabBar } from './TabBar';
 import styles from './AppShell.module.css';
 
@@ -8,14 +9,7 @@ import styles from './AppShell.module.css';
     the shell follows the visual viewport so the composer stays above the iOS keyboard. */
 export function AppShell({ children, dock, fill = false }: { children: ReactNode; dock?: ReactNode; fill?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!fill || !vv) return undefined;
-    const apply = () => ref.current?.style.setProperty('--vvh', `${vv.height}px`);
-    vv.addEventListener('resize', apply);
-    apply();
-    return () => vv.removeEventListener('resize', apply);
-  }, [fill]);
+  usePinToVisualViewport(ref, fill);
   return (
     <div ref={ref} className={`${styles.shell} ${fill ? styles.fill : ''}`}>
       <main className={styles.content}>{children}</main>

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush,
+  prepareTask, PREP_TEXT,
 } from './workspace.js';
 
 const git = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' }).trim();
@@ -101,12 +102,13 @@ test('listRepos maps full_name and name, and throws on a non-200', async () => {
 });
 
 test('Final: workspaceBusy — a second workspace turn waits; the same task and non-workspace sessions do not', () => {
-  const running = [{ id: 'a', repo: 'o/r' }, { id: 'h', repo: null }];
-  assert.equal(workspaceBusy(running, { id: 'b', repo: 'o/x' }), true);
+  const sha = 'a'.repeat(40);
+  const running = [{ id: 'a', repo: 'o/r', status: 'running', baseSha: sha }, { id: 'h', repo: null, status: 'running' }];
+  assert.equal(workspaceBusy(running, { id: 'b', repo: 'o/x', baseSha: sha }), true);
   assert.equal(workspaceBusy(running, { id: null, repo: 'o/x' }), true); // a task about to be created
-  assert.equal(workspaceBusy(running, { id: 'a', repo: 'o/r' }), false);
+  assert.equal(workspaceBusy(running, { id: 'a', repo: 'o/r', baseSha: sha }), false);
   assert.equal(workspaceBusy(running, { id: 'c', repo: null }), false);
-  assert.equal(workspaceBusy([{ id: 'h', repo: null }], { id: 'b', repo: 'o/x' }), false);
+  assert.equal(workspaceBusy([{ id: 'h', repo: null, status: 'running' }], { id: 'b', repo: 'o/x', baseSha: sha }), false);
 });
 
 test('listRepos lists only repos the token may push to', async () => {
@@ -127,4 +129,57 @@ test('canPush asks GitHub about this repo and is true only with push permission'
   assert.equal(await canPush({ token: 'T', fullName: 'org/x', fetch: reply({ permissions: { push: false, pull: true } }) }), false);
   assert.equal(await canPush({ token: 'T', fullName: 'o/gone', fetch: reply({}, false) }), false);
   assert.equal(await canPush({ token: 'T', fullName: '../x', fetch: reply({ permissions: { push: true } }) }), false);
+});
+
+test('workspaceBusy: a starting workspace task holds the workspace; a not-ready task refuses its own turns', () => {
+  const all = [
+    { id: 'a', repo: 'o/r', status: 'starting', baseSha: null },
+    { id: 'h', repo: null, status: 'running' },
+    { id: 'e', repo: 'o/x', status: 'error', baseSha: null },
+    { id: 'i', repo: 'o/y', status: 'idle', baseSha: 'f'.repeat(40) },
+  ];
+  assert.equal(workspaceBusy(all, { id: null, repo: 'o/x' }), true); // a new task waits for 'a'
+  assert.equal(workspaceBusy(all, { id: 'a', repo: 'o/r', baseSha: null }), true); // 'a' itself is not ready
+  assert.equal(workspaceBusy(all.slice(1), { id: null, repo: 'o/x' }), false); // error, idle and home do not hold it
+  assert.equal(workspaceBusy(all.slice(1), { id: 'b', repo: 'o/r', baseSha: 'f'.repeat(40) }), false);
+});
+
+function prepHarness({ sync = async () => ({ ok: true, output: '' }), clone = async () => 'c'.repeat(40), start = async () => true } = {}) {
+  const calls = [];
+  const deps = {
+    sync: async () => { calls.push('sync'); return sync(); },
+    clone: async () => { calls.push('clone'); return clone(); },
+    start: async (sha) => { calls.push(`start:${sha}`); return start(sha); },
+    note: (t) => calls.push(`note:${t}`),
+    fail: (t) => calls.push(`fail:${t}`),
+  };
+  return { calls, deps };
+}
+
+test('prepareTask: notes, then start with the cloned sha', async () => {
+  const { calls, deps } = prepHarness();
+  await prepareTask(deps);
+  assert.deepEqual(calls, ['note:저장소를 받는 중이에요.', 'sync', 'clone', 'note:작업을 시작했어요.', `start:${'c'.repeat(40)}`]);
+});
+
+test('prepareTask: a failed sync ends with the first git line and never clones', async () => {
+  const { calls, deps } = prepHarness({ sync: async () => ({ ok: false, output: '\nfatal: Authentication failed\nmore' }) });
+  await prepareTask(deps);
+  assert.deepEqual(calls, ['note:저장소를 받는 중이에요.', 'sync', 'fail:저장소를 받지 못했어요: fatal: Authentication failed']);
+});
+
+test('prepareTask: no sha, a refused start and a throw each end with their text, once', async () => {
+  const fails = (calls) => calls.filter((c) => c.startsWith('fail:'));
+  let h = prepHarness({ clone: async () => null });
+  await prepareTask(h.deps);
+  assert.deepEqual(fails(h.calls), [`fail:${PREP_TEXT.cloneFailed}`]);
+  assert.ok(!h.calls.some((c) => c.startsWith('start:')));
+  h = prepHarness({ start: async () => false });
+  await prepareTask(h.deps);
+  assert.deepEqual(fails(h.calls), [`fail:${PREP_TEXT.startFailed}`]);
+  h = prepHarness({ sync: async () => { throw new Error('boom'); } });
+  await prepareTask(h.deps);
+  assert.deepEqual(fails(h.calls), [`fail:${PREP_TEXT.cloneFailed}`]);
+  assert.equal(PREP_TEXT.cloneFailed, '작업 폴더를 만들지 못했어요.');
+  assert.equal(PREP_TEXT.startFailed, '작업을 시작하지 못했어요.');
 });

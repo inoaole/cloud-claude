@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -117,9 +117,14 @@ describe('NewTask — reasons', () => {
     expect(await screen.findByText('작업 공간에서 다른 작업이 돌고 있어요. 끝나면 다시 맡겨 주세요.')).toBeInTheDocument();
   });
 
-  it('Final: a failed GitHub sync shows its first line', async () => {
-    api.createTask.mockImplementation(async () => { throw new api.ApiError(502, { error: 'sync_failed', output: 'remote: Repository not found.\nfatal: …' }); });
-    await submit();
-    expect(await screen.findByText('허브가 GitHub에서 repo를 받지 못했어요: remote: Repository not found.')).toBeInTheDocument();
+  it('two taps before the screen updates send one task', async () => {
+    const user = userEvent.setup();
+    api.createTask.mockReturnValue(new Promise(() => {}));
+    show();
+    await user.type(screen.getByRole('textbox', { name: '할 말' }), '고쳐줘');
+    await user.click(await screen.findByRole('radio', { name: /api-server/ }));
+    const go = screen.getByRole('button', { name: '맡기기' });
+    act(() => { go.click(); go.click(); });
+    expect(api.createTask).toHaveBeenCalledTimes(1);
   });
 });

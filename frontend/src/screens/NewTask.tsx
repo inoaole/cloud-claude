@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IconBack } from '../components/icons';
 import { TopBar } from '../components/TopBar';
@@ -9,12 +9,8 @@ const keyOf = (p: Project) => `${p.device}:${p.repo}`;
 
 /** Why a task could not be handed over, in the user's words. */
 function whyNot(e: unknown): string {
-  const body = (e instanceof ApiError ? e.body : null) as { error?: string; output?: string } | null;
+  const body = (e instanceof ApiError ? e.body : null) as { error?: string } | null;
   if (body?.error === 'busy') return '작업 공간에서 다른 작업이 돌고 있어요. 끝나면 다시 맡겨 주세요.';
-  if (body?.error === 'sync_failed') {
-    const line = (body.output ?? '').split('\n').map((l) => l.trim()).find(Boolean);
-    return `허브가 GitHub에서 repo를 받지 못했어요${line ? `: ${line}` : '.'}`;
-  }
   if (body?.error === 'no_github_token') return '허브에 GitHub 토큰이 없어요.';
   return '맡기지 못했어요. 다시 해 주세요.';
 }
@@ -30,6 +26,7 @@ export function NewTask() {
   const [askPush, setAskPush] = useState(true);
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const inFlight = useRef(false); // a second tap can land before `sending` disables the button
 
   useEffect(() => {
     let alive = true;
@@ -48,7 +45,8 @@ export function NewTask() {
   const ready = Boolean(text.trim() && project && !sending);
 
   const submit = async () => {
-    if (!project || !text.trim()) return;
+    if (!project || !text.trim() || inFlight.current) return;
+    inFlight.current = true;
     setSending(true);
     setFailed(null);
     try {
@@ -56,6 +54,7 @@ export function NewTask() {
       navigate(`/machines/${encodeURIComponent(project.device)}?session=${encodeURIComponent(s.id)}`);
     } catch (e) {
       setFailed(whyNot(e));
+      inFlight.current = false;
       setSending(false);
     }
   };

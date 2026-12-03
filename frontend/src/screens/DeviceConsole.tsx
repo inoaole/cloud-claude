@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Segmented } from '../components/Segmented';
 import { IconTerm } from '../components/icons';
+import { usePinToVisualViewport } from '../lib/viewport';
 import { AgentChat } from './AgentChat';
 import { AgentSessions } from './AgentSessions';
 import { Terminal } from './Terminal';
@@ -37,14 +38,7 @@ export function DeviceConsole() {
   useEffect(() => setConn('connecting'), [mode]);
 
   // Pin the screen to the visual viewport so the composer sits above the iOS keyboard.
-  useEffect(() => {
-    const vv = window.visualViewport;
-    const apply = () => { if (vv && screenRef.current) screenRef.current.style.setProperty('--vvh', `${vv.height}px`); };
-    vv?.addEventListener('resize', apply);
-    vv?.addEventListener('scroll', apply);
-    apply();
-    return () => { vv?.removeEventListener('resize', apply); vv?.removeEventListener('scroll', apply); };
-  }, []);
+  usePinToVisualViewport(screenRef);
 
   return (
     <div className={styles.screen} ref={screenRef}>

@@ -132,6 +132,7 @@ function reducer(turns: Turn[], a: Action): Turn[] {
             next = reducer(next, { type: 'START', id: rid(), prompt: String(e.text ?? ''), now: a.now, at: typeof e.at === 'number' ? e.at : undefined });
             break;
           case 'morning':
+          case 'note': // a workspace task's preparation steps, said by the hub
             next = reducer(next, { type: 'MORNING', text: String(e.text ?? ''), at: Number(e.at) || a.now });
             break;
           case 'approval':
@@ -324,7 +325,8 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
             }
             case 'assistant_delta': dispatch({ type: 'DELTA', text: String(m.text ?? '') }); break;
             case 'assistant': dispatch({ type: 'ASSISTANT', text: String(m.text ?? '') }); break;
-            case 'morning': dispatch({ type: 'MORNING', text: String(m.text ?? ''), at: Number(m.at) || Date.now() }); break;
+            case 'morning':
+            case 'note': dispatch({ type: 'MORNING', text: String(m.text ?? ''), at: Number(m.at) || Date.now() }); break;
             case 'approval': dispatch(approvalAction(m as HistoryEvent, Date.now())); break;
             case 'approval_update': dispatch({ type: 'APPROVAL_UPDATE', id: String(m.id), status: m.status as ApprovalCardData['status'], output: m.output == null ? null : String(m.output) }); break;
             case 'tool_use': dispatch({ type: 'TOOL_USE', id: String(m.id), name: String(m.name), input: (m.input as Record<string, unknown>) ?? {} }); break;
@@ -386,6 +388,25 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
 
   useEffect(() => { scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight }); }, [turns]);
 
+  // When the keyboard opens the list gets shorter from the bottom: a chat that was at its end stays there.
+  const atBottom = useRef(true);
+  const onListScroll = () => {
+    const el = scrollRef.current;
+    if (el) atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    // Next frame: the pinned screen's own resize listener (registered after this child's) must
+    // shrink the list first, or the scroll is clamped to the old height.
+    const keep = () => requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el && atBottom.current) el.scrollTo?.({ top: el.scrollHeight });
+    });
+    vv.addEventListener('resize', keep);
+    return () => vv.removeEventListener('resize', keep);
+  }, []);
+
   const send = useCallback((text: string) => {
     const t = text.trim();
     const ws = wsRef.current;
@@ -400,7 +421,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
 
   return (
     <div className={`${styles.chat} ${variant === 'console' ? styles.console : ''}`}>
-      <div className={variant === 'home' ? styles.homeList : styles.transcript} ref={scrollRef}>
+      <div className={variant === 'home' ? styles.homeList : styles.transcript} ref={scrollRef} onScroll={onListScroll}>
         {variant === 'home' ? <HomeTranscript turns={turns} closedText={closedText} /> : <>
         {turns.length === 0 && (
           <p className={styles.empty}>{closedText || `Chatting with your AI on ${label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.`}</p>

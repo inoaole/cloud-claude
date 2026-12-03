@@ -27,7 +27,7 @@ import webpush from 'web-push';
 import crypto from 'node:crypto';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits, deviceCommand, sq } from './agent.js';
 import { createApprovals, headCommand } from './approvals.js';
-import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush } from './workspace.js';
+import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush, prepareTask } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
@@ -48,6 +48,11 @@ const me = createMe(db);
 // A Claude child dies with the hub; only Gemini turns (in device tmux) outlive a restart.
 for (const s of store.list()) {
   if (s.provider !== 'gemini' && ['starting', 'running', 'idle'].includes(s.status)) store.setStatus(s.id, 'exited');
+  // A workspace task whose preparation the restart cut off would hold the workspace forever.
+  if (s.repo && !s.baseSha && s.status === 'starting') {
+    store.setStatus(s.id, 'error');
+    store.append(s.id, { type: 'note', text: '허브가 다시 시작돼서 준비가 멈췄어요. 이 작업을 지우고 다시 맡겨 주세요.', at: Date.now() });
+  }
 }
 
 const app = express();
@@ -138,7 +143,7 @@ const worker = createAgentWorker({
   afterTurn: (s, final) => approvals.afterTurn(s, final),
   // The morning call is the hub's other agy: the home chat waits while it runs.
   // One agy for the home chat (not during the morning call), one for a workspace task (1 GB hub).
-  busy: (s) => (isHome(s) ? morning.running() : workspaceBusy(store.running(), s)),
+  busy: (s) => (isHome(s) ? morning.running() : workspaceBusy(store.list(), s)),
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
@@ -349,41 +354,62 @@ app.post('/sessions', requireAuth, async (req, res) => {
   res.status(201).json({ session: store.get(session.id) });
 });
 
-// A task in the hub workspace: mirror the repo, clone it as the workspace user, start the first turn.
-// Nothing is created when the mirror or the clone fails.
+// A task in the hub workspace. The hub answers after the checks; the mirror, the clone and the first
+// turn follow in the background, with progress in the task's chat. A failure ends the task with the
+// reason and removes its clone.
 async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
   const { repo } = req.body || {};
   if (!config.githubToken) return res.status(503).json({ error: 'no_github_token' });
   if (!repoOk(repo)) return res.status(400).json({ error: 'bad_repo' });
   if (typeof text !== 'string') return res.status(400).json({ error: 'bad_text' });
-  // One workspace turn at a time: say so now, before a sync and a clone that would be thrown away.
-  if (workspaceBusy(store.running(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
+  // One workspace turn at a time: say so now, before asking GitHub.
+  if (workspaceBusy(store.list(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
   // The list shows only pushable repos; the server checks too, so nothing else is ever mirrored.
   if (!(await canPush({ token: config.githubToken, fullName: repo }).catch(() => false))) {
     return res.status(403).json({ error: 'not_pushable' });
   }
-  const sync = await syncMirror({ fullName: repo, root: config.mirrorRoot, token: config.githubToken, run: runLocal });
-  if (!sync.ok) {
-    audit('workspace_sync_failed', { repo });
-    return res.status(502).json({ error: 'sync_failed', output: sync.output.slice(-500) });
-  }
+  // Again after the await, with none before create: two taps at once give one task and one 409.
+  if (workspaceBusy(store.list(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
   const dir = workPath(config.workRoot, repo, crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_'));
-  const c = await runOnDevice(cloneCommand(device, mirrorPath(config.mirrorRoot, repo), dir), '', 120_000);
-  const baseSha = c.stdout.trim().split('\n').at(-1);
-  if (c.code !== 0 || !/^[0-9a-f]{40}$/.test(baseSha)) return res.status(502).json({ error: 'clone_failed' });
   const session = store.create({
-    deviceId: device.id, cwd: dir, provider: 'gemini', baseSha, repo, askPush: askPush ?? true,
+    deviceId: device.id, cwd: dir, provider: 'gemini', baseSha: null, repo, askPush: askPush ?? true,
     title: title || text.trim().split('\n')[0].slice(0, 40),
     model: device.agentModel || config.agentModel,
   });
-  if (!worker.send(device, session.id, text)) {
-    // Another workspace task started meanwhile: undo, rather than leave a task whose message was dropped.
-    store.remove(session.id);
-    await runOnDevice(deviceCommand(device, `rm -rf ${sq(dir)}`));
-    return res.status(409).json({ error: 'busy' });
-  }
-  audit('task_create', { id: session.id, device: device.id, repo });
-  return res.status(201).json({ session: store.get(session.id) });
+  const { id } = session;
+  audit('task_create', { id, device: device.id, repo });
+  res.status(201).json({ session: store.get(id) });
+
+  const removeDir = () => runOnDevice(deviceCommand(device, `rm -rf ${sq(dir)}`)).catch(() => {});
+  const note = (t) => { if (store.get(id)) worker.post(id, { type: 'note', text: t, at: Date.now() }); };
+  prepareTask({
+    sync: async () => {
+      const r = await syncMirror({ fullName: repo, root: config.mirrorRoot, token: config.githubToken, run: runLocal });
+      if (!r.ok) audit('workspace_sync_failed', { repo });
+      return r;
+    },
+    clone: async () => {
+      const c = await runOnDevice(cloneCommand(device, mirrorPath(config.mirrorRoot, repo), dir), '', 120_000);
+      const sha = c.stdout.trim().split('\n').at(-1);
+      return c.code === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+    },
+    start: async (sha) => {
+      // Deleted while it was being prepared (DELETE marks it first, before its own awaits):
+      // its clone goes, and no turn starts.
+      if (store.get(id)?.status !== 'starting') { await removeDir(); return true; }
+      store.update(id, { baseSha: sha });
+      return worker.send(device, id, text);
+    },
+    note,
+    fail: async (t) => {
+      await removeDir();
+      if (store.get(id)?.status !== 'starting') return;
+      note(t);
+      // No clone any more: no baseSha, so the task never takes another turn.
+      store.update(id, { status: 'error', baseSha: null });
+    },
+  }).catch(() => {});
+  return undefined;
 }
 
 // Repos in the hub workspace, for the new-task screen (0.15.0: coding tasks run on the hub only).
@@ -420,6 +446,8 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
   const { id } = req.params;
   const session = store.get(id);
   if (!session) return res.status(404).json({ error: 'unknown_session' });
+  // A workspace task still being prepared must not start its turn while this delete awaits.
+  if (session.status === 'starting') store.setStatus(id, 'exited');
   if (session.provider === 'gemini') {
     const devices = await loadDevices(config.devicesFile).catch(() => []);
     // A device gone from the registry cannot be cleaned, but reading still stops and the session goes.

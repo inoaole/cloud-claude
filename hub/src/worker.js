@@ -250,8 +250,13 @@ export function createAgentWorker({
 
   return {
     attach,
-    /** A turn started by the hub (a new task's first message), as if typed in its chat. */
-    send: sendTurn,
+    /** A turn started by the hub (a new task's first message), as if typed in its chat. A chat already
+        open (the task screen opens while the task is prepared) gets the turn as fresh history. */
+    send(device, id, text) {
+      if (!sendTurn(device, id, text)) return false;
+      broadcast(id, { type: 'history', events: store.read(id), running: true });
+      return true;
+    },
     /** Add an event to a session's chat from outside a turn (the morning message) and show it live. */
     post(id, evt) {
       const stored = store.append(id, evt);
