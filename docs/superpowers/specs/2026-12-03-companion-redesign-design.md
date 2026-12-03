@@ -110,6 +110,10 @@ Meta Muse나 Pickle을 그냥 쓰지 않는 이유는 하나다. 내가 원하�
 - 충돌을 푸는 기준: 구조(세션 관리, 수명 주기, 흐름 제어)는 브랜치 것을 쓰고, 그 위에 main의
   제공자 선택(`claude` | `gemini`)과 `gemini.js` 연결을 다시 얹는다. Claude 경로는 되돌릴 길로
   남기고 이번에 지우지 않는다.
+- 병합하며 찾은 예외: main의 2026-08-20 수정(앱을 나가도 대화가 남고 에이전트가 계속 일한다)도
+  브랜치가 지운 코드 안에 있었다. 수명 주기를 브랜치 것으로만 두면 앱을 내린 지 45초 뒤에
+  에이전트가 죽는다. 그래서 이 동작은 브랜치의 브리지에 대화 기록(`transcript`)을 넘기는 방식으로
+  다시 얹었다. 떨어져 있는 동안의 출력은 기록에 쌓이고, 30분 동안 조용하면 정리된다.
 - 8절의 `agy` 실험을 이 단계에서 먼저 돌린다. `agy`가 로그인된 이 맥북
   (`~/.local/bin/agy`)에서 돌릴 수 있다. 결과를 이 문서 8절에 적은 뒤 1단계와 3단계 계획을 쓴다.
 - **끝난 기준:** main에서 기존 테스트 통과, 폰에서 Gemini 대화 두 턴 왕복, 실험 결과 기록.
@@ -158,6 +162,8 @@ Meta Muse나 Pickle을 그냥 쓰지 않는 이유는 하나다. 내가 원하�
 - 목록: 확인이 필요해요 / 하는 중 / 끝난 일. 하는 중에는 터미널 마지막 세 줄.
 - 승인의 뜻: **작업자는 막힌 동작을 직접 하지 못하고, 허용되면 허브가 대신 실행한다.**
   작업자 `agy`는 막을 동작을 거부 규칙으로 받은 채 돈다(`--settings`의 `permissions.deny`).
+  (8절 실험 3: 거부 규칙만으로는 막지 못한다. 작업자에게 push 수단을 주지 않는 방법을 이 단계
+  계획에서 정한다.)
   작업이 끝나면 허브가 `approvals` 행을 만들고 푸시를 보낸다. 폰이 허용하면 허브가 정해진
   명령을 그 기기에서 실행한다. 작업자는 허브를 부르지 않는다.
 - 첫 버전에서 승인으로 다루는 동작은 **올리기(`git push`) 하나**다. 지우기와 설치하기는 작업자에게
@@ -199,13 +205,64 @@ Meta Muse나 Pickle을 그냥 쓰지 않는 이유는 하나다. 내가 원하�
 
 ## 8. 위험과 먼저 해볼 실험
 
-| 위험 | 실험 | 안 되면 |
-|---|---|---|
-| headless `agy`가 대화 이어가기(`--conversation`), MCP, 도구 차단을 문서대로 하는가 | 1시간: `agy -p`를 같은 대화로 두 번, 도구 하나짜리 MCP 연결, `command` 차단 후 쓰기 시도 | 대화 이어가기가 안 되면 허브에 상주 프로세스 하나를 둔다 |
-| iOS 웹푸시가 tailnet 전용 허브에서 실제로 오는가 | 30분: 폰에서 구독하고 테스트 푸시 | 텔레그램 봇으로 보낸다 |
-| 거부 규칙이 걸린 `agy`가 막힌 동작 앞에서 어떻게 끝나는가 | 0단계에서: `git push`를 막고 시켜본 뒤 종료 코드와 마지막 출력을 본다 | 멈춰서 기다리면 시간 제한으로 끊고, 작업 설명에 "올리지 말 것"을 넣어 처음부터 시도하지 않게 한다 |
-| 추세선을 그릴 만큼 `briefings`가 쌓였는가 | 허브 DB에서 날짜 수 확인 | 날짜가 모자란 종목은 선 없이 숫자만 |
-| 주간 한도 | 턴 수를 SQLite에 세고, 호출 전 `agy usage` 확인 | 아침 브리핑을 코드만으로 만든다 |
+| 위험 | 실험 | 안 되면 | 결과 (2026-12-03) |
+|---|---|---|---|
+| headless `agy`가 대화 이어가기(`--conversation`), MCP, 도구 차단을 문서대로 하는가 | 1시간: `agy -p`를 같은 대화로 두 번, 도구 하나짜리 MCP 연결, `command` 차단 후 쓰기 시도 | 대화 이어가기가 안 되면 허브에 상주 프로세스 하나를 둔다 | 셋 다 된다. 상주 프로세스는 필요 없다. MCP 도구와 셸 명령은 허용 규칙이 있어야 돈다. 아래 1 · 2 · 3 |
+| iOS 웹푸시가 tailnet 전용 허브에서 실제로 오는가 | 30분: 폰에서 구독하고 테스트 푸시 | 텔레그램 봇으로 보낸다 | 아직. 1단계에서 한다 |
+| 거부 규칙이 걸린 `agy`가 막힌 동작 앞에서 어떻게 끝나는가 | 0단계에서: `git push`를 막고 시켜본 뒤 종료 코드와 마지막 출력을 본다 | 멈춰서 기다리면 시간 제한으로 끊고, 작업 설명에 "올리지 말 것"을 넣어 처음부터 시도하지 않게 한다 | 기다리지 않고 바로 끝난다. 다만 거부 규칙은 돌려 쓴 명령을 못 막는다. "안 되면" 대안을 같이 쓴다. 아래 3 |
+| 추세선을 그릴 만큼 `briefings`가 쌓였는가 | 허브 DB에서 날짜 수 확인 | 날짜가 모자란 종목은 선 없이 숫자만 | 아직. 허브 DB에서 확인한다 |
+| 주간 한도 | 턴 수를 SQLite에 세고, 호출 전 `agy usage` 확인 | 아침 브리핑을 코드만으로 만든다 | `agy usage`가 있다. 아래 4 |
+
+### 0단계 실험 결과
+
+`agy` 1.5.22, MacBook Pro, 2026-12-03. 실험 파일은 레포 밖 임시 폴더에만 두었다.
+
+**1. 대화 이어가기: 된다.**
+- `agy -p … --output-format json`은 한 줄 JSON을 낸다. 키는 `conversation_id`, `status`,
+  `response`, `duration_seconds`, `num_turns`, `usage`(`input_tokens`, `output_tokens`,
+  `thinking_tokens`, `cache_read_tokens`, `total_tokens`). 종료 코드 0, 10초 안팎.
+- 그 `conversation_id`를 `--conversation`에 넘기면 이어진다. 두 번째 답에 `one`이 들어 있고
+  `num_turns`가 2가 된다. 다른 폴더에서 불러도 이어진다.
+- 두 번째 턴의 `duration_seconds`(22.9)는 실제로 걸린 시간(12초)보다 컸다. 턴 시간으로 쓰지 않는다.
+- 대화 하나가 디스크에 600KB쯤 남는다(`agy conversations list`). 지울 때는 `agy conversations clean`.
+
+**2. MCP: 된다. 허용 규칙이 있어야 한다.**
+- 등록은 `agy mcp add <이름> <명령> [인자…]`(stdio). 전역 설정에 남고 어느 폴더에서 불러도 보인다.
+  원격 HTTP MCP는 `agy mcp add --header "Authorization: Bearer …" <이름> <URL>`로 등록한다
+  (help로 확인. 돌려본 것은 stdio뿐이다).
+- 허용 규칙 없이 부르면 headless는 물어볼 수 없어서 자동으로 거부한다. 종료 코드 0,
+  `status: "SUCCESS"`, `response: ""`, `denied_actions: [{action: "mcp", display_name: "McpTool"}]`.
+- `--settings '{"permissions":{"allow":["mcp(<서버>/<도구>)"]}}'`를 주면 불린다. 도구가 돌려준
+  문자열이 답에 그대로 들어온다. `mcp(<서버>/*)`도 된다. `mcp(<서버>)`만으로는 안 된다.
+- 3단계에서는 허브 비서를 부를 때 `mcp(<허브 서버>/*)`를 허용 규칙으로 넘긴다.
+
+**3. 막힌 동작: 바로 끝난다. 거부 규칙만으로는 막지 못한다.**
+로컬 bare 원격에만 시험했다.
+- 허용 규칙이 없으면 `--mode accept-edits`여도 headless는 셸 명령을 전부 자동으로 거부한다.
+  10~15초에 끝나고 시간 제한까지 기다리지 않는다. 종료 코드 0, `status: "SUCCESS"`,
+  `response: ""`, `denied_actions: [{action: "command", display_name: "Bash"}]`, stderr에 안내 한 줄.
+  `error` 키는 없다.
+- 허브가 지금 쓰는 stream-json 모드도 같다. 도구 단계가 `state: "ERROR"`로 오고
+  `tool_info.error.message`에 `permission check failed … user denied permission`이 들어 있다.
+  **지금의 Gemini 에이전트는 셸 명령을 돌리지 못한다.** 1단계에서 작업자를 띄울 때
+  `permissions.allow`를 넘겨야 한다.
+- `allow: ["command(*)"]`에 `deny: ["command(git push)"]`를 더하면 push가 막힌다. 종료 코드 0,
+  `status: "SUCCESS"`, 답에 "denied by a user-configured permission deny rule"이 들어 있다.
+  이때는 `denied_actions`가 없어서, 막혔는지를 구조화된 값으로는 알 수 없다.
+- 거부 규칙은 명령 문자열의 앞부분이 같은지만 본다. `command(git push*)`와
+  `command(git push:*)`는 아무것도 막지 못했고 push가 나갔다. `command(git push)`를 걸어도
+  `git -C . push origin main`은 나갔다.
+- 4단계에서는 거부 규칙을 실수 방지로만 쓴다. "작업자는 직접 올리지 못한다"는 작업자에게 push
+  수단을 주지 않는 쪽으로 지켜야 하고, 방법은 4단계 계획에서 정한다.
+
+**4. 사용량과 ACP**
+- `agy usage`가 있다. 종료 코드 0, 토큰을 쓰지 않는다. 텍스트는 탭으로 나뉜 줄이다:
+  `Gemini Models`, `Weekly Limit Remaining`, `NN%`, 초기화 시각(ISO). `Five Hour Limit Remaining`
+  줄도 같은 모양이다.
+- `agy usage --json`이면 `command.data.groups[].buckets[]`에 `id`(`gemini-weekly` 등), `window`,
+  `remaining_fraction`, `reset_time`이 있다. 호출 전 확인에는 `remaining_fraction`을 쓴다.
+- `agy acp`는 Agent Client Protocol stdio 서버를 띄운다. help만 봤고 돌려보지 않았다. 지금의
+  stream-json으로 두 턴 대화가 되므로 바꿀 이유는 아직 없다. 결정은 1단계 계획에서 한다.
 
 ## 9. 계획 작성자에게 맡기는 것
 
