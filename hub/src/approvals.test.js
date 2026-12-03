@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from './db.js';
 import { createSessionStore } from './sessions.js';
-import { createApprovals, parseAfterTurn, pushCommand, afterTurnCommand, headCommand } from './approvals.js';
+import { createApprovals, parseAfterTurn, pushCommand, afterTurnCommand, headCommand, changedFilesCommand, parseChangedFiles } from './approvals.js';
 
 const H = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -309,4 +309,47 @@ test('Final: a workspace task is named by its repo, not its clone folder', async
   assert.equal(pushes[0].title, 'cloud-claude에 올려도 될까요');
   assert.equal(a.list()[0].repo, 'cloud-claude');
   assert.equal(posted.find((e) => e.evt.type === 'approval').evt.repo, 'cloud-claude');
+});
+
+test('parseChangedFiles reads the count, then ins/del/path lines (spaces, Korean, binary); skips junk', () => {
+  assert.deepEqual(parseChangedFiles('3\n2\t1\tsrc/a b.ts\n-\t-\timg.png\n5\t0\t새 파일.md\nnot a line\n'), {
+    total: 3,
+    files: [{ path: 'src/a b.ts', ins: 2, del: 1 }, { path: 'img.png', ins: null, del: null }, { path: '새 파일.md', ins: 5, del: 0 }],
+  });
+  assert.deepEqual(parseChangedFiles(''), { total: 0, files: [] });
+});
+
+test('changedFilesCommand refuses a bad base or folder, and runs as the workspace user', () => {
+  const B = 'a'.repeat(40);
+  assert.throws(() => changedFilesCommand({ id: 'h', role: 'hub' }, '/r/x', 'HEAD;rm'));
+  assert.throws(() => changedFilesCommand({ id: 'h', role: 'hub' }, 'relative', B));
+  const ws = changedFilesCommand({ id: 'w', role: 'hub', runAs: 'ccworker' }, '/home/ccworker/work/r-abcdefgh', B);
+  assert.equal(ws.file, 'sudo');
+  assert.deepEqual(ws.args.slice(0, 4), ['-n', '-u', 'ccworker', '-H']);
+});
+
+test('changedFilesCommand against a real repo: edited, new (Korean name, spaces) and binary files', async () => {
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-files-')));
+  const git = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main', dir);
+  fs.writeFileSync(`${dir}/a.txt`, 'one\n');
+  git('-C', dir, 'add', '.'); git('-C', dir, 'commit', '-qm', 'one');
+  const base = git('-C', dir, 'rev-parse', 'HEAD');
+  fs.writeFileSync(`${dir}/a.txt`, 'two\nthree\n');
+  fs.writeFileSync(`${dir}/새 파일.md`, 'x\ny\nz\n');
+  fs.writeFileSync(`${dir}/img.bin`, Buffer.from([0, 1, 2, 0, 255]));
+  const { args } = changedFilesCommand({ id: 'h', role: 'hub' }, dir, base);
+  const r = spawnSync('bash', ['-c', args.at(-1)], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const got = parseChangedFiles(r.stdout);
+  assert.equal(got.total, 3);
+  assert.deepEqual(got.files.sort((x, y) => x.path.localeCompare(y.path)), [
+    { path: 'a.txt', ins: 2, del: 1 }, { path: 'img.bin', ins: null, del: null }, { path: '새 파일.md', ins: 3, del: 0 },
+  ]);
+  // The folder is gone: a non-zero exit, which the route answers with 410.
+  assert.notEqual(spawnSync('bash', ['-c', changedFilesCommand({ id: 'h', role: 'hub' }, `${dir}/nope`, base).args.at(-1)]).status, 0);
 });

@@ -26,7 +26,7 @@ import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
 import crypto from 'node:crypto';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits, deviceCommand, sq } from './agent.js';
-import { createApprovals, headCommand } from './approvals.js';
+import { createApprovals, headCommand, changedFilesCommand, parseChangedFiles } from './approvals.js';
 import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush, prepareTask } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
@@ -319,6 +319,22 @@ app.post('/note', requireAuth, (req, res) => {
 // ── Agent sessions (Device plane, v0.6) ───────────────────────────────────────
 app.get('/sessions', requireAuth, (req, res) => {
   res.json({ sessions: store.list(req.query.device) });
+});
+
+// "바뀐 파일 보기": a task's changed files since its base, read on the device as its user.
+app.get('/sessions/:id/files', requireAuth, async (req, res) => {
+  const s = store.get(req.params.id);
+  if (!s) return res.status(404).json({ error: 'unknown_session' });
+  if (!s.cwd || !s.baseSha) return res.status(409).json({ error: 'no_folder' });
+  const devices = await loadDevices(config.devicesFile).catch(() => []);
+  const device = devices.find((d) => d.id === s.deviceId);
+  if (!device) return res.status(404).json({ error: 'unknown_device' });
+  let r;
+  try {
+    r = await runOnDevice(changedFilesCommand(device, s.cwd, s.baseSha, { hubKeyPath: config.hubKeyPath }), '', 15_000);
+  } catch { r = { code: -1, stdout: '' }; }
+  if (r.code !== 0) return res.status(410).json({ error: 'gone' });
+  return res.json(parseChangedFiles(r.stdout));
 });
 
 // A task from the code tab: {device, cwd, text, askPush}. With `text` its first turn starts here, so

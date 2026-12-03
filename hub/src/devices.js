@@ -93,12 +93,23 @@ export async function probeDevice(device, status, { tcp = tcpProbe } = {}) {
   return result('offline', 'unreachable', 'Online, but unreachable');
 }
 
+const CHARACTER_KINDS = new Set(['acorn', 'cloud', 'bean']);
+const CHARACTER_COLORS = new Set(['butter', 'sky', 'mint', 'peach', 'lilac', 'steel', 'natural']);
+
+/** The worker's character from a devices.json entry (`"character": {"kind", "color"}`). A bad or missing
+    kind gives the gray cloud; a bad color keeps the kind in gray. */
+export function characterOf(device) {
+  const c = device?.character;
+  if (!c || typeof c !== 'object' || !CHARACTER_KINDS.has(c.kind)) return { kind: 'cloud', color: 'steel' };
+  return { kind: c.kind, color: CHARACTER_COLORS.has(c.color) ? c.color : 'steel' };
+}
+
 /** Probe every device (in parallel) → the shape the Machines tab renders.
     Each probe is isolated: one device throwing never blanks the whole tab. */
 export async function probeAll(devices, status, deps) {
   return Promise.all(
     devices.map(async (d) => {
-      const base = { id: d.id, label: d.label, os: d.os ?? null, isHub: d.role === 'hub' };
+      const base = { id: d.id, label: d.label, os: d.os ?? null, isHub: d.role === 'hub', character: characterOf(d) };
       try {
         return { ...base, ...(await probeDevice(d, status, deps)) };
       } catch {

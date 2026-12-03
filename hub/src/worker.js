@@ -73,7 +73,7 @@ export function createAgentWorker({
     if (!s || s.status !== 'running') { stopReading(id); return; }
     let final = st?.sawResult ? st.lastResult : null;
     if (!final) {
-      final = { type: 'result', ok: false, ms: now() - (s.turnStartedAt ?? now()), text };
+      final = { type: 'result', ok: false, ms: now() - (s.turnStartedAt ?? now()), text, at: now() };
       store.append(id, final);
       broadcast(id, final);
     }
@@ -114,7 +114,10 @@ export function createAgentWorker({
           st.sawResult = true;
           st.lastResult = msg;
         }
-        if (emit) { store.append(id, msg); broadcast(id, msg); }
+        if (!emit) continue;
+        if (msg.at == null) msg = { ...msg, at: now() }; // the steps card shows when each step happened
+        store.append(id, msg);
+        broadcast(id, msg);
       }
       const cid = evt.event === 'result' ? evt.result?.conversation_id : null;
       if (emit && typeof cid === 'string') store.update(id, { conversationId: cid });

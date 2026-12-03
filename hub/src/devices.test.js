@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findPeer, probeDevice, probeAll } from './devices.js';
+import { findPeer, probeDevice, probeAll, characterOf } from './devices.js';
 
 // A fake `tailscale status --json` with one online peer + one offline peer.
 const status = {
@@ -78,4 +78,18 @@ test('probeAll isolates a throwing probe (one bad device ≠ whole tab fails)', 
     ['macbook-pro', 'offline', 'probe-error'],
     ['hub', 'online', null],
   ]);
+});
+
+test('characterOf: a known kind and color pass; anything else falls back to the gray cloud', () => {
+  const D = { kind: 'cloud', color: 'steel' };
+  assert.deepEqual(characterOf({ character: { kind: 'acorn', color: 'natural' } }), { kind: 'acorn', color: 'natural' });
+  assert.deepEqual(characterOf({ character: { kind: 'dragon', color: 'sky' } }), D);
+  assert.deepEqual(characterOf({ character: { kind: 'bean', color: 'red' } }), { kind: 'bean', color: 'steel' });
+  assert.deepEqual(characterOf({ character: 'acorn' }), D);
+  assert.deepEqual(characterOf({}), D);
+});
+
+test('probeAll rows carry the device character', async () => {
+  const rows = await probeAll([{ ...mac, character: { kind: 'cloud', color: 'natural' } }, hub], status, { tcp: async () => 'open' });
+  assert.deepEqual(rows.map((r) => r.character), [{ kind: 'cloud', color: 'natural' }, { kind: 'cloud', color: 'steel' }]);
 });
