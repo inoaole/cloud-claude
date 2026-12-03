@@ -24,9 +24,10 @@ import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
-import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits } from './agent.js';
+import crypto from 'node:crypto';
+import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits, deviceCommand, sq } from './agent.js';
 import { createApprovals, headCommand } from './approvals.js';
-import { findCommand, parseFind } from './device-query.js';
+import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, oneTurnPerWorkspace } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
@@ -126,6 +127,10 @@ function runOnDevice({ file, args }, stdin, timeoutMs = config.ptyLimits.connect
 
 const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audit });
 
+// The last devices.json read, for synchronous checks (which device is the workspace).
+let knownDevices = [];
+loadDevices(config.devicesFile).then((d) => { knownDevices = d; }).catch(() => {});
+
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
 // The home session is the assistant: hub MCP tools only, a fresh agy conversation each day.
 const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
@@ -136,7 +141,8 @@ const worker = createAgentWorker({
   // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
   afterTurn: (s, final) => approvals.afterTurn(s, final),
   // The morning call is the hub's other agy: the home chat waits while it runs.
-  busy: (s) => isHome(s) && morning.running(),
+  // One agy for the home chat (not during the morning call), one for a workspace task (1 GB hub).
+  busy: (s) => (isHome(s) ? morning.running() : oneTurnPerWorkspace(store.running(), s, knownDevices.find((d) => d.id === s.deviceId))),
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
@@ -148,6 +154,11 @@ const worker = createAgentWorker({
 // Pushes wait for the phone. A push gets a minute: it talks to the git host, not just the device.
 const approvals = createApprovals({
   db, store,
+  // Hub-workspace tasks push from the hub's mirror with the token; the worker never sees it.
+  workspace: {
+    mirrorRoot: config.mirrorRoot,
+    pushFromMirror: (a) => pushFromMirror({ ...a, token: config.githubToken, run: runLocal }),
+  },
   run: (cmd) => runOnDevice(cmd, '', 60_000),
   loadDevices: () => loadDevices(config.devicesFile),
   post: (id, evt) => { if (store.get(id)) worker.post(id, evt); },
@@ -325,6 +336,8 @@ app.post('/sessions', requireAuth, async (req, res) => {
   const provider = device.agentProvider || config.agentProvider;
   try { assertAgentProvider(provider); } catch { return res.status(503).json({ error: 'bad_agent_provider' }); }
   if (text != null && provider !== 'gemini') return res.status(400).json({ error: 'bad_agent_provider' });
+  knownDevices = devices;
+  if (device.runAs) return createWorkspaceTask(req, res, device, { text, askPush, title });
   let baseSha = null;
   if (cwd != null && provider === 'gemini') {
     const r = await runOnDevice(headCommand(device, cwd, { hubKeyPath: config.hubKeyPath }));
@@ -341,27 +354,44 @@ app.post('/sessions', requireAuth, async (req, res) => {
   res.status(201).json({ session: store.get(session.id) });
 });
 
-// Git projects on every reachable device, for the new-task screen.
+// A task in the hub workspace: mirror the repo, clone it as the workspace user, start the first turn.
+// Nothing is created when the mirror or the clone fails.
+async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
+  const { repo } = req.body || {};
+  if (!config.githubToken) return res.status(503).json({ error: 'no_github_token' });
+  if (!repoOk(repo)) return res.status(400).json({ error: 'bad_repo' });
+  if (typeof text !== 'string') return res.status(400).json({ error: 'bad_text' });
+  const sync = await syncMirror({ fullName: repo, root: config.mirrorRoot, token: config.githubToken, run: runLocal });
+  if (!sync.ok) {
+    audit('workspace_sync_failed', { repo });
+    return res.status(502).json({ error: 'sync_failed', output: sync.output.slice(-500) });
+  }
+  const dir = workPath(config.workRoot, repo, crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_'));
+  const c = await runOnDevice(cloneCommand(device, mirrorPath(config.mirrorRoot, repo), dir), '', 120_000);
+  const baseSha = c.stdout.trim().split('\n').at(-1);
+  if (c.code !== 0 || !/^[0-9a-f]{40}$/.test(baseSha)) return res.status(502).json({ error: 'clone_failed' });
+  const session = store.create({
+    deviceId: device.id, cwd: dir, provider: 'gemini', baseSha, repo, askPush: askPush ?? true,
+    title: title || text.trim().split('\n')[0].slice(0, 40),
+    model: device.agentModel || config.agentModel,
+  });
+  audit('task_create', { id: session.id, device: device.id, repo });
+  worker.send(device, session.id, text);
+  return res.status(201).json({ session: store.get(session.id) });
+}
+
+// Repos in the hub workspace, for the new-task screen (0.15.0: coding tasks run on the hub only).
 app.get('/api/projects', requireAuth, async (_req, res) => {
+  const devices = await loadDevices(config.devicesFile).catch(() => []);
+  const ws = devices.find((d) => d.role === 'hub' && d.runAs && d.enabled !== false);
+  if (!ws) return res.status(503).json({ error: 'no_workspace' });
+  if (!config.githubToken) return res.status(503).json({ error: 'no_github_token' });
   try {
-    const devices = (await loadDevices(config.devicesFile)).filter((d) => d.enabled !== false);
-    const states = await probeAll(devices, await readTailnetStatus());
-    const projects = [];
-    const unreachable = [];
-    await Promise.all(devices.map(async (d) => {
-      if (states.find((x) => x.id === d.id)?.status !== 'online') { unreachable.push(d.id); return; }
-      const r = await runOnDevice(findCommand(d, { hubKeyPath: config.hubKeyPath }));
-      if (r.code !== 0) { unreachable.push(d.id); return; }
-      for (const p of parseFind(r.stdout)) {
-        try { assertCwd(p); } catch { continue; } // a folder a task cannot start in
-        projects.push({ device: d.id, deviceLabel: d.label || d.id, path: p, name: p.split('/').pop() });
-      }
-    }));
-    projects.sort((a, b) => a.name.localeCompare(b.name) || a.device.localeCompare(b.device));
-    res.json({ projects, unreachable: unreachable.sort() });
+    const repos = await listRepos({ token: config.githubToken });
+    res.json({ projects: repos.map((r) => ({ device: ws.id, deviceLabel: ws.label || ws.id, repo: r.fullName, name: r.name })) });
   } catch (err) {
     audit('projects_error', { msg: String(err?.message || err) });
-    res.status(500).json({ error: 'projects_failed' });
+    res.status(502).json({ error: 'github_failed' });
   }
 });
 
@@ -387,7 +417,12 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
   if (session.provider === 'gemini') {
     const devices = await loadDevices(config.devicesFile).catch(() => []);
     // A device gone from the registry cannot be cleaned, but reading still stops and the session goes.
-    await worker.remove(devices.find((d) => d.id === session.deviceId) ?? null, id);
+    const device = devices.find((d) => d.id === session.deviceId) ?? null;
+    await worker.remove(device, id);
+    // A workspace task's clone goes too (only ever under the work root).
+    if (device?.runAs && session.cwd?.startsWith(`${config.workRoot}/`)) {
+      await runOnDevice(deviceCommand(device, `rm -rf ${sq(assertCwd(session.cwd))}`, { hubKeyPath: config.hubKeyPath }));
+    }
   } else {
     bridgeAgent.deleteSession(id);
   }
