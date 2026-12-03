@@ -12,19 +12,47 @@ import { assertCwd, deviceCommand, sq } from './agent.js';
 export const WORKER_EXIT_KEY = 'cc_exit';
 
 // Headless agy cannot ask before running a shell command, so without allow rules it refuses every
-// one. These read-only commands are allowed. agy matches a rule by prefix but checks each part of a
-// compound command separately: `ls && touch x`, `ls; git push`, `ls $(…)`, `ls > f` and `cat | tee f`
-// are all refused (tested 2026-12-03, agy 1.5.22). Deliberately absent: anything that writes, deletes,
-// installs, runs project code (tests, npm, node) or pushes; `find` (-exec) and `git branch` (-D).
-// Those wait for stage 4's approvals.
+// one. agy matches a rule by prefix but checks each part of a compound command separately: `ls && touch x`,
+// `ls; git push`, `ls $(…)`, `ls > f` and `cat | tee f` are all refused (tested 2026-12-03, agy 1.5.22).
+// Deliberately absent: `find` (-exec), `git branch` (-D), `git checkout`/`restore`/`stash` (they discard
+// work), `sed` (-i), and anything that deletes, installs or pushes. Those are denied by rule below so agy
+// says it could not, instead of ending the turn empty. A push happens only through the hub's approval
+// (approvals.js), never from the worker.
 export const READ_ONLY_COMMANDS = [
   'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg',
   'git status', 'git log', 'git diff', 'git show', 'git branch --show-current',
 ];
+export const WORK_COMMANDS = [
+  'mkdir', 'git add', 'git commit', 'git switch', 'git checkout -b',
+  'npm test', 'npm run test', 'npm run build', 'npm run lint', 'npx vitest', 'npx tsc', 'node --test',
+  'pytest', 'python -m pytest', 'python3 -m pytest', 'go test', 'cargo test',
+];
+const BLOCKED_COMMANDS = ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'];
 // Workers never get the hub's MCP tools (spec §7): only the home assistant may call them.
 export const WORKER_SETTINGS = JSON.stringify({
-  permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`), deny: ['mcp(*)'] },
+  permissions: {
+    allow: [...READ_ONLY_COMMANDS, ...WORK_COMMANDS].map((c) => `command(${c})`),
+    deny: ['mcp(*)', ...BLOCKED_COMMANDS.map((c) => `command(${c})`)],
+  },
 });
+
+// Every turn runs without git credentials: the credential helpers (keychain, gh) are reset, ssh remotes
+// get `false` for ssh, and nothing may prompt. A rephrased `git push`, or a test script that pushes,
+// cannot authenticate.
+// ponytail: code the worker writes and then runs can still push on purpose (`env -u …`, or `gh` with
+// its keychain token). Full fix: run workers as a separate OS user with its own agy login.
+export const WORKER_ENV = 'export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/usr/bin/false SSH_ASKPASS=/usr/bin/false '
+  + 'GIT_SSH_COMMAND=false GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=; '
+  + 'unset SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN';
+
+export const TASK_PREAMBLE = '너는 이 폴더에서 코드를 고치는 작업자다. main이나 master에 바로 커밋하지 말고 새 브랜치를 만들어 '
+  + '커밋까지 한다. git push, 파일 지우기, 패키지 설치는 하지 않는다. push는 일이 끝난 뒤 허브가 폰에서 허락을 받아 '
+  + '대신 한다. 막힌 동작이 있으면 마지막 답에 못 한 것으로 적는다. 한국어 해요체로 짧게 답한다.\n\n';
+
+/** A task's turn input: who the worker is, once per agy conversation. */
+export function taskPrepare(session, text) {
+  return session.conversationId == null ? TASK_PREAMBLE + text : text;
+}
 
 /** The home assistant: hub MCP tools only. agy reads a tool's schema file before calling it, so that
     folder is readable. Other reads have no rule, and are refused without asking. There is no
@@ -58,7 +86,7 @@ export function turnScript(session, settings = WORKER_SETTINGS) {
   const agy = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
     '--model', model, '--mode', 'accept-edits', '--settings', sq(settings),
     ...(cid ? ['--conversation', cid] : [])].join(' ');
-  return `${PATH_EXPORT}; d=${dir(session.id)}; ${cd}${agy} < "$d/turn.in" >> "$d/log.ndjson" 2>> "$d/err.log"; `
+  return `${PATH_EXPORT}; ${WORKER_ENV}; d=${dir(session.id)}; ${cd}${agy} < "$d/turn.in" >> "$d/log.ndjson" 2>> "$d/err.log"; `
     + `echo "{\\"${WORKER_EXIT_KEY}\\":$?}" >> "$d/log.ndjson"`;
 }
 

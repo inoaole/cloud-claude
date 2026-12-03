@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS,
-  WORKER_SETTINGS, homeSettings,
+  WORKER_SETTINGS, homeSettings, WORKER_ENV, TASK_PREAMBLE, taskPrepare,
 } from './worker-commands.js';
 
 const hub = { id: 'hub', role: 'hub' };
@@ -77,7 +77,7 @@ test('the turn script really runs: input from turn.in, output and exit code land
   assert.equal(lines[0].in, 'PROMPT');
   const args = readFileSync(path.join(home, 'args.txt'), 'utf8');
   assert.match(args, new RegExp(`--model gemini-4-neon-high --mode accept-edits --settings .* --conversation ${cid}$`));
-  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), { permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`), deny: ['mcp(*)'] } });
+  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), JSON.parse(WORKER_SETTINGS));
   assert.match(lines[0].pwd, /work$/);
   assert.deepEqual(lines[1], { cc_exit: 3 });
 });
@@ -104,7 +104,7 @@ test('homeSettings allows only hub MCP and its schema files', () => {
 
 test('worker settings deny mcp', () => {
   const p = JSON.parse(WORKER_SETTINGS).permissions;
-  assert.deepEqual(p.deny, ['mcp(*)']);
+  assert.ok(p.deny.includes('mcp(*)'));
   assert.ok(p.allow.includes('command(git status)'));
 });
 
@@ -113,4 +113,38 @@ test('turnScript uses the settings it is given', () => {
   assert.ok(turnScript(session, s).includes(`--settings '${s}'`));
   assert.ok(turnScript(session).includes(`--settings '${WORKER_SETTINGS}'`));
   assert.ok(startTurnCommand(hub, session, { settings: s }).args.at(-1).includes('mcp(hub/*)'));
+});
+
+test('WORKER_ENV removes git credentials (run for real)', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'cc-env-'));
+  spawnSync('git', ['init', '-q', tmp]);
+  // A helper that hands out a password, as the keychain or gh would.
+  spawnSync('git', ['-C', tmp, 'config', 'credential.helper', '!f() { echo username=u; echo password=LEAKED; }; f']);
+  const fill = `printf 'protocol=https\\nhost=example.invalid\\n\\n' | git -C ${tmp} credential fill 2>/dev/null`;
+  const env = { HOME: tmp, PATH: process.env.PATH, SSH_AUTH_SOCK: '/x', GH_TOKEN: 't' };
+  // The fixture works: without WORKER_ENV the password comes out.
+  assert.match(spawnSync('bash', ['-c', fill], { env, encoding: 'utf8' }).stdout, /LEAKED/);
+  const script = `${WORKER_ENV}; ${fill}; echo "fill=$?"; echo "sock=[$SSH_AUTH_SOCK][$GH_TOKEN]"; git -C ${tmp} ls-remote ssh://example.invalid/x >/dev/null 2>&1; echo "exit=$?"`;
+  const r = spawnSync('bash', ['-c', script], { env, encoding: 'utf8' });
+  assert.doesNotMatch(r.stdout, /LEAKED/);
+  assert.match(r.stdout, /fill=[1-9]/);
+  assert.match(r.stdout, /sock=\[\]\[\]/);
+  assert.match(r.stdout, /exit=[1-9]/);
+});
+
+test('turnScript begins with WORKER_ENV', () => {
+  assert.ok(turnScript(session).includes(WORKER_ENV));
+});
+
+test('worker settings allow coding, deny push/delete/install and the hub MCP', () => {
+  const { allow, deny } = JSON.parse(WORKER_SETTINGS).permissions;
+  for (const c of ['git commit', 'git add', 'npm test', 'node --test']) assert.ok(allow.includes(`command(${c})`), c);
+  for (const c of ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install']) assert.ok(deny.includes(`command(${c})`), c);
+  assert.ok(deny.includes('mcp(*)'));
+  assert.ok(!allow.some((r) => /git (push|remote|config)|^command\((node|npm|npx|sh|bash|env|gh|curl)\)$/.test(r)));
+});
+
+test('taskPrepare adds the preamble only on a fresh conversation', () => {
+  assert.equal(taskPrepare({ conversationId: null }, 'hi'), TASK_PREAMBLE + 'hi');
+  assert.equal(taskPrepare({ conversationId: 'c' }, 'hi'), 'hi');
 });
