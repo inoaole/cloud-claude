@@ -52,7 +52,8 @@ test('strips ST-terminated OSC and holds a trailing high surrogate', () => {
 
 test('bounds an unterminated OSC without swallowing later text forever', () => {
   const s = createTerminalSanitizer({ maxOscBytes: 4 });
-  assert.equal(s.push('\x1b]52;abcdef'), 'ef');
+  assert.equal(s.push('\x1b]52;abcdef'), '');
+  assert.equal(s.push('still-osc\x07safe'), 'safe');
 });
 ```
 
@@ -88,10 +89,16 @@ export function createTerminalSanitizer({ maxOscBytes = 8192 } = {}) {
         oscBytes += Buffer.byteLength(ch);
         if (ch === '\x07') state = 'text';
         else if (ch === '\x1b') state = 'oscEsc';
-        else if (oscBytes > maxOscBytes) state = 'text';
+        else if (oscBytes > maxOscBytes) state = 'oscDrop';
       } else if (state === 'oscEsc') {
         oscBytes += Buffer.byteLength(ch);
-        state = ch === '\\' || oscBytes > maxOscBytes ? 'text' : 'osc';
+        if (ch === '\\') state = 'text';
+        else state = oscBytes > maxOscBytes ? 'oscDrop' : 'osc';
+      } else if (state === 'oscDrop') {
+        if (ch === '\x07') state = 'text';
+        else if (ch === '\x1b') state = 'oscDropEsc';
+      } else if (state === 'oscDropEsc') {
+        state = ch === '\\' ? 'text' : 'oscDrop';
       }
     }
     return out;
@@ -576,7 +583,8 @@ const connect = async () => {
   next.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : new Uint8Array(ev.data));
   next.onclose = (ev) => {
     if (disposed || ev.code === 1000) return onStatus('closed');
-    if (attempt < delays.length) {
+    const retryable = ev.code === 1006 || ev.code === 1012;
+    if (retryable && attempt < delays.length) {
       onStatus('reconnecting');
       retryTimer = window.setTimeout(() => { attempt += 1; void connect(); }, delays[attempt]);
     } else onStatus('closed');
@@ -587,6 +595,8 @@ const connect = async () => {
 
 Expose a quiet retry button only after automatic retries are exhausted. Map close codes
 4001/4002/4003/4005/4006/1009 to fixed copy without rendering server-provided arbitrary text.
+Explicit application closes never auto-retry; otherwise two tabs can repeatedly replace each
+other. Only abnormal network loss (`1006`) and service restart (`1012`) use automatic backoff.
 
 - [ ] **Step 4: Complete development proxy and PWA exclusions**
 

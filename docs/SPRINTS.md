@@ -61,13 +61,27 @@
 - **Exit:** 폰 → 허브 → ssh → tmux → 명령 실행 → 폰에 출력. (Critical Path) — **달성 ✅** (허브 실배포, 헤드리스 WS로 device=hub·macbook-pro 양쪽 echo 왕복 실증; 인터랙티브 폰 확인만 남음).
 
 ### Sprint 4 — 복원력 + 안전 + 자원
-- [ ] 재접속: `tmux attach` 자체 redraw(vim/htop 포함) + `capture-pane -S -N`(상한) 스크롤백
-- [ ] 폰 WS close → ~45s **유예** 후 pty/ssh kill (tmux는 생존); 모바일 백그라운드/네트워크 flap 대응
-- [ ] **백프레셔 = pty read 일시정지**(바이트 안 버림) + 버퍼 상한 + 과부하 시 끊기
-- [ ] 자원 상한: 세션당 바이트 캡·최대 동시 세션·idle/connect 타임아웃 (Hub plane API 굶기지 않게)
-- [ ] 원격 출력 OSC 시퀀스 스트립(특히 OSC 52 클립보드), UTF-8 경계·붙여넣기 상한
-- [ ] 감사로그: WS open/close·기기·ACL/연결 실패·세션 시간 (내용 로깅 금지)
-- **Exit:** 끊고 다시 붙어도 화면·스크롤백 복원, 출력 폭주에도 안 깨지고 허브 안 죽는다.
+- [x] 재접속: xterm 유지 + 새 단일사용 토큰으로 1/2/4초 재시도; 고정 argv
+  `tmux capture-pane -S`(기본 300줄, 1–2000 상한) 뒤 live attach/replay; Tailscale 전달
+  remote command는 `--`가 아니라 `tmux`/`bash`로 시작하고, Agent의 `bash -lc`는
+  OpenSSH space-joining 전에 하나의 shell-quoted remote string으로 고정
+- [x] 폰 WS close → **45초 유예** 후 pty/ssh kill (tmux는 생존); 유예 내 재접속은 같은
+  PTY를 인계하고, 새 클라이언트가 이전 소켓을 4001로 교체
+- [x] **무손실 백프레셔:** 256 KiB에서 pty read pause, 64 KiB 이하에서 resume, 10초 정체 시
+  4005로 종료; detach/reconnect replay도 전송 뒤에만 read 재개
+- [x] 자원 상한: live relay 총 4(PTY/Shell/Agent 각 2), PTY 입력 64 KiB·출력 64 MiB·
+  connect 15초·idle 30분; Shell 명령 64 KiB/명령 출력 8 MiB/연결 출력 64 MiB,
+  Agent prompt/frame 64 KiB/출력 64 MiB와 각 모드별 timeout/lease 정리
+- [x] 원격 출력 OSC(BEL/ST/C1, OSC 52 포함) 스트리밍 제거 + 분할 UTF-8 보존 +
+  과대 OSC/PTY 입력 상한
+- [x] 감사로그: PTY/Shell/Agent lifecycle·기기·종료 사유·바이트 수만 기록(입출력/프롬프트
+  내용 금지); SIGTERM/SIGINT는 관리 중인 PTY/Agent를 정리한 뒤 Hub 종료
+- **자동 증거 (2026-07-26):** Hub 214/214 + shared 11/11 + collector 27/27 +
+  frontend 64/64, typecheck·production build 성공(`frontend/dist`), 로컬 Hub
+  `/healthz` 준비 확인 뒤 Playwright iPhone 15 Pro smoke 1/1 통과.
+- **Exit(자동화):** 재접속·스크롤백·폭주/종료 경로는 결정적 테스트로 달성 ✅.
+  **실제 iPhone에서 네트워크 flap·스크롤백·출력 폭주 수동 acceptance는 release 단계에
+  명시적으로 pending.**
 
 ---
 

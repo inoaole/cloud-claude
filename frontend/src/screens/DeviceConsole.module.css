@@ -41,6 +41,7 @@
 }
 .status { font-size: 11px; }
 .connecting { color: var(--t3); }
+.reconnecting { color: var(--t3); }
 .connected { color: var(--accent); }
 .error { color: var(--danger); }
 .closed { color: var(--t3); }

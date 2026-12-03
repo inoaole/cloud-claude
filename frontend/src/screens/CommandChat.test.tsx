@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,5 +66,36 @@ describe('CommandChat', () => {
     await screen.findByLabelText('Command');
     await user.click(screen.getByRole('button', { name: 'git status' }));
     expect(JSON.parse(lastWs!.sent.at(-1)!)).toMatchObject({ type: 'run', cmd: 'git status' });
+  });
+
+  it('marks a concurrently rejected second command as not run', async () => {
+    const user = userEvent.setup();
+    render(<CommandChat id="hub" label="hub" onStatus={() => {}} />);
+    const input = await screen.findByLabelText('Command');
+    await user.type(input, 'sleep 10');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await user.type(input, 'date');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+
+    await act(async () => {
+      lastWs!.emit({ type: 'error', id: lastRunId(), reason: 'command_running' });
+    });
+
+    const secondBlock = screen.getByRole('button', { name: '$ date' }).parentElement!;
+    expect(within(secondBlock).queryByText('running…')).not.toBeInTheDocument();
+    expect(within(secondBlock).getByText('Another command is already running.')).toBeInTheDocument();
+    expect(screen.getByText('running…')).toBeInTheDocument();
+  });
+
+  it('marks a command startup failure with fixed local copy', async () => {
+    const user = userEvent.setup();
+    render(<CommandChat id="hub" label="hub" onStatus={() => {}} />);
+    await user.type(await screen.findByLabelText('Command'), 'date');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    await act(async () => {
+      lastWs!.emit({ type: 'error', id: lastRunId(), reason: 'command_failed' });
+    });
+    expect(screen.queryByText('running…')).not.toBeInTheDocument();
+    expect(screen.getByText('Command could not start.')).toBeInTheDocument();
   });
 });

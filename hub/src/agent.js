@@ -1,8 +1,9 @@
 // Agent mode (v0.6) — the hub drives `claude -p` in bidirectional stream-json over SSH and
 // relays its JSONL events to the phone as structured chat blocks. claude runs ON the device
 // (its own auth); the hub only pipes. Proven by the T0 spike (designs/agent-spike-20260701).
-// This module holds the IO-free, testable pieces; the WS bridge lives in server.js.
+// This module holds the event mapper, fixed command builder, and dependency-injected WS bridge.
 import { assertSafeArg } from './pty.js';
+import { StringDecoder } from 'node:string_decoder';
 import { createGeminiMapper } from './gemini.js';
 
 export function assertAgentProvider(provider) {
@@ -12,6 +13,710 @@ export function assertAgentProvider(provider) {
 
 export function createEventMapper(provider = 'claude') {
   return assertAgentProvider(provider) === 'gemini' ? createGeminiMapper() : mapEvent;
+}
+
+export const AGENT_PROMPT_BYTES = 65_536;
+export const AGENT_FRAME_BYTES = 65_536;
+export const AGENT_OUTPUT_BYTES = 64 * 1024 * 1024;
+export const AGENT_HIGH_WATER_BYTES = 256 * 1024;
+export const AGENT_LOW_WATER_BYTES = 64 * 1024;
+export const AGENT_DRAIN_POLL_MS = 25;
+export const AGENT_BLOCKED_MS = 10_000;
+export const AGENT_IDLE_MS = 30 * 60_000;
+export const AGENT_GRACE_MS = 45_000;
+const AGENT_LINE_BYTES = 1024 * 1024;
+
+export function agentPromptFits(text) {
+  return typeof text === 'string' && Buffer.byteLength(text, 'utf8') <= AGENT_PROMPT_BYTES;
+}
+
+export function queueAgentMessage(b, msg, limits) {
+  const bytes = Buffer.byteLength(msg, 'utf8');
+  if (b.outputBytes + bytes > limits.outputBytes) return 'output_limit';
+  b.buf.push(msg);
+  b.bufferedBytes += bytes;
+  b.outputBytes += bytes;
+  return b.bufferedBytes >= limits.highWaterBytes ? 'pause' : 'queued';
+}
+
+function retireSocket(ws, code, reason) {
+  try {
+    ws.close(code, reason);
+  } catch {
+    try { ws.terminate?.(); } catch { /* already gone */ }
+  }
+}
+
+function frameBuffer(raw) {
+  if (Array.isArray(raw)) {
+    const bytes = raw.reduce((total, part) => total + (part?.length ?? 0), 0);
+    if (bytes > AGENT_FRAME_BYTES) return null;
+    return Buffer.concat(raw, bytes);
+  }
+  if (Buffer.isBuffer(raw)) return raw;
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
+  if (ArrayBuffer.isView(raw)) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  return Buffer.from(String(raw));
+}
+
+/**
+ * Create the reconnecting Agent relay. The returned bridge owns live children by session id;
+ * `deleteSession(id)` is used by the HTTP DELETE path to terminate one of them.
+ *
+ * `transcript` ({ append(sessionId, event), read(sessionId) }) keeps the chat on the SESSION.
+ * With one, a detached child keeps working: its output is recorded instead of queued for a
+ * socket that is gone, it is reaped only after `idleMs` of silence, and every attach starts
+ * with a `{type:'history'}` replay. Without one the socket queue is the only record, so a
+ * detached child gets the short `graceMs` window and is then killed.
+ */
+export function createAgentBridge({
+  limiter,
+  spawnAgent,
+  transcript = null,
+  setStatus = () => {},
+  audit = () => {},
+  timers = globalThis,
+  now = Date.now,
+  killGroup = (pid, signal) => process.kill(-pid, signal),
+  limits: configuredLimits = {},
+}) {
+  const limits = {
+    graceMs: AGENT_GRACE_MS,
+    idleMs: AGENT_IDLE_MS,
+    blockedMs: AGENT_BLOCKED_MS,
+    outputBytes: AGENT_OUTPUT_BYTES,
+    highWaterBytes: AGENT_HIGH_WATER_BYTES,
+    lowWaterBytes: AGENT_LOW_WATER_BYTES,
+    ...configuredLimits,
+  };
+  const bridges = new Map();
+
+  const schedule = (fn, delay) => {
+    const handle = timers.setTimeout(fn, delay);
+    handle?.unref?.();
+    return handle;
+  };
+  const safeAudit = (event, metadata) => {
+    try { audit(event, metadata); } catch { /* audit cannot own relay cleanup */ }
+  };
+  const safeStatus = (id, status) => {
+    try { setStatus(id, status); } catch { /* stale/deleted session */ }
+  };
+  const socketOpen = (ws) => Boolean(ws && ws.readyState === (ws.OPEN ?? 1));
+
+  function clearTimer(b, name) {
+    if (b[name] != null) timers.clearTimeout(b[name]);
+    b[name] = null;
+  }
+
+  function release(b) {
+    if (b.released) return;
+    b.released = true;
+    try { b.releaseLease(); } catch { /* limiter release is best-effort and idempotent */ }
+  }
+
+  function signalChild(b, signal, final = false) {
+    if (!b.child || (final && b.killRequested)) return;
+    if (final) b.killRequested = true;
+    if (Number.isInteger(b.child.pid)) {
+      try {
+        killGroup(b.child.pid, signal);
+        return;
+      } catch { /* fake/non-group child or already gone */ }
+    }
+    try { b.child.kill(signal); } catch { /* already gone */ }
+  }
+
+  function unwireBinding(binding) {
+    if (!binding) return;
+    try { binding.ws.off('message', binding.onMessage); } catch { /* already gone */ }
+    try { binding.ws.off('close', binding.onClose); } catch { /* already gone */ }
+    try { binding.ws.off('error', binding.onError); } catch { /* already gone */ }
+  }
+
+  function unwireSocket(b) {
+    const binding = b.socketBinding;
+    b.socketBinding = null;
+    unwireBinding(binding);
+  }
+
+  function unwireChild(b) {
+    try { b.child?.stdout?.off('data', b.onStdout); } catch { /* already gone */ }
+    try { b.child?.stdout?.off('end', b.onStdoutEnd); } catch { /* already gone */ }
+    try { b.child?.stdout?.off('close', b.onStdoutEnd); } catch { /* already gone */ }
+    try { b.child?.stdout?.off('error', b.onStreamError); } catch { /* already gone */ }
+    try { b.child?.stderr?.off('data', b.onStderr); } catch { /* already gone */ }
+    try { b.child?.stderr?.off('error', b.onStreamError); } catch { /* already gone */ }
+    try { b.child?.stdin?.off('error', b.onStreamError); } catch { /* already gone */ }
+    try { b.child?.off('exit', b.onExit); } catch { /* already gone */ }
+    try { b.child?.off('error', b.onChildError); } catch { /* already gone */ }
+  }
+
+  function finish(b, reason, {
+    code = null,
+    closeSocket = true,
+    kill = true,
+  } = {}) {
+    if (b.closed) return;
+    b.closed = true;
+    clearTimer(b, 'graceTimer');
+    clearTimer(b, 'idleTimer');
+    clearTimer(b, 'drainTimer');
+    clearTimer(b, 'blockedTimer');
+    unwireSocket(b);
+    unwireChild(b);
+    if (kill) signalChild(b, 'SIGTERM', true);
+    release(b);
+    const ownsSession = bridges.get(b.session.id) === b;
+    if (ownsSession) {
+      bridges.delete(b.session.id);
+      safeStatus(
+        b.session.id,
+        reason.endsWith('_failed') || reason.endsWith('_error') ? 'error' : 'exited',
+      );
+    }
+    if (closeSocket && socketOpen(b.ws)) retireSocket(b.ws, code ?? 1011, reason);
+    safeAudit('agent_close', {
+      id: b.session.id,
+      reason,
+      rawOutputBytes: b.rawOutputBytes,
+      outputBytes: b.outputBytes,
+    });
+  }
+
+  function startBlockedTimer(b) {
+    if (b.closed || b.blockedTimer != null) return;
+    b.blockedTimer = schedule(() => {
+      b.blockedTimer = null;
+      if (b.closed) return;
+      if (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes) {
+        flush(b);
+      }
+      if (b.terminal) {
+        maybeFinalizeTerminal(b);
+        if (b.closed) return;
+      } else if (resume(b)) {
+        return;
+      }
+      terminateWithStatus(b, 'client_too_slow', 4005);
+    }, limits.blockedMs);
+  }
+
+  function canResume(b) {
+    if (transcript && !b.ws) return b.bufferedBytes < limits.lowWaterBytes;
+    return socketOpen(b.ws)
+      && b.bufferedBytes < limits.lowWaterBytes
+      && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes;
+  }
+
+  function resume(b) {
+    if (b.closed || !b.paused || !canResume(b)) return false;
+    if (b.stdoutEnded) {
+      b.paused = false;
+      clearTimer(b, 'blockedTimer');
+      return true;
+    }
+    try {
+      const activeChild = b.child;
+      activeChild.stdout.resume();
+      if (b.closed || b.child !== activeChild) return false;
+      b.paused = false;
+      clearTimer(b, 'drainTimer');
+      clearTimer(b, 'blockedTimer');
+      return true;
+    } catch {
+      finish(b, 'resume_failed', { code: 1011 });
+      return false;
+    }
+  }
+
+  function pollDrain(b) {
+    if (b.closed || (!b.paused && !b.terminal) || b.drainTimer != null) return;
+    b.drainTimer = schedule(() => {
+      b.drainTimer = null;
+      if (b.closed || (!b.paused && !b.terminal)) return;
+      if (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes) {
+        flush(b);
+      }
+      if (b.paused) resume(b);
+      if (b.terminal) maybeFinalizeTerminal(b);
+      if (!b.closed && (b.paused || b.terminal)) pollDrain(b);
+    }, AGENT_DRAIN_POLL_MS);
+  }
+
+  function pause(b) {
+    if (b.closed || b.paused) return;
+    if (b.stdoutEnded) {
+      b.paused = true;
+      startBlockedTimer(b);
+      pollDrain(b);
+      return;
+    }
+    try {
+      const activeChild = b.child;
+      activeChild.stdout.pause();
+      if (b.closed || b.child !== activeChild) return;
+      b.paused = true;
+    } catch {
+      finish(b, 'pause_failed', { code: 1011 });
+      return;
+    }
+    pollDrain(b);
+    startBlockedTimer(b);
+  }
+
+  function applyBackpressure(b) {
+    if (b.closed || b.paused) return;
+    if (
+      b.bufferedBytes >= limits.highWaterBytes
+      || (socketOpen(b.ws) && (Number(b.ws.bufferedAmount) || 0) >= limits.highWaterBytes)
+    ) pause(b);
+  }
+
+  function flush(b, force = false) {
+    if (b.closed || !socketOpen(b.ws) || b.flushing || b.buf.length === 0) return;
+    if (!force && (Number(b.ws.bufferedAmount) || 0) >= limits.highWaterBytes) {
+      pause(b);
+      return;
+    }
+    b.flushing = true;
+    const activeWs = b.ws;
+    let sent = 0;
+    let sentBytes = 0;
+    try {
+      while (sent < b.buf.length && socketOpen(activeWs) && b.ws === activeWs) {
+        const message = b.buf[sent];
+        activeWs.send(message);
+        if (b.closed || b.ws !== activeWs) break;
+        sent += 1;
+        sentBytes += Buffer.byteLength(message, 'utf8');
+        if (!force && (Number(activeWs.bufferedAmount) || 0) >= limits.highWaterBytes) break;
+      }
+    } catch {
+      b.flushing = false;
+      finish(b, 'send_failed', { code: 1011 });
+      return;
+    }
+    if (!b.closed && b.ws === activeWs && sent > 0) {
+      b.buf.splice(0, sent);
+      b.bufferedBytes -= sentBytes;
+    }
+    b.flushing = false;
+    applyBackpressure(b);
+    if (b.terminal) maybeFinalizeTerminal(b);
+  }
+
+  function queueProtocol(b, message) {
+    if (b.closed) return false;
+    const serialized = JSON.stringify(message);
+    const outcome = queueAgentMessage(b, serialized, limits);
+    if (outcome === 'output_limit') {
+      if (b.handlingOutputLimit) return false;
+      b.handlingOutputLimit = true;
+      queueAgentMessage(
+        b,
+        JSON.stringify({ type: 'status', state: 'output_limit' }),
+        limits,
+      );
+      flush(b, true);
+      finish(b, 'output_limit', { code: 4003 });
+      return false;
+    }
+    flush(b);
+    applyBackpressure(b);
+    return !b.closed;
+  }
+
+  function terminateWithStatus(b, state, code) {
+    if (b.closed) return;
+    queueProtocol(b, { type: 'status', state });
+    if (b.closed) return;
+    flush(b, true);
+    finish(b, state, { code });
+  }
+
+  function maybeFinalizeTerminal(b) {
+    if (b.closed || !b.terminal || !socketOpen(b.ws)) return;
+    if (
+      b.buf.length === 0
+      && (Number(b.ws.bufferedAmount) || 0) < limits.lowWaterBytes
+    ) {
+      finish(b, b.terminalReason, {
+        code: b.terminalCode,
+        kill: b.terminalKill,
+      });
+      return;
+    }
+    pollDrain(b);
+    startBlockedTimer(b);
+  }
+
+  function beginTerminal(b, reason, {
+    code = 1000,
+    kill = false,
+    message = null,
+  } = {}) {
+    if (b.closed || b.terminal) return;
+    if (transcript && !b.ws) {
+      // Nobody to drain to, and the transcript already has the chat.
+      finish(b, reason, { closeSocket: false, kill });
+      return;
+    }
+    b.terminal = true;
+    b.terminalReason = reason;
+    b.terminalCode = code;
+    b.terminalKill = kill;
+    clearTimer(b, 'idleTimer');
+    if (socketOpen(b.ws)) clearTimer(b, 'graceTimer');
+    if (kill) signalChild(b, 'SIGTERM', true);
+    if (message) queueProtocol(b, message);
+    if (b.closed) return;
+    flush(b);
+    maybeFinalizeTerminal(b);
+  }
+
+  function scheduleIdle(b) {
+    clearTimer(b, 'idleTimer');
+    b.resultAt = now();
+    safeStatus(b.session.id, 'idle');
+    b.idleTimer = schedule(() => {
+      b.idleTimer = null;
+      if (b.closed || b.resultAt == null) return;
+      const remaining = limits.idleMs - Math.max(0, now() - b.resultAt);
+      if (remaining > 0) {
+        b.idleTimer = schedule(() => scheduleIdleExpiry(b), remaining);
+        return;
+      }
+      terminateWithStatus(b, 'idle_timeout', 4002);
+    }, limits.idleMs);
+  }
+
+  function scheduleIdleExpiry(b) {
+    b.idleTimer = null;
+    if (b.closed || b.resultAt == null) return;
+    const remaining = limits.idleMs - Math.max(0, now() - b.resultAt);
+    if (remaining > 0) {
+      b.idleTimer = schedule(() => scheduleIdleExpiry(b), remaining);
+      return;
+    }
+    terminateWithStatus(b, 'idle_timeout', 4002);
+  }
+
+  function armDetached(b) {
+    clearTimer(b, 'graceTimer');
+    b.graceTimer = schedule(() => {
+      b.graceTimer = null;
+      finish(b, transcript ? 'detached_idle' : 'grace_expired', { closeSocket: false });
+    }, transcript ? limits.idleMs : limits.graceMs);
+  }
+
+  function deliver(b, message) {
+    transcript?.append(b.session.id, message);
+    if (!transcript || b.ws) return queueProtocol(b, message);
+    if (b.graceTimer != null) armDetached(b); // still working: push the reaper out
+    return true;
+  }
+
+  // One provider event → protocol messages. The mapped `result` (not the raw event, whose
+  // shape differs per provider) is what ends a turn and starts the idle clock.
+  function relayEvent(b, event) {
+    let sawResult = false;
+    for (const message of b.mapEvent(event)) {
+      if (!deliver(b, message)) break;
+      if (message.type === 'result') sawResult = true;
+    }
+    if (!b.closed && sawResult) scheduleIdle(b);
+  }
+
+  // Sent outside the accounted queue: a replay is not Agent output and must not eat the cap.
+  function sendHistory(b, ws, alive) {
+    if (!transcript) return;
+    const events = transcript.read(b.session.id);
+    try {
+      ws.send(JSON.stringify({ type: 'history', events, running: alive && isTurnInFlight(events) }));
+    } catch { /* socket gone; the close handler owns cleanup */ }
+  }
+
+  function processAgentLines(b, final = false) {
+    let newline;
+    while (!b.closed && (newline = b.lineBuf.indexOf('\n')) >= 0) {
+      const line = b.lineBuf.slice(0, newline);
+      b.lineBuf = b.lineBuf.slice(newline + 1);
+      if (!line.trim()) continue;
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      relayEvent(b, event);
+    }
+    if (final && !b.closed && b.lineBuf.trim()) {
+      const line = b.lineBuf;
+      b.lineBuf = '';
+      let event;
+      try { event = JSON.parse(line); } catch { event = null; }
+      if (event) relayEvent(b, event);
+    }
+    if (!b.closed && Buffer.byteLength(b.lineBuf, 'utf8') > AGENT_LINE_BYTES) {
+      b.lineBuf = b.lineBuf.slice(-4096);
+    }
+  }
+
+  function onStdout(b, chunk) {
+    if (b.closed || b.stdoutEnded) return;
+    let raw;
+    try { raw = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk); } catch { return; }
+    if (b.rawOutputBytes + raw.length > limits.outputBytes) {
+      terminateWithStatus(b, 'output_limit', 4003);
+      return;
+    }
+    b.rawOutputBytes += raw.length;
+    b.lineBuf += b.decoder.write(raw);
+    processAgentLines(b);
+  }
+
+  function maybeCompleteChild(b) {
+    if (b.closed || b.terminal || !b.exitSeen || !b.stdoutEnded) return;
+    beginTerminal(b, 'agent_exited', {
+      code: 1000,
+      message: { type: 'exit', code: b.exitCode, signal: b.exitSignal },
+    });
+    safeAudit('agent_exit', {
+      id: b.session.id,
+      code: b.exitCode,
+      signal: b.exitSignal,
+    });
+  }
+
+  function onStdoutEnd(b) {
+    if (b.closed || b.stdoutEnded) return;
+    b.stdoutEnded = true;
+    b.lineBuf += b.decoder.end();
+    processAgentLines(b, true);
+    maybeCompleteChild(b);
+  }
+
+  function attachSocket(b, ws, reattach) {
+    if (b.closed) {
+      retireSocket(ws, 1011, 'session_exited');
+      return;
+    }
+    if (b.ws === ws && b.socketBinding?.ws === ws) return;
+    const previousWs = b.ws;
+    const previousBinding = b.socketBinding;
+
+    const onMessage = (raw) => {
+      if (b.closed || b.terminal || b.ws !== ws) return;
+      let frame;
+      try { frame = frameBuffer(raw); } catch { return; }
+      if (!frame || frame.length > AGENT_FRAME_BYTES) {
+        finish(b, 'input_too_large', { code: 1009 });
+        return;
+      }
+      let message;
+      try { message = JSON.parse(frame.toString('utf8')); } catch { return; }
+      if (message?.type === 'user' && typeof message.text === 'string') {
+        if (!agentPromptFits(message.text)) {
+          finish(b, 'input_too_large', { code: 1009 });
+          return;
+        }
+        clearTimer(b, 'idleTimer');
+        b.resultAt = null;
+        // Recorded, not echoed: the sender already rendered this turn, but the transcript
+        // needs it to tell one turn from the next when the chat is rebuilt.
+        transcript?.append(b.session.id, { type: 'user', text: message.text });
+        try {
+          b.child.stdin.write(wrapUserMessage(message.text, b.session.provider));
+          if (!b.closed) safeStatus(b.session.id, 'running');
+        } catch {
+          finish(b, 'stdin_failed', { code: 1011 });
+        }
+      } else if (message?.type === 'stop') {
+        signalChild(b, 'SIGINT');
+        safeAudit('agent_stop', { id: b.session.id });
+      }
+    };
+    const onClose = () => {
+      if (b.closed || b.ws !== ws) return;
+      unwireSocket(b);
+      b.ws = null;
+      if (transcript) {
+        // Whatever was still queued is already in the transcript; the next attach replays it.
+        b.buf = [];
+        b.bufferedBytes = 0;
+        if (b.terminal) {
+          finish(b, b.terminalReason, { closeSocket: false, kill: b.terminalKill });
+          return;
+        }
+        resume(b);
+      }
+      applyBackpressure(b);
+      armDetached(b);
+      safeAudit('agent_detach', { id: b.session.id });
+    };
+    const onError = () => {
+      if (b.closed || b.ws !== ws) return;
+      finish(b, 'socket_error', { code: 1011 });
+    };
+    const nextBinding = { ws, onMessage, onClose, onError };
+    try {
+      ws.on('message', onMessage);
+      ws.on('close', onClose);
+      ws.on('error', onError);
+    } catch {
+      unwireBinding(nextBinding);
+      retireSocket(ws, 1011, 'socket_bind_failed');
+      if (!previousBinding) {
+        finish(b, 'socket_bind_failed', { closeSocket: false });
+      }
+      return;
+    }
+    if (b.closed) {
+      unwireBinding(nextBinding);
+      retireSocket(ws, 1011, 'session_exited');
+      return;
+    }
+
+    b.ws = ws;
+    b.socketBinding = nextBinding;
+    clearTimer(b, 'graceTimer');
+    if (previousBinding && previousWs !== ws) {
+      unwireBinding(previousBinding);
+      if (socketOpen(previousWs)) retireSocket(previousWs, 4001, 'replaced');
+    }
+    sendHistory(b, ws, reattach);
+    if (reattach) queueProtocol(b, { type: 'status', state: 'reattached' });
+    if (b.closed) return;
+    flush(b);
+    resume(b);
+    if (b.terminal) maybeFinalizeTerminal(b);
+    applyBackpressure(b);
+    safeAudit(reattach ? 'agent_reattach' : 'agent_open', {
+      id: b.session.id,
+      device: b.device.id,
+    });
+  }
+
+  function createBridgeState(child, ws, device, session, releaseLease) {
+    return {
+      child,
+      device,
+      session,
+      ws,
+      buf: [],
+      bufferedBytes: 0,
+      outputBytes: 0,
+      rawOutputBytes: 0,
+      lineBuf: '',
+      mapEvent: null,
+      decoder: new StringDecoder('utf8'),
+      graceTimer: null,
+      idleTimer: null,
+      drainTimer: null,
+      blockedTimer: null,
+      resultAt: null,
+      releaseLease,
+      released: false,
+      paused: false,
+      closed: false,
+      flushing: false,
+      handlingOutputLimit: false,
+      killRequested: false,
+      terminal: false,
+      terminalReason: null,
+      terminalCode: null,
+      terminalKill: false,
+      exitSeen: false,
+      exitCode: null,
+      exitSignal: null,
+      stdoutEnded: false,
+      socketBinding: null,
+      onStdout: null,
+      onStdoutEnd: null,
+      onStderr: null,
+      onStreamError: null,
+      onExit: null,
+      onChildError: null,
+    };
+  }
+
+  const bridge = (ws, device, session) => {
+    const existing = bridges.get(session.id);
+    if (existing && !existing.closed) {
+      attachSocket(existing, ws, true);
+      return;
+    }
+
+    const releaseLease = limiter.acquire('agent');
+    if (!releaseLease) {
+      retireSocket(ws, 4006, 'hub_overloaded');
+      return;
+    }
+
+    const b = createBridgeState(null, ws, device, session, releaseLease);
+    bridges.set(session.id, b);
+    let child;
+    try {
+      b.mapEvent = createEventMapper(session.provider); // per session: Gemini's mapper is stateful
+      child = spawnAgent(device, session);
+    } catch {
+      queueProtocol(b, { type: 'error', reason: 'spawn' });
+      finish(b, 'spawn_failed', { code: 1011 });
+      safeAudit('agent_spawn_error', { id: session.id });
+      return;
+    }
+    b.child = child;
+
+    b.ws = null;
+    b.onStdout = (chunk) => onStdout(b, chunk);
+    b.onStdoutEnd = () => onStdoutEnd(b);
+    b.onStderr = (chunk) => safeAudit('agent_stderr', {
+      id: session.id,
+      bytes: typeof chunk?.length === 'number'
+        ? chunk.length
+        : Buffer.byteLength(String(chunk), 'utf8'),
+    });
+    b.onStreamError = () => finish(b, 'stream_error', { code: 1011 });
+    b.onChildError = () => finish(b, 'child_error', { code: 1011 });
+    b.onExit = (code, signal) => {
+      if (b.closed) return;
+      b.exitSeen = true;
+      b.exitCode = code;
+      b.exitSignal = signal ?? null;
+      maybeCompleteChild(b);
+    };
+    safeStatus(session.id, 'running');
+
+    try {
+      const bind = (emitter, event, listener) => {
+        emitter.on(event, listener);
+        if (b.closed) throw new Error('closed during bind');
+      };
+      bind(child.stdout, 'data', b.onStdout);
+      bind(child.stdout, 'end', b.onStdoutEnd);
+      bind(child.stdout, 'close', b.onStdoutEnd);
+      bind(child.stdout, 'error', b.onStreamError);
+      bind(child.stderr, 'data', b.onStderr);
+      bind(child.stderr, 'error', b.onStreamError);
+      bind(child.stdin, 'error', b.onStreamError);
+      bind(child, 'exit', b.onExit);
+      bind(child, 'error', b.onChildError);
+      attachSocket(b, ws, false);
+    } catch {
+      finish(b, 'spawn_failed', { code: 1011 });
+    }
+  };
+
+  bridge.deleteSession = (id) => {
+    const b = bridges.get(id);
+    if (!b) return false;
+    finish(b, 'session_deleted', { code: 1000 });
+    return true;
+  };
+  bridge.closeAll = () => {
+    for (const b of [...bridges.values()]) {
+      finish(b, 'shutdown', { code: 1001 });
+    }
+  };
+  bridge.size = () => bridges.size;
+  return bridge;
 }
 
 // Fixed claude flags (verified 2.1.170): --print keeps the process alive reading stream-json
@@ -63,7 +768,7 @@ export function buildAgentCommand(device, cwd, opts = {}) {
     command = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--mode', 'accept-edits'].join(' ');
   }
   // A non-login zsh user's brew PATH isn't on bash's login PATH, so `claude` isn't found —
-  // prepend the common bin dirs (same fix as the shell relay's SHELL_INIT).
+  // Prepend the common bin dirs for non-interactive agent sessions (`agy` lives in ~/.local/bin).
   const inner = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ${cdPart}exec ${command}`;
 
   if (device.role === 'hub') {
@@ -72,7 +777,7 @@ export function buildAgentCommand(device, cwd, opts = {}) {
   if (device.connect === 'tailscale-ssh') {
     const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');
     const host = assertSafeArg(device.tailnet || device.sshHost, 'tailnet');
-    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, '--', 'bash', '-lc', inner] };
+    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, `bash -lc ${sq(inner)}`] };
   }
   const user = assertSafeArg(device.sshUser, 'sshUser');
   const host = assertSafeArg(device.sshHost || device.tailnet, 'sshHost');

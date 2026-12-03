@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { issueWsToken, consumeWsToken, buildCommand, originAllowed } from './pty.js';
+import {
+  issueWsToken,
+  consumeWsToken,
+  buildCommand,
+  buildCaptureCommand,
+  buildPtyCommands,
+  originAllowed,
+} from './pty.js';
 
 test('WS token is single-use and session-bound', () => {
   const { token, ttl } = issueWsToken('sid-1');
@@ -28,10 +35,16 @@ test('buildCommand: hub → local tmux, no ssh hop', () => {
 test('buildCommand: Mac → classic ssh with hub key + absolute tmux, fixed session', () => {
   const c = buildCommand(
     { id: 'macbook-pro', sshUser: 'dev', sshHost: '100.64.0.7', connect: 'ssh' },
-    { hubKeyPath: '/home/ubuntu/.ssh/id_cloud_claude', macTmuxPath: '/opt/homebrew/bin/tmux', session: 'phone' },
+    {
+      hubKeyPath: '/home/ubuntu/.ssh/id_cloud_claude',
+      macTmuxPath: '/opt/homebrew/bin/tmux',
+      session: 'phone',
+      connectTimeoutSec: 15,
+    },
   );
   assert.equal(c.file, 'ssh');
   assert.ok(c.args.includes('-i') && c.args.includes('/home/ubuntu/.ssh/id_cloud_claude'));
+  assert.ok(c.args.includes('ConnectTimeout=15'));
   assert.equal(c.args.at(-5), '/opt/homebrew/bin/tmux'); // tmux, then: new -A -s phone
   assert.deepEqual(c.args.slice(-3), ['-A', '-s', 'phone']);
   assert.equal(c.args.at(-6), 'dev@100.64.0.7'); // target precedes tmux
@@ -40,7 +53,7 @@ test('buildCommand: Mac → classic ssh with hub key + absolute tmux, fixed sess
 test('buildCommand: Linux peer → tailscale ssh', () => {
   const c = buildCommand({ id: 'box', connect: 'tailscale-ssh', sshUser: 'ubuntu', tailnet: 'box' });
   assert.equal(c.file, 'tailscale');
-  assert.deepEqual(c.args, ['ssh', 'ubuntu@box', '--', 'tmux', 'new', '-A', '-s', 'phone']);
+  assert.deepEqual(c.args, ['ssh', 'ubuntu@box', 'tmux', 'new', '-A', '-s', 'phone']);
 });
 
 test('buildCommand: rejects option-injection in device fields', () => {
@@ -51,6 +64,121 @@ test('buildCommand: rejects option-injection in device fields', () => {
   assert.throws(
     () => buildCommand({ id: 'x', connect: 'ssh', sshUser: 'a', sshHost: 'host with space' }, { hubKeyPath: '/k' }),
     /unsafe/,
+  );
+});
+
+test('buildCaptureCommand: hub uses local tmux with fixed capture argv', () => {
+  const c = buildCaptureCommand(
+    { id: 'hub', role: 'hub' },
+    { session: 'phone', lines: 300 },
+  );
+  assert.deepEqual(c, {
+    file: 'tmux',
+    args: ['capture-pane', '-p', '-S', '-300', '-t', 'phone'],
+  });
+});
+
+test('buildCaptureCommand: Linux peer uses tailscale ssh with fixed capture argv', () => {
+  const c = buildCaptureCommand(
+    { id: 'box', connect: 'tailscale-ssh', sshUser: 'ubuntu', tailnet: 'box' },
+    { session: 'phone', lines: 300 },
+  );
+  assert.deepEqual(c, {
+    file: 'tailscale',
+    args: [
+      'ssh', 'ubuntu@box', 'tmux',
+      'capture-pane', '-p', '-S', '-300', '-t', 'phone',
+    ],
+  });
+});
+
+test('Tailscale forwarding starts PTY live and capture remote commands with tmux', () => {
+  const device = {
+    id: 'box',
+    connect: 'tailscale-ssh',
+    sshUser: 'ubuntu',
+    tailnet: 'box',
+  };
+  const commands = [
+    buildCommand(device, { session: 'phone' }),
+    buildCaptureCommand(device, { session: 'phone', lines: 300 }),
+  ];
+
+  for (const command of commands) {
+    const [subcommand, target, ...remoteCommand] = command.args;
+    assert.equal(command.file, 'tailscale');
+    assert.equal(subcommand, 'ssh');
+    assert.equal(target, 'ubuntu@box');
+    assert.equal(remoteCommand[0], 'tmux');
+    assert.notEqual(remoteCommand[0], '--');
+  }
+});
+
+test('buildCaptureCommand: Mac uses fixed argv and bounded lines', () => {
+  const c = buildCaptureCommand(
+    { id: 'mac', sshUser: 'dev', sshHost: '100.64.0.7', connect: 'ssh' },
+    {
+      hubKeyPath: '/k',
+      macTmuxPath: '/opt/homebrew/bin/tmux',
+      session: 'phone',
+      lines: 300,
+    },
+  );
+  assert.equal(c.file, 'ssh');
+  assert.deepEqual(c.args.slice(-8), [
+    'dev@100.64.0.7', '/opt/homebrew/bin/tmux',
+    'capture-pane', '-p', '-S', '-300', '-t', 'phone',
+  ]);
+});
+
+test('buildCaptureCommand: clamps line count and defaults invalid values', () => {
+  const device = { id: 'hub', role: 'hub' };
+  const capturedStart = (lines) => buildCaptureCommand(device, { lines }).args.at(3);
+
+  assert.equal(capturedStart(-10), '-1');
+  assert.equal(capturedStart(5000), '-2000');
+  assert.equal(capturedStart('not-a-number'), '-300');
+  assert.equal(capturedStart(undefined), '-300');
+});
+
+test('buildCaptureCommand: rejects unsafe classic and tailscale ssh targets', () => {
+  assert.throws(
+    () => buildCaptureCommand(
+      { id: 'mac', connect: 'ssh', sshUser: 'dev', sshHost: '-oProxyCommand=calc' },
+      { hubKeyPath: '/k' },
+    ),
+    /unsafe/,
+  );
+  assert.throws(
+    () => buildCaptureCommand(
+      { id: 'box', connect: 'tailscale-ssh', sshUser: 'bad user', tailnet: 'box' },
+    ),
+    /unsafe/,
+  );
+});
+
+test('buildPtyCommands composes live and capture commands from shared config', () => {
+  const commands = buildPtyCommands(
+    { id: 'mac', sshUser: 'dev', sshHost: '100.64.0.7', connect: 'ssh' },
+    {
+      hubKeyPath: '/hub/key',
+      macTmuxPath: '/custom/tmux',
+      ptySession: 'phone',
+      ptyLimits: { connectMs: 14_001, scrollbackLines: 450 },
+    },
+  );
+
+  for (const command of [commands.live, commands.capture]) {
+    assert.equal(command.file, 'ssh');
+    assert.ok(command.args.includes('/hub/key'));
+    assert.ok(command.args.includes('/custom/tmux'));
+    assert.ok(command.args.includes('ConnectTimeout=15'));
+    assert.equal(command.args.at(-1), 'phone');
+  }
+  assert.deepEqual(commands.live.args.slice(-4), ['new', '-A', '-s', 'phone']);
+  assert.deepEqual(
+    commands.capture.args.slice(-6),
+    ['capture-pane', '-p', '-S', '-450', '-t', 'phone'],
   );
 });
 
