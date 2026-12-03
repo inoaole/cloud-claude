@@ -27,7 +27,7 @@ import webpush from 'web-push';
 import crypto from 'node:crypto';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits, deviceCommand, sq } from './agent.js';
 import { createApprovals, headCommand } from './approvals.js';
-import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy } from './workspace.js';
+import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
@@ -358,6 +358,10 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
   if (typeof text !== 'string') return res.status(400).json({ error: 'bad_text' });
   // One workspace turn at a time: say so now, before a sync and a clone that would be thrown away.
   if (workspaceBusy(store.running(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
+  // The list shows only pushable repos; the server checks too, so nothing else is ever mirrored.
+  if (!(await canPush({ token: config.githubToken, fullName: repo }).catch(() => false))) {
+    return res.status(403).json({ error: 'not_pushable' });
+  }
   const sync = await syncMirror({ fullName: repo, root: config.mirrorRoot, token: config.githubToken, run: runLocal });
   if (!sync.ok) {
     audit('workspace_sync_failed', { repo });

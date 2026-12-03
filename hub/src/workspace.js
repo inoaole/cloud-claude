@@ -91,3 +91,14 @@ export async function listRepos({ token, fetch = globalThis.fetch }) {
 export function workspaceBusy(running, session) {
   return Boolean(session?.repo) && running.some((s) => s.repo && s.id !== session.id);
 }
+
+/** Asked before mirroring: the token may also read repos it cannot push to (an organization's), and a
+    mirror is readable by the worker. Only a repo a task could push to is ever mirrored. */
+export async function canPush({ token, fullName, fetch = globalThis.fetch }) {
+  if (!repoOk(fullName)) return false;
+  const res = await fetch(`https://api.github.com/repos/${fullName}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'cloud-claude-hub' },
+  });
+  if (!res.ok) return false;
+  return (await res.json())?.permissions?.push === true;
+}

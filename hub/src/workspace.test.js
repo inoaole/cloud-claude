@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy,
+  repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush,
 } from './workspace.js';
 
 const git = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' }).trim();
@@ -116,4 +116,15 @@ test('listRepos lists only repos the token may push to', async () => {
     { full_name: 'o/c', name: 'c' },
   ] });
   assert.deepEqual(await listRepos({ token: 'T', fetch }), [{ fullName: 'o/a', name: 'a' }]);
+});
+
+test('canPush asks GitHub about this repo and is true only with push permission', async () => {
+  let seen;
+  const reply = (body, ok = true) => async (url, init) => { seen = { url, init }; return { ok, status: ok ? 200 : 404, json: async () => body }; };
+  assert.equal(await canPush({ token: 'T', fullName: 'o/r', fetch: reply({ permissions: { push: true } }) }), true);
+  assert.equal(seen.url, 'https://api.github.com/repos/o/r');
+  assert.equal(seen.init.headers.Authorization, 'Bearer T');
+  assert.equal(await canPush({ token: 'T', fullName: 'org/x', fetch: reply({ permissions: { push: false, pull: true } }) }), false);
+  assert.equal(await canPush({ token: 'T', fullName: 'o/gone', fetch: reply({}, false) }), false);
+  assert.equal(await canPush({ token: 'T', fullName: '../x', fetch: reply({ permissions: { push: true } }) }), false);
 });
