@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse · Pickle 문법으로 — 시안 5</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root { --t1:#111112; --t2:#62666D; --t3:#9BA0A8; --sf:#FFFFFF; --bub:#ECEEF2; --me:#D9E8FF; --fill:#F0F2F5; --line:#E6E8EC; --blue:#0064E0; --blue-t:#E5F0FF; --ink:#111112; --ink-t:#FFFFFF; --up:#E0525A; --dn:#3B78E0;
+    --sh:0 1px 2px rgba(17,24,39,.05), 0 10px 26px -12px rgba(17,24,39,.16); --sh-s:0 0 0 1px rgba(17,24,39,.05), 0 2px 8px -2px rgba(17,24,39,.10);
+    --bg:linear-gradient(180deg,#FBFCFD 0%,#F4F6F9 46%,#E4EEFD 100%); --term:#15171B; }
+  .nt { --t1:#F2F3F5; --t2:#A3A8B0; --t3:#6A7078; --sf:#1B1E23; --bub:#23272D; --me:#1F3B66; --fill:#23272E; --line:#2B2F36; --blue:#4D9BFF; --blue-t:#172A45; --ink:#F2F3F5; --ink-t:#111112; --up:#F08A8F; --dn:#7FB0F0;
+    --sh:0 0 0 1px rgba(255,255,255,.06); --sh-s:0 0 0 1px rgba(255,255,255,.08); --bg:linear-gradient(180deg,#0E1013 0%,#111418 52%,#131D2D 100%); --term:#0B0C0E; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:#FBFCFD; color:#111112; font-family:"Wanted Sans Variable","Wanted Sans",-apple-system,"Apple SD Gothic Neo",sans-serif; -webkit-font-smoothing:antialiased; padding:0 48px 96px; }
+  .pg { max-width:1560px; margin:0 auto; }
+  .bar { position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:10px; padding:16px 0; background:rgba(251,252,253,.86); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+  .bar .hint { font-size:13px; font-weight:600; color:#62666D; margin-right:4px; }
+  .bar button { all:unset; cursor:pointer; width:44px; height:44px; border-radius:50%; background:#fff; box-shadow:var(--sh-s); display:inline-flex; align-items:center; justify-content:center; }
+  .bar button.on { box-shadow:0 0 0 2px #111112; }
+  .bar button svg { width:32px; height:33px; }
+  .eyebrow { font-size:12.5px; font-weight:600; letter-spacing:.06em; color:#62666D; margin-top:26px; }
+  h1 { font-size:56px; font-weight:700; letter-spacing:-.04em; line-height:1.12; margin-top:12px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  h1 svg { width:66px; height:68px; }
+  .lede { font-size:18px; line-height:1.62; color:#62666D; max-width:780px; margin-top:14px; font-weight:500; }
+  h2 { font-size:26px; font-weight:700; letter-spacing:-.03em; margin:76px 0 20px; }
+  .phones { display:flex; flex-wrap:wrap; gap:40px 30px; margin-top:40px; align-items:flex-start; }
+  .pcol { width:360px; }
+  .pname { font-size:14px; font-weight:700; margin:0 8px 12px; display:flex; justify-content:space-between; } .pname span { color:#62666D; font-weight:500; }
+  .pcap { font-size:13.5px; line-height:1.65; color:#62666D; margin:16px 8px 0; font-weight:500; } .pcap b { color:#111112; font-weight:700; }
+
+  .ph { width:360px; height:780px; border-radius:53px; background:#0A0A0B; padding:9px; position:relative; box-shadow:0 0 0 1.5px #2b2b2e, inset 0 0 0 1px #3a3a3d, 0 44px 70px -44px rgba(17,24,39,.5); }
+  .ph::before { content:''; position:absolute; left:-3.5px; top:148px; width:3px; height:54px; border-radius:2px 0 0 2px; background:#1d1d1f; box-shadow:0 70px 0 #1d1d1f; }
+  .ph::after { content:''; position:absolute; right:-3.5px; top:188px; width:3px; height:86px; border-radius:0 2px 2px 0; background:#1d1d1f; }
+  .scr { position:relative; height:100%; border-radius:44px; overflow:hidden; background:var(--bg); color:var(--t1); font-size:15px; }
+  .isl { position:absolute; top:11px; left:50%; width:96px; height:28px; margin-left:-48px; border-radius:14px; background:#000; z-index:9; }
+  .hi { position:absolute; bottom:7px; left:50%; width:126px; height:4.5px; margin-left:-63px; border-radius:3px; background:var(--t1); opacity:.9; z-index:9; }
+  .sb { height:52px; padding:9px 30px 0 36px; display:flex; align-items:center; justify-content:space-between; font-size:15.5px; font-weight:700; }
+  .sb svg { width:64px; height:12px; fill:currentColor; }
+  .ic { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+  .rb { width:38px; height:38px; border-radius:50%; background:var(--sf); box-shadow:var(--sh-s); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .rb.k { background:var(--ink); color:var(--ink-t); box-shadow:none; }
+
+  /* chat home */
+  .hdr { display:flex; align-items:flex-start; justify-content:space-between; padding:2px 16px 0; }
+  .who { display:flex; flex-direction:column; align-items:center; margin-top:-6px; }
+  .who .ch { width:64px; height:66px; }
+  .nm { margin-top:-5px; height:24px; padding:0 11px; border-radius:12px; background:var(--sf); box-shadow:var(--sh-s); font-size:12.5px; font-weight:700; display:inline-flex; align-items:center; position:relative; }
+  .doing { display:flex; align-items:center; justify-content:center; gap:6px; font-size:12px; font-weight:500; color:var(--t2); margin-top:7px; }
+  .doing i, .dot { width:6px; height:6px; border-radius:50%; background:var(--blue); box-shadow:0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent); display:inline-block; }
+  .chat { padding:12px 14px 0; display:flex; flex-direction:column; gap:7px; }
+  .day { align-self:center; font-size:11.5px; font-weight:600; color:var(--t3); margin:2px 0 3px; }
+  .a, .u { max-width:82%; padding:10px 14px; font-size:15.5px; line-height:1.48; font-weight:500; }
+  .a { align-self:flex-start; background:var(--bub); border-radius:20px 20px 20px 7px; }
+  .u { align-self:flex-end; background:var(--me); border-radius:20px 20px 7px 20px; }
+  .card { align-self:stretch; background:var(--sf); border-radius:22px; padding:14px; box-shadow:var(--sh); }
+  .ch1 { display:flex; align-items:center; gap:10px; }
+  .tile { width:38px; height:38px; border-radius:12px; background:var(--fill); display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:19px; }
+  .tile .ic { width:19px; height:19px; } .tile.k { background:var(--ink); color:var(--ink-t); }
+  .ch1 div > b { display:block; font-size:15.5px; font-weight:700; letter-spacing:-.01em; } .ch1 div > span { display:block; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:1px; }
+  .ch1 .ic.cv { margin-left:auto; width:16px; height:16px; color:var(--t3); }
+  .code { margin-top:11px; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:12px; background:var(--fill); border-radius:12px; padding:10px 12px; }
+  .hintl { font-size:12.5px; color:var(--t2); font-weight:500; margin:9px 2px 0; }
+  .btns { display:flex; gap:8px; margin-top:12px; }
+  .deny, .allow { flex:1; height:44px; border-radius:22px; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:700; }
+  .deny { background:var(--fill); } .allow { background:var(--blue); color:#fff; }
+  .nt .allow { color:#0B1220; }
+  .stk { display:flex; align-items:center; justify-content:space-between; padding:13px 14px; }
+  .stk .k { display:block; font-size:12px; color:var(--t2); font-weight:500; } .stk .v { font-size:25px; font-weight:700; letter-spacing:-.03em; } .stk .v small { font-size:13px; font-weight:500; color:var(--t2); margin-left:6px; letter-spacing:0; }
+  .up { color:var(--up); } .dn { color:var(--dn); }
+  .spk { width:86px; height:34px; fill:none; overflow:visible; flex-shrink:0; }
+  .spk .ln { stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; } .spk circle { fill:currentColor; } .spk .bs { stroke:var(--t3); stroke-width:1; stroke-dasharray:2 4; opacity:.7; }
+  .spk.s { width:50px; height:22px; } .spk.s .ln { stroke-width:1.7; }
+  .qr { display:flex; gap:7px; flex-wrap:wrap; }
+  .q { height:34px; padding:0 13px; border-radius:17px; background:var(--sf); box-shadow:var(--sh-s); display:inline-flex; align-items:center; gap:6px; font-size:13.5px; font-weight:600; }
+
+  /* dock */
+  .dock { position:absolute; left:14px; right:14px; bottom:22px; z-index:4; display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .cmp { align-self:stretch; height:52px; border-radius:26px; background:var(--sf); box-shadow:var(--sh); display:flex; align-items:center; gap:10px; padding:0 7px 0 15px; color:var(--t3); font-weight:500; }
+  .cmp span { flex:1; } .cmp .ic { color:var(--t2); }
+  .go { width:38px; height:38px; border-radius:50%; background:var(--ink); color:var(--ink-t); display:flex; align-items:center; justify-content:center; }
+  .tabs { height:50px; padding:5px; border-radius:25px; background:var(--sf); box-shadow:var(--sh); display:flex; gap:2px; }
+  .tabs a { width:56px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center; color:var(--t2); }
+  .tabs a.on { background:var(--fill); color:var(--t1); }
+  .tabs svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tabs a.on .f { fill:currentColor; }
+
+  /* tab screens */
+  .cnt { padding:0 16px; }
+  .top { display:flex; align-items:center; justify-content:space-between; margin:2px 2px 0; }
+  .ttl { font-size:27px; font-weight:700; letter-spacing:-.035em; }
+  .pill { height:26px; padding:0 10px; border-radius:13px; display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; background:var(--fill); color:var(--t2); white-space:nowrap; }
+  .pill.b { background:var(--blue-t); color:var(--blue); } .pill.w { background:var(--sf); box-shadow:var(--sh-s); }
+  .lab { font-size:13px; font-weight:600; color:var(--t2); margin:20px 6px 9px; }
+  .term { margin-top:11px; background:var(--term); border-radius:14px; padding:11px 13px; font-family:"JetBrains Mono",ui-monospace,monospace; font-size:11.5px; line-height:1.7; color:#C9CED6; }
+  .term i { font-style:normal; color:#6B7280; } .term b { font-weight:500; color:#7FE0A6; }
+  .lr { display:flex; align-items:center; gap:11px; padding:11px 0; position:relative; }
+  .lr + .lr::before { content:''; position:absolute; top:0; left:var(--in,0px); right:0; height:1px; background:var(--line); }
+  .lr .x { flex:1; min-width:0; } .lr .x b { display:block; font-size:15px; font-weight:600; letter-spacing:-.01em; } .lr .x span { display:flex; align-items:center; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:1px; }
+  .lr .v { font-size:13px; color:var(--t2); font-weight:500; display:flex; align-items:center; gap:5px; white-space:nowrap; } .lr .v .ic { width:15px; height:15px; color:var(--t3); }
+  .lr .v.lk { color:var(--blue); font-weight:700; }
+  .ck { width:22px; height:22px; border-radius:50%; background:var(--blue-t); color:var(--blue); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .ck svg { width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .df { display:inline-flex; gap:2px; margin-left:7px; } .df i { width:5px; height:9px; border-radius:1.5px; background:#3FB97F; } .df i.m { background:var(--t3); opacity:.55; }
+  .hero { text-align:center; margin-top:14px; }
+  .hero .k { font-size:12.5px; font-weight:500; color:var(--t2); }
+  .hero .v { font-size:48px; font-weight:700; letter-spacing:-.045em; line-height:1.12; } .hero .v sup { font-size:22px; vertical-align:top; position:relative; top:8px; margin-right:2px; letter-spacing:0; color:var(--t2); font-weight:600; }
+  .chg { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 12px; border-radius:14px; font-size:13.5px; font-weight:700; margin-top:4px; background:color-mix(in srgb, var(--up) 12%, transparent); }
+  .chg span { color:var(--t2); font-weight:500; }
+  .l5 { display:block; width:100%; height:46px; margin-top:10px; fill:none; overflow:visible; } .l5 .ln { stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; } .l5 circle { fill:currentColor; } .l5 .bs { stroke:var(--t3); stroke-width:1; stroke-dasharray:2 4; opacity:.7; }
+  .say { display:flex; align-items:flex-end; gap:7px; margin-top:14px; } .say .ch { width:30px; height:31px; flex-shrink:0; margin-bottom:2px; } .say .a { max-width:none; flex:1; font-size:14.5px; }
+  .sr { display:flex; align-items:center; gap:12px; padding:11px 0; position:relative; } .sr + .sr::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; background:var(--line); }
+  .sr .x { flex:1; } .sr .x b { display:block; font-size:15px; font-weight:700; } .sr .x span { display:block; font-size:12px; color:var(--t2); font-weight:500; margin-top:1px; font-variant-numeric:tabular-nums; }
+  .sr .z { text-align:right; width:72px; font-variant-numeric:tabular-nums; } .sr .z b { display:block; font-size:15px; font-weight:600; } .sr .z span { display:block; font-size:12.5px; font-weight:700; margin-top:1px; }
+  .th { display:flex; align-items:center; gap:10px; padding:0 16px 10px; } .th .mid { flex:1; text-align:center; } .th .mid b { display:block; font-size:15.5px; font-weight:700; letter-spacing:-.01em; } .th .mid span { font-size:12px; color:var(--t2); font-weight:500; }
+  .stp { display:flex; align-items:center; gap:10px; font-size:14px; font-weight:500; padding:5px 0; } .stp em { font-style:normal; color:var(--t3); font-size:12.5px; margin-left:auto; font-variant-numeric:tabular-nums; } .stp .ck { width:18px; height:18px; } .stp .ck svg { width:10px; height:10px; }
+  .me-h { display:flex; flex-direction:column; align-items:center; margin-top:0; }
+  .me-h .ch { width:104px; height:107px; } .me-h b { font-size:24px; font-weight:700; letter-spacing:-.03em; margin-top:2px; }
+  .cols { display:flex; gap:10px; margin-top:12px; } .cols span { width:40px; height:40px; border-radius:50%; background:var(--sf); box-shadow:var(--sh-s); display:flex; align-items:center; justify-content:center; } .cols span.on { box-shadow:0 0 0 2px var(--t1); } .cols .ch { width:29px; height:30px; }
+
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:26px; } @media (max-width:1100px) { .grid { grid-template-columns:1fr; } }
+  .panel { background:#fff; border-radius:28px; padding:30px 32px; box-shadow:var(--sh); }
+  .pk { font-size:12.5px; font-weight:600; letter-spacing:.05em; color:#62666D; }
+  .li { display:grid; grid-template-columns:140px 1fr; gap:16px; padding:13px 0; border-top:1px solid #E6E8EC; font-size:14px; line-height:1.6; } .li:first-of-type { border-top:0; } .li b { font-weight:700; } .li span { color:#62666D; font-weight:500; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <radialGradient id="g-butter" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#FFF4C7"/><stop offset=".5" stop-color="#FFD961"/><stop offset="1" stop-color="#EDA428"/></radialGradient>
+  <radialGradient id="g-sky" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#E6F0FF"/><stop offset=".5" stop-color="#9CC2FF"/><stop offset="1" stop-color="#5A8BE6"/></radialGradient>
+  <radialGradient id="g-mint" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#E2FAEE"/><stop offset=".5" stop-color="#8FDDB6"/><stop offset="1" stop-color="#45AA7C"/></radialGradient>
+  <radialGradient id="g-peach" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#FFE7DD"/><stop offset=".5" stop-color="#FFAE92"/><stop offset="1" stop-color="#EC7656"/></radialGradient>
+  <radialGradient id="g-lilac" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="#F1EAFF"/><stop offset=".5" stop-color="#C3AEFF"/><stop offset="1" stop-color="#8B6FE4"/></radialGradient>
+  <filter id="soft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="soft2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter>
+  <path id="blob" d="M60 22c28 0 46 19 46 47 0 25-19 41-46 41S14 94 14 69c0-28 18-47 46-47z"/>
+  <path id="sprout" d="M57 25c-4-10 2-18 13-19 1 10-4 17-11 20z"/>
+  <clipPath id="cb"><use href="#blob"/></clipPath>
+  <g id="shade"><ellipse cx="60" cy="116" rx="27" ry="5" fill="#0B1220" opacity=".16" filter="url(#soft)"/></g>
+  <g id="gloss" clip-path="url(#cb)"><ellipse cx="62" cy="108" rx="44" ry="16" fill="#000" opacity=".10" filter="url(#soft)"/><ellipse cx="40" cy="43" rx="16" ry="9" fill="#fff" opacity=".6" transform="rotate(-30 40 43)" filter="url(#soft2)"/></g>
+  <g id="f-smile"><ellipse cx="47" cy="66" rx="5.200" ry="7.400" fill="#17181B"/><ellipse cx="73" cy="66" rx="5.200" ry="7.400" fill="#17181B"/><circle cx="49" cy="62.500" r="2" fill="#fff"/><circle cx="75" cy="62.500" r="2" fill="#fff"/><ellipse cx="36" cy="79" rx="6" ry="3.600" fill="#FF6B6B" opacity=".32"/><ellipse cx="84" cy="79" rx="6" ry="3.600" fill="#FF6B6B" opacity=".32"/><path d="M55 79q5 5 10 0" fill="none" stroke="#17181B" stroke-width="2.600" stroke-linecap="round"/></g>
+  <g id="f-work"><ellipse cx="50" cy="69" rx="5.200" ry="7" fill="#17181B"/><ellipse cx="76" cy="69" rx="5.200" ry="7" fill="#17181B"/><circle cx="51.500" cy="66" r="1.900" fill="#fff"/><circle cx="77.500" cy="66" r="1.900" fill="#fff"/><ellipse cx="38" cy="81" rx="6" ry="3.400" fill="#FF6B6B" opacity=".28"/><ellipse cx="88" cy="81" rx="6" ry="3.400" fill="#FF6B6B" opacity=".28"/><path d="M59 82h8" fill="none" stroke="#17181B" stroke-width="2.600" stroke-linecap="round"/></g>
+  <g id="f-sleep"><path d="M42 67q5 4.500 10 0M68 67q5 4.500 10 0" fill="none" stroke="#17181B" stroke-width="2.600" stroke-linecap="round"/><ellipse cx="36" cy="78" rx="6" ry="3.600" fill="#FF6B6B" opacity=".28"/><ellipse cx="84" cy="78" rx="6" ry="3.600" fill="#FF6B6B" opacity=".28"/><ellipse cx="60" cy="80" rx="2.600" ry="2" fill="#17181B"/></g>
+  <symbol id="sbar" viewBox="0 0 64 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="4.500" y="5.600" width="3" height="6.400" rx="1"/><rect x="9" y="3.200" width="3" height="8.800" rx="1"/><rect x="13.500" y=".6" width="3" height="11.400" rx="1"/><path d="M30.500 2.200c2.700 0 5.200 1 7 2.800l-1.500 1.600a7.900 7.900 0 0 0-11 0L23.500 5c1.800-1.800 4.300-2.800 7-2.800zm0 4.200c1.500 0 2.900.6 3.900 1.600l-3.900 4-3.900-4c1-1 2.400-1.600 3.900-1.600z"/><rect x="43" y=".8" width="18.500" height="10.400" rx="3.300" fill="none" stroke="currentColor" stroke-width="1" opacity=".45"/><rect x="44.700" y="2.500" width="13" height="7" rx="1.800"/><rect x="62.400" y="4" width="1.400" height="4" rx=".7" opacity=".5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 22 22"><path class="f" d="M11 3.500c4.400 0 8 3 8 6.800s-3.600 6.800-8 6.800c-.9 0-1.800-.1-2.600-.4L4.500 18.500l.9-3.400C4 13.900 3 12.200 3 10.300c0-3.800 3.600-6.800 8-6.800z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 22 22"><rect x="3" y="4" width="16" height="14" rx="3.500"/><path d="M7 9l2.600 2L7 13M12.200 13.200h3"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 22 22"><path d="M3.500 15.500 8 10.800l3.300 2.900L17 6.500"/><circle class="f" cx="17.500" cy="6" r="1.600"/></symbol>
+  <symbol id="i-me" viewBox="0 0 22 22"><circle class="f" cx="11" cy="7.600" r="3.300"/><path class="f" d="M4.500 18.200a6.500 6.500 0 0 1 13 0z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 22 22"><path d="M6 8.500h10M6 13.500h10"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 22 22"><path d="M6 15.500V10a5 5 0 0 1 10 0v5.500l1.500 1.500h-13zM9.500 18.500a1.700 1.700 0 0 0 3 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 22 22"><path d="M11 5v12M5 11h12"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 22 22"><rect x="8.200" y="3" width="5.600" height="10" rx="2.800"/><path d="M5 10.500a6 6 0 0 0 12 0M11 16.500V19"/></symbol>
+  <symbol id="i-up" viewBox="0 0 22 22"><path d="M11 17.500V5M5.500 10.500 11 5l5.500 5.500"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 22 22"><path d="M8.500 5 14.500 11l-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 22 22"><path d="M13.500 5 7.500 11l6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 22 22"><circle cx="5.500" cy="11" r="1.200" fill="currentColor"/><circle cx="11" cy="11" r="1.200" fill="currentColor"/><circle cx="16.500" cy="11" r="1.200" fill="currentColor"/></symbol>
+  <symbol id="i-push" viewBox="0 0 22 22"><path d="M11 14.500V4.500M6.500 9 11 4.500 15.500 9M5 18h12"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 22 22"><rect x="5" y="10" width="12" height="8.500" rx="2.500"/><path d="M8 10V7.500a3 3 0 0 1 6 0V10"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 22 22"><path d="M17.500 12.800A7 7 0 1 1 9.200 4.500a5.400 5.400 0 0 0 8.300 8.300z"/></symbol>
+  <symbol id="i-mac" viewBox="0 0 22 22"><rect x="3.500" y="4" width="15" height="10.500" rx="2"/><path d="M8 18h6M11 14.500V18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 12 12"><path d="M2.500 6.200 5 8.600l4.500-5"/></symbol>
+</defs></svg>
+
+<div class="pg">
+  <div class="bar">
+    <span class="hint">캐릭터 색</span>
+    <button class="on" data-c="butter" data-choice="butter"><svg class="ch" data-col="butter"></svg></button>
+    <button data-c="sky" data-choice="sky"><svg class="ch" data-col="sky"></svg></button>
+    <button data-c="mint" data-choice="mint"><svg class="ch" data-col="mint"></svg></button>
+    <button data-c="peach" data-choice="peach"><svg class="ch" data-col="peach"></svg></button>
+    <button data-c="lilac" data-choice="lilac"><svg class="ch" data-col="lilac"></svg></button>
+  </div>
+
+  <div class="eyebrow">시안 6 · 2026-12-03 · Muse · Pickle 문법 · 이모지 없음</div>
+  <h1>홈이 곧 <svg class="ch"></svg> 대화입니다</h1>
+  <p class="lede">Muse 앱스토어 화면과 Pickle 앱을 다시 보니 지금까지 놓친 게 셋이었습니다. 홈은 대시보드가 아니라 대화이고, 맨 위 가운데에 캐릭터가 있고, 화면 틀은 거의 무채색입니다. 색은 캐릭터가 맡습니다. 위 버튼으로 캐릭터 색을 바꿔보세요.</p>
+
+  <div class="phones">
+
+    <!-- HOME / CHAT -->
+    <div class="pcol">
+      <div class="pname">홈 <span>아침 7:41</span></div>
+      <div class="ph"><div class="scr"><div class="isl"></div>
+        <div class="sb"><span>7:41</span><svg><use href="#sbar"/></svg></div>
+        <div class="hdr"><span class="rb"><svg class="ic"><use href="#i-menu"/></svg></span><div class="who"><svg class="ch" data-face="work"></svg><span class="nm">자비스</span></div><span class="rb"><svg class="ic"><use href="#i-bell"/></svg></span></div>
+        <div class="doing"><i></i>add dark toggle 고치는 중 · ~22분</div>
+        <div class="chat">
+          <div class="day">오늘</div>
+          <div class="a">좋은 아침이에요. 밤사이 일 두 개를 끝냈고, 하나는 확인이 필요해요.</div>
+          <div class="card">
+            <div class="ch1"><span class="tile"><svg class="ic"><use href="#i-push"/></svg></span><div><b>api-server에 올리기</b><span>fix/login · mac-mini</span></div></div>
+            <div class="code">git push origin fix/login</div>
+            <div class="hintl">올리면 되돌릴 수 없어요.</div>
+            <div class="btns"><span class="deny">거절</span><span class="allow">허용</span></div>
+          </div>
+          <div class="a">주식은 어제보다 조금 올랐어요.</div>
+          <div class="card stk"><div><span class="k">내 주식 · 수 종가</span><span class="v up">+2.1%<small>~$12,480</small></span></div>
+            <svg class="spk up" viewBox="0 0 86 34"><path class="bs" d="M0 24H86"/><path class="ln" d="M2 26 16 22 30 25 44 15 58 18 72 9 83 6"/><circle cx="83" cy="6" r="2.800"/></svg></div>
+        </div>
+        <div class="dock">
+          <div class="cmp"><svg class="ic"><use href="#i-plus"/></svg><span>메시지</span><svg class="ic"><use href="#i-mic"/></svg><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div>
+          <div class="tabs"><a class="on"><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="pcap"><b>앱을 열면 비서가 말을 걸고 있습니다.</b> 캐릭터 아래 한 줄이 지금 뒤에서 하는 일입니다. 일하는 중엔 눈이 화면 쪽을 봅니다.<br><b>확인은 대화 속 카드로.</b> Muse의 결제 승인 카드와 같은 구조입니다. 회색 거절, 파란 허용.</div>
+    </div>
+
+    <!-- CODE -->
+    <div class="pcol">
+      <div class="pname">코드 <span>맡긴 일 전부</span></div>
+      <div class="ph"><div class="scr"><div class="isl"></div>
+        <div class="sb"><span>7:44</span><svg><use href="#sbar"/></svg></div>
+        <div class="cnt">
+          <div class="top"><span class="ttl">코드</span><span class="rb k"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+          <div class="lab">확인이 필요해요</div>
+          <div class="card">
+            <div class="ch1"><span class="tile"><svg class="ic"><use href="#i-lock"/></svg></span><div><b>로그인 테스트 고치기</b><span>api-server · mac-mini · ~18분</span></div><svg class="ic cv"><use href="#i-chev"/></svg></div>
+            <div class="hintl" style="margin-top:11px"><span class="pill b">올리기 전에 물어보고 있어요</span></div>
+          </div>
+          <div class="lab">하는 중</div>
+          <div class="card">
+            <div class="ch1"><span class="tile"><svg class="ic"><use href="#i-moon"/></svg></span><div><b>add dark toggle</b><span>web-app · mac-mini · ~22분</span></div><svg class="ic cv"><use href="#i-chev"/></svg></div>
+            <div class="term"><i>$</i> npm test -- Settings<br><i>›</i> Settings.tsx 고치는 중…<br><b>✓</b> 7 passed <i>· 1 남음</i></div>
+          </div>
+          <div class="lab">끝난 일</div>
+          <div class="card" style="padding:3px 14px">
+            <div class="lr" style="--in:33px"><span class="ck"><svg><use href="#i-check"/></svg></span><div class="x"><b>bump deps</b><span>dotfiles · 파일 2개<span class="df"><i></i><i class="m"></i><i class="m"></i></span></span></div><span class="v"><span class="dot"></span>새 결과</span></div>
+            <div class="lr" style="--in:33px"><span class="ck"><svg><use href="#i-check"/></svg></span><div class="x"><b>fix flaky test</b><span>api-server · 파일 1개<span class="df"><i></i><i></i><i class="m"></i></span></span></div><span class="v">어제</span></div>
+          </div>
+        </div>
+        <div class="dock"><div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a class="on"><svg><use href="#i-term"/></svg></a><a><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div></div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="pcap"><b>하는 중인 일은 화면이 보입니다.</b> Muse가 브라우저 작업을 작은 화면으로 보여주듯, 지금 도는 터미널 몇 줄이 카드 안에 비칩니다.</div>
+    </div>
+
+    <!-- TASK DETAIL -->
+    <div class="pcol">
+      <div class="pname">작업 상세 <span>확인이 필요할 때</span></div>
+      <div class="ph"><div class="scr"><div class="isl"></div>
+        <div class="sb"><span>8:02</span><svg><use href="#sbar"/></svg></div>
+        <div class="th"><span class="rb"><svg class="ic"><use href="#i-back"/></svg></span><div class="mid"><b>로그인 테스트 고치기</b><span>api-server · mac-mini · ~18분</span></div><span class="rb"><svg class="ic"><use href="#i-more"/></svg></span></div>
+        <div class="chat" style="padding-top:4px">
+          <div class="card" style="padding:9px 14px">
+            <div class="stp"><span class="ck"><svg><use href="#i-check"/></svg></span>auth.ts 읽음<em>07:44</em></div>
+            <div class="stp"><span class="ck"><svg><use href="#i-check"/></svg></span>auth.ts 고침<span class="df"><i></i><i></i><i></i><i class="m"></i></span><em>07:51</em></div>
+            <div class="stp"><span class="ck"><svg><use href="#i-check"/></svg></span>테스트 12개 통과<em>08:02</em></div>
+          </div>
+          <div class="say" style="margin-top:6px"><svg class="ch"></svg><div class="a">테스트가 다 통과해요. 이제 올려도 될까요?</div></div>
+          <div class="card">
+            <div class="ch1"><span class="tile"><svg class="ic"><use href="#i-push"/></svg></span><div><b>api-server에 올리기</b><span>fix/login · mac-mini</span></div></div>
+            <div class="code">git push origin fix/login</div>
+            <div class="hintl">올리면 되돌릴 수 없어요.</div>
+            <div class="btns"><span class="deny">거절</span><span class="allow">허용</span></div>
+          </div>
+          <div class="qr"><span class="q"><svg class="ic" style="width:16px;height:16px"><use href="#i-term"/></svg>터미널 열기</span><span class="q">바뀐 코드 보기</span></div>
+        </div>
+        <div class="dock"><div class="cmp"><svg class="ic"><use href="#i-plus"/></svg><span>이 작업에 한마디</span><svg class="ic"><use href="#i-mic"/></svg><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div></div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="pcap"><b>무엇을 했는지 먼저, 그다음 질문.</b> 직접 손대고 싶으면 아래 알약으로 같은 폴더의 터미널이 열립니다.</div>
+    </div>
+
+    <!-- STOCKS -->
+    <div class="pcol">
+      <div class="pname">주식 <span>한눈에</span></div>
+      <div class="ph"><div class="scr"><div class="isl"></div>
+        <div class="sb"><span>7:43</span><svg><use href="#sbar"/></svg></div>
+        <div class="cnt">
+          <div class="top"><span class="ttl">주식</span><span class="pill w"><span class="dot" style="background:var(--t3);box-shadow:none"></span>미국장 마감 · 수 종가</span></div>
+          <div class="hero">
+            <div class="k">내 주식</div>
+            <div class="v"><sup>$</sup>12,480</div>
+            <span class="chg up">+$257 (2.1%)<span>~추정</span></span>
+            <svg class="l5 up" viewBox="0 0 316 46" preserveAspectRatio="none"><path class="bs" d="M0 34H316"/><path class="ln" d="M2 38 40 32 78 36 116 28 154 31 192 20 230 24 268 12 306 6"/><circle cx="306" cy="6" r="3.500"/></svg>
+          </div>
+          <div class="say"><svg class="ch"></svg><div class="a">NVDA가 손절선 $119 아래로 내려왔어요. 8월에 고른 종목인데, 같이 볼까요?</div></div>
+          <div class="card" style="margin-top:12px;padding:3px 14px">
+            <div class="sr"><div class="x"><b>NVDA</b><span>12주 · 평단 $122.40</span></div><svg class="spk s dn" viewBox="0 0 50 22"><path class="bs" d="M0 8H50"/><path class="ln" d="M1 6 9 5 17 9 25 8 33 13 41 12 48 17"/><circle cx="48" cy="17" r="2"/></svg><div class="z"><b>$118.20</b><span class="dn">−3.4%</span></div></div>
+            <div class="sr"><div class="x"><b>PLTR</b><span>40주 · 평단 $35.36</span></div><svg class="spk s up" viewBox="0 0 50 22"><path class="bs" d="M0 17H50"/><path class="ln" d="M1 18 9 16 17 17 25 12 33 10 41 6 48 4"/><circle cx="48" cy="4" r="2"/></svg><div class="z"><b>$41.80</b><span class="up">+18.2%</span></div></div>
+            <div class="sr"><div class="x"><b>SMCI</b><span>15주 · 평단 $38.10</span></div><svg class="spk s" viewBox="0 0 50 22" style="color:var(--t3)"><path class="ln" d="M1 12 9 10 17 13"/><path class="bs" d="M19 12H50"/></svg><div class="z"><b style="color:var(--t3)">—</b><span style="color:var(--t2);font-weight:500">못 받음</span></div></div>
+            <div class="sr"><div class="x"><b>AMD</b><span>8주 · 평단 $161.70</span></div><svg class="spk s up" viewBox="0 0 50 22"><path class="bs" d="M0 13H50"/><path class="ln" d="M1 14 9 15 17 11 25 13 33 10 41 11 48 9"/><circle cx="48" cy="9" r="2"/></svg><div class="z"><b>$164.10</b><span class="up">+1.5%</span></div></div>
+          </div>
+        </div>
+        <div class="dock"><div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a class="on"><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div></div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="pcap"><b>숫자 아래에서 비서가 한마디 합니다.</b> 경고 띠 대신 캐릭터가 말로 짚어줍니다. 어느 탭에서든 비서가 같이 있다는 느낌이 여기서 나옵니다.</div>
+    </div>
+
+    <!-- ME -->
+    <div class="pcol">
+      <div class="pname">나 <span>비서를 내 것으로</span></div>
+      <div class="ph"><div class="scr"><div class="isl"></div>
+        <div class="sb"><span>7:45</span><svg><use href="#sbar"/></svg></div>
+        <div class="cnt">
+          <div class="me-h"><svg class="ch"></svg><b>자비스</b><div class="cols"><span data-sw="butter" class="on"><svg class="ch" data-col="butter"></svg></span><span data-sw="sky"><svg class="ch" data-col="sky"></svg></span><span data-sw="mint"><svg class="ch" data-col="mint"></svg></span><span data-sw="peach"><svg class="ch" data-col="peach"></svg></span><span data-sw="lilac"><svg class="ch" data-col="lilac"></svg></span></div></div>
+          <div class="lab">할 수 있는 일</div>
+          <div class="card" style="padding:3px 14px">
+            <div class="lr" style="--in:49px"><span class="tile"><svg class="ic"><use href="#i-mac"/></svg></span><div class="x"><b>내 기기에서 찾아오기</b><span>파일 · 상태 · 돌고 있는 것</span></div></div>
+            <div class="lr" style="--in:49px"><span class="tile"><svg class="ic"><use href="#i-term"/></svg></span><div class="x"><b>코드 고치고 올리기</b><span>프로젝트 3개</span></div></div>
+            <div class="lr" style="--in:49px"><span class="tile"><svg class="ic"><use href="#i-chart"/></svg></span><div class="x"><b>주식 브리핑</b><span>매일 06:30</span></div></div>
+            <div class="lr" style="--in:49px"><span class="tile k"><svg class="ic"><use href="#i-plus"/></svg></span><div class="x"><b>새로 가르치기</b><span>말로 설명하면 직접 만들어 붙여요</span></div><span class="v lk">추가</span></div>
+          </div>
+          <div class="lab">내 기기</div>
+          <div class="card" style="padding:3px 14px">
+            <div class="lr"><div class="x"><b>mac-mini</b><span>3분 전에 봄</span></div><span class="v"><span class="dot"></span>연결됨</span></div>
+            <div class="lr"><div class="x"><b>macbook-pro</b><span>14시간째 안 보임</span></div><span class="v lk">다시 연결</span></div>
+          </div>
+        </div>
+        <div class="dock"><div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a><svg><use href="#i-chart"/></svg></a><a class="on"><svg><use href="#i-me"/></svg></a></div></div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="pcap"><b>이름과 색은 내가 정합니다.</b> Muse 팀이 가장 반응이 좋았다고 쓴 부분입니다. 색을 누르면 모든 화면의 캐릭터가 같이 바뀝니다.</div>
+    </div>
+
+    <!-- NIGHT -->
+    <div class="pcol">
+      <div class="pname">홈 <span>밤 11:20</span></div>
+      <div class="ph"><div class="scr nt"><div class="isl"></div>
+        <div class="sb"><span>11:20</span><svg><use href="#sbar"/></svg></div>
+        <div class="hdr"><span class="rb"><svg class="ic"><use href="#i-menu"/></svg></span><div class="who"><svg class="ch" data-face="sleep"></svg><span class="nm">자비스</span></div><span class="rb"><svg class="ic"><use href="#i-bell"/></svg></span></div>
+        <div class="doing" style="gap:0">지금은 쉬는 중이에요</div>
+        <div class="chat">
+          <div class="day">오늘 밤</div>
+          <div class="a">오늘 세 가지를 끝냈어요. 확인할 건 없어요.</div>
+          <div class="card" style="padding:3px 14px">
+            <div class="lr" style="--in:33px"><span class="ck"><svg><use href="#i-check"/></svg></span><div class="x"><b>로그인 테스트 고치기</b><span>api-server · 파일 1개<span class="df"><i></i><i></i><i></i><i class="m"></i></span></span></div><span class="v">08:05</span></div>
+            <div class="lr" style="--in:33px"><span class="ck"><svg><use href="#i-check"/></svg></span><div class="x"><b>add dark toggle</b><span>web-app · 파일 4개<span class="df"><i></i><i></i><i></i><i></i></span></span></div><span class="v">08:31</span></div>
+            <div class="lr" style="--in:33px"><span class="ck"><svg><use href="#i-check"/></svg></span><div class="x"><b>bump deps</b><span>dotfiles · 파일 2개<span class="df"><i></i><i class="m"></i><i class="m"></i></span></span></div><span class="v">06:12</span></div>
+          </div>
+          <div class="a">자는 동안 해둘 일이 있으면 말해주세요.</div>
+          <div class="qr"><span class="q">테스트 전부 돌려놔</span><span class="q">내일 브리핑 일찍</span></div>
+        </div>
+        <div class="dock">
+          <div class="cmp"><svg class="ic"><use href="#i-plus"/></svg><span>메시지</span><svg class="ic"><use href="#i-mic"/></svg><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div>
+          <div class="tabs"><a class="on"><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div>
+        </div>
+        <div class="hi"></div>
+      </div></div>
+      <div class="pcap"><b>밤에는 캐릭터도 눈을 감습니다.</b> 조용한 날은 한 줄로 끝내고, 자는 동안 시킬 만한 일을 알약으로 권합니다.</div>
+    </div>
+  </div>
+
+  <h2>무엇을 보고 바꿨나</h2>
+  <div class="grid">
+    <div class="panel">
+      <div class="pk">Muse 앱스토어 화면 · Pickle 앱에서 본 것</div>
+      <div class="li"><b>홈이 대화</b><span>두 앱 모두 첫 화면이 대화입니다. 카드 묶음을 먼저 보여주던 지난 시안들은 구조부터 달랐습니다.</span></div>
+      <div class="li"><b>캐릭터가 중심</b><span>맨 위 가운데에 캐릭터와 이름표. Muse는 그 아래에 지금 하는 일을 한 줄로 보여줍니다.</span></div>
+      <div class="li"><b>틀은 무채색</b><span>Muse의 실제 값은 바탕 #FCFCFC, 글씨 #111112, 버튼 파랑 #0064D4 하나입니다. Pickle은 흰색과 검정뿐이고 색은 캐릭터에만 있습니다.</span></div>
+      <div class="li"><b>굵기는 한 단계 가볍게</b><span>두 앱 모두 제목이 중간 굵기입니다. 지난 시안의 800을 700으로, 본문을 500으로 낮췄습니다.</span></div>
+    </div>
+    <div class="panel">
+      <div class="pk">그대로 가져온 것 · 다르게 한 것</div>
+      <div class="li"><b>승인 카드</b><span>Muse의 결제 승인 카드 구조. 무엇을 하려는지, 정확한 내용, 회색 거절과 파란 허용.</span></div>
+      <div class="li"><b>입력창과 탭</b><span>Pickle의 ＋ 메시지 마이크 입력창과, 아이콘만 있는 흰 알약 탭바.</span></div>
+      <div class="li"><b>작업 미리보기</b><span>Muse가 브라우저 작업을 작은 화면으로 보여주는 방식을 터미널에 적용했습니다.</span></div>
+      <div class="li"><b>캐릭터는 새로</b><span>Pickle의 덩어리나 Muse의 인형을 베끼지 않고, 새싹이 달린 동그란 캐릭터를 직접 그렸습니다. 표정 셋(평소, 일하는 중, 자는 중), 색 다섯.</span></div>
+    </div>
+  </div>
+</div>
+<script>
+  var COL = 'butter';
+  function draw(s) {
+    var c = s.dataset.col || COL, f = s.dataset.face || 'smile';
+    s.setAttribute('viewBox', '0 0 120 124');
+    s.innerHTML = '<use href="#shade"/><use href="#sprout" fill="url(#g-' + c + ')"/><use href="#blob" fill="url(#g-' + c + ')"/><use href="#gloss"/><use href="#f-' + f + '"/>';
+  }
+  function paint() { document.querySelectorAll('svg.ch').forEach(draw); }
+  function pick(c) {
+    COL = c; paint();
+    document.querySelectorAll('.bar button[data-c]').forEach(function (b) { b.classList.toggle('on', b.dataset.c === c); });
+    document.querySelectorAll('.cols span[data-sw]').forEach(function (b) { b.classList.toggle('on', b.dataset.sw === c); });
+  }
+  document.querySelectorAll('.bar button[data-c]').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.c); }); });
+  document.querySelectorAll('.cols span[data-sw]').forEach(function (b) { b.addEventListener('click', function () { pick(b.dataset.sw); }); });
+  paint();
+</script>
+</body>
+</html>

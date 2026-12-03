@@ -1,9 +1,10 @@
 # cloud-claude — 스프린트 계획
 
+> **2026-12-03부터의 순서는 `docs/superpowers/plans/`를 따른다.**
+
 > **Personal OS**, phone-first, self-hosted. 1인 사용자, 4대(MacBook Pro · Desktop · Mac mini ·
 > Ubuntu hub). 허브(Oracle Ubuntu, 항상 켜짐)가 폰과 나머지를 잇는 중앙 브레인.
-> 디자인 = DESIGN.md "Personal OS App Language"(A/Journal, 다크·SF Pro+Mono·단일 Action Blue·
-> `~`추정·honest quiet). IA = 두 평면.
+> 디자인 = DESIGN.md "Personal Assistant App Language: Companion". IA = 두 평면.
 >
 > **두 평면 (v1 둘 다):**
 > - **Hub plane** — 일상 관리, 기기 무관. 허브가 활동을 하나로 합침 → Today/회고. (센서→타임라인→PWA)

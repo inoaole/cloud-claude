@@ -563,78 +563,138 @@ The structural breakpoints that matter for agents: 1440px (content lock), 1068px
 
 ---
 
-## Personal OS App Language (design-consultation 2026-07-01)
+## Personal Assistant App Language: "Companion" (design-consultation 2026-12-03, rev. 2)
 
-> Supersedes the 2026-06-28 "폰 콘솔" adaptation. The product pivoted from a phone
-> terminal console to a **personal OS** (life-log → growth, calendar, machine access).
-> The console is now one module ("Machines"), not the whole app. The base DESIGN.md
-> above is Apple **marketing** language — do NOT apply it literally. This section is
-> the app's source of truth.
+> Supersedes "Memo & Highlighter" (same day, rejected for its colors) and the 2026-07-01
+> "Personal OS App Language" (pure black + Action Blue). The base DESIGN.md above is Apple
+> **marketing** language. Do NOT apply it literally. This section is the app's source of truth.
+> Approved mockup (6 screens): `docs/superpowers/specs/2026-12-03-companion-mockup.html`.
+> Owner's words on this direction: "지금 느낌 좋다". Emoji were removed at the owner's request.
 
-**The one thing to remember:** *"my phone quietly shows me the truth of my day."*
-Not flashy — **honest quiet**. Every choice below serves that: mono data chips, `~`
-estimates, calm empty states, zero gradients, a single accent. Aesthetic = dark,
-restrained, honest. Linear restraint + Warp command-blocks (activity cards) + Blink
-key-bar (composer / Machines module). The evening view reads like a **calm daily
-journal over a data spine**, never a wall of TUI text.
+**The one thing to remember:** *open the app and a small character is already talking to you.*
+The chrome stays quiet and nearly colorless; the character carries the color and the warmth.
 
-### Reused tokens (locked, do not drift)
-- **Type:** SF Pro Text/Display (reading, UI, reflection, aggregates) + **SF Mono**
-  (data: commit shas, repo names, cwd/paths, durations, terminal). This UI-vs-mono
-  split *is* the visual system.
-- **Accent:** Action Blue `#0066cc` (the ONLY interactive color), focus `#0071e3`,
-  on-dark link `#2997ff`.
-- **Philosophy:** shadows/gradients restrained (zero decorative gradients), chrome minimal.
+### Product context
+- **What:** single-user, phone-first PWA. My personal assistant: it fetches information from my
+  machines, runs coding tasks on them in the background, and shows my stocks at a glance.
+- **Why not an off-the-shelf agent:** I can teach it a new ability immediately. That must be
+  visible (할 수 있는 일, 새로 가르치기).
+- **Tabs:** 대화 (home) · 코드 · 주식 · 나. Icon-only pill tab bar.
+- **References, studied as real screens on 2026-12-03:** Meta Muse (App Store screenshots,
+  muse.ai, "How We Designed Muse") and the Pickle agent app. Measured from muse.ai: page
+  `#FCFCFC`, text `#111112`, surface `#F3F4F5`, action blue `#0064D4`, medium-weight headings.
 
-### Color (dark-first)
-- **Surfaces:** true void `#000` (terminal / data blocks); card surfaces `#1c1c1e`
-  (base) / `#2a2a2c` (raised) — iOS dark elevations; hairline `rgba(255,255,255,0.10)`.
-- **Text on dark:** primary `#ffffff`, muted `#cccccc`, tertiary `#7a7a7a`.
-- **Accent:** Action Blue `#0066cc`; on-dark link/inline `#2997ff`.
-- **[RISK 1] Project palette** — a muted, dark-mode-safe categorical set (5–6 hues,
-  ~55% sat) used **only** in Growth aggregates (time-by-project). Chrome stays
-  monochrome + Action Blue; color never leaks into nav, buttons, or cards. *(보류 — Growth 탭 제거 2026-10-07, 토큰도 삭제. 주간 집계 화면을 다시 만들 때 복원)*
-- **[RISK 2] Contribution heat scale** — a dark, Action-Blue-tinted step ramp (NOT
-  GitHub green): `#1c1c1e → #14344f → #17527e → #1e6fb0 → #2997ff`. Weekly view reads
-  at a glance. *(보류 — Growth 탭 제거 2026-10-07, 토큰도 삭제. 주간 집계 화면을 다시 만들 때 복원)*
+### What the references do (and earlier drafts got wrong)
+1. **Home is the conversation,** not a dashboard of cards.
+2. **A character sits top-center** with a name chip; under it, one line on what it is doing now.
+3. **Chrome is nearly colorless.** One action blue. Color lives in the character.
+4. **Headings are medium-bold,** not ultra-heavy.
+
+### Never
+- **Emoji, anywhere** (tiles, chips, bubbles, buttons). The owner reads them as machine-made.
+  Use the drawn line icons instead.
+- Colored chrome (tinted pages, colored cards, brand-colored tab bars), saturated accent
+  palettes, neon highlights, dark-slate "pro tool" looks. All were tried and rejected on 2026-12-03.
+- Weight 800 type, glows, decorative gradients (the single page sky wash below is the only one).
+- A dashboard as the first screen.
 
 ### Typography
-- Ladder unchanged: large-title 34px (collapses to 17px inline on scroll), body 17px,
-  footnote 13px, caption 11px. Negative tracking on display sizes (Apple-tight). Weight
-  ladder 300/400/600/700 (no 500).
-- **Data in SF Mono:** shas, repos, cwd, durations, terminal. Rendered as **data chips**
-  inside otherwise-readable SF Pro cards (Warp command-block feel).
-- **[RISK 3] Estimate / honesty affordance** — any approximate value (session durations,
-  confidence) is rendered `~value` with a leading tilde, muted tone, and a dotted
-  underline (`~2h`). The UI must never imply precision it does not have. This is the
-  signature detail. `cwd=null` / low-confidence sessions show a muted "unknown project".
+- **Wanted Sans Variable** (SIL OFL), self-hosted in the PWA. **JetBrains Mono** 12px for
+  commands and terminal previews only.
 
-### Layout (iOS HIG)
-- **Tab bar (root):** `Today` · `Market` · `Timeline` · `Projects` · `Machines` · `Settings`. (Growth → Projects, 2026-10-07)
-  `Machines` (the old console) ships later; keep the slot. `Today` is the hero.
-- **Grouped-list cells** (iOS Settings style) for lists; **card stacks** for activity.
-- Top nav bar + drill-down; large-title → inline on scroll. Min **44px** touch targets.
-  Horizontal-scroll **quick-key accessory bar** retained (composer + Machines terminal).
-- Mode switches use **segmented controls** (e.g. Machines: terminal / agent).
+| Role | Size / weight | Tracking | Line height |
+|---|---|---|---|
+| Screen title | 27 / 700 | -0.035em | 1.15 |
+| Hero number (Stocks) | 48 / 700, currency as 22px superscript in secondary color | -0.045em | 1.12 |
+| Profile name | 24 / 700 | -0.03em | 1.2 |
+| Card title | 15.5 / 700 | -0.01em | 1.3 |
+| Row title | 15 / 600 | -0.01em | 1.3 |
+| Chat bubbles | 15.5 / 500 | 0 | 1.48 |
+| Labels, captions, pills | 12-13.5 / 500-700 | 0 | 1.4 |
 
-### Component patterns (new)
-- **Activity card** (Warp command-block): SF Pro title + SF Mono data chips (sha / path /
-  `~duration`) + muted timestamp. One session or one commit per card.
-- **Today (day view):** grouped sections — Sessions, Commits, and the Note composer.
-- **Reflection composer:** single line, fast (<15s), quick-key bar; on save, one quiet
-  micro-confirmation (a check, never confetti).
-- **Weekly aggregate:** time-by-project bars (project palette) + the heat scale. *(보류 — Growth 탭 제거 2026-10-07, 토큰도 삭제. 주간 집계 화면을 다시 만들 때 복원)*
-- **State language (never conflate):** *quiet day* = calm empty state ("nothing logged
-  today") vs *no data — device offline* = muted, visibly different (a dead collector must
-  never read as "you did nothing"). Durations always shown as estimates.
+- Tabular numerals in lists and prices; proportional in the hero number.
 
-### SAFE vs RISK (why it has its own face)
-- **SAFE (category literacy):** dark iOS app, HIG grouped lists + tab bar, SF Pro + SF
-  Mono, single Action Blue accent, 44px touch, zero gradients.
-- **RISK (memorable):** (1) muted project palette in Growth only, (2) dark Action-Blue
-  heat scale, (3) the `~` estimate/honesty affordance as a signature.
+### Color
+
+| Token | Light | Night | Use |
+|---|---|---|---|
+| page | `linear-gradient(180deg,#FBFCFD 0%,#F4F6F9 46%,#E4EEFD 100%)` | `linear-gradient(180deg,#0E1013 0%,#111418 52%,#131D2D 100%)` | the one allowed gradient: a faint sky wash |
+| `--sf` | `#FFFFFF` | `#1B1E23` | cards, composer, tab bar, round buttons |
+| `--bub` | `#ECEEF2` | `#23272D` | assistant bubbles |
+| `--me` | `#D9E8FF` | `#1F3B66` | my bubbles |
+| `--fill` | `#F0F2F5` | `#23272E` | tiles, command box, deny button, active tab |
+| `--line` | `#E6E8EC` | `#2B2F36` | hairlines |
+| `--t1` / `--t2` / `--t3` | `#111112` / `#62666D` / `#9BA0A8` | `#F2F3F5` / `#A3A8B0` / `#6A7078` | text |
+| `--blue` / `--blue-t` | `#0064E0` / `#E5F0FF` | `#4D9BFF` / `#172A45` | allow button, links, status pills, live dot |
+| `--ink` | `#111112` (white glyph) | `#F2F3F5` (dark glyph) | send button, add button |
+| `--up` / `--dn` | `#E0525A` / `#3B78E0` | `#F08A8F` / `#7FB0F0` | stocks only (Korean convention) |
+
+- Blue is for the one affirmative action and small status marks. Everything else is neutral.
+- Night follows `prefers-color-scheme`; cards get a 1px white-alpha ring instead of shadows.
+
+### The character
+- An original drawing: a round body with a small sprout, two tall oval eyes with highlights,
+  blush, a small mouth. Shaded with a radial gradient, a soft top-left gloss, and a ground shadow.
+- **Faces:** smile (default), work (eyes down toward the screen, flat mouth), sleep (closed arcs).
+  The face reflects real state: work while a task is running, sleep when idle at night.
+- **Colors:** butter, sky, mint, peach, lilac. The owner picks; default not yet chosen.
+- **Sizes:** 64 in the home header, 30 beside an inline remark, 104 on the profile.
+- It never appears inside buttons or cards as decoration. It is the assistant, so it appears
+  only where the assistant is speaking or being configured.
+- Known gap: Muse and Pickle use 3D-rendered characters. Ours is a shaded vector. A 3D render
+  is the next quality step if wanted.
+
+### Shape, elevation, icons
+- Radii: card 22, bubble 20 with one 7px corner, tile 12, command box 12, buttons and pills
+  fully round, round icon button 38, composer 52 high, tab pill 50 high with 56x40 items.
+- Light elevation: `0 1px 2px rgba(17,24,39,.05), 0 10px 26px -12px rgba(17,24,39,.16)` for
+  cards; `0 0 0 1px rgba(17,24,39,.05), 0 2px 8px -2px rgba(17,24,39,.10)` for small pills
+  and round buttons.
+- Icons: drawn line icons on a 22 grid, stroke 1.9, round caps and joins. The active tab's
+  icon is filled where the shape allows.
+
+### Layout
+- **Home:** round menu button, character with name chip, round bell button; the "doing" line;
+  the conversation; then the dock (composer above the tab pill).
+- **Other tabs:** a 27px title on the left, one round action or status pill on the right,
+  content in white cards, the tab pill alone at the bottom.
+- On any tab the assistant can add one remark: a 30px character beside a gray bubble.
+
+### Components
+- **Bubbles.** Assistant gray, mine pale blue. Consecutive thoughts are separate bubbles.
+- **Approval card.** Line-icon tile, what it wants to do, where; the exact command in a mono
+  box; one line if it cannot be undone; two round buttons, gray 거절 and blue 허용. Only for
+  hard-to-undo actions.
+- **Job card.** Title, repo and machine, `~elapsed`; while running, a dark terminal preview
+  with the last three lines.
+- **Result row.** Blue-tint check, title, repo, files changed, a small add/remove bar, time or
+  a "새 결과" dot until opened.
+- **Stock hero and rows.** Centered total, change in a soft tinted pill, a line with a dashed
+  baseline; rows are ticker and holdings, a sparkline, price and change. Missing prices break
+  the line and read "못 받음".
+- **Quick replies.** White pills, text only.
+- **Ability and device rows** on 나: line-icon tile, title, one line; blue text action on the right.
+
+### Voice
+- 해요체, short, warm. A greeting is fine because this is a conversation.
+- Buttons name the action. No emoji, no exclamation marks.
+- Say what is unknown ("못 받음", "14시간째 안 보임").
+
+### Honesty rules (carried over, non-negotiable)
+- Every estimate carries a leading `~`.
+- A stale or broken source never looks calm and normal; state its age in words.
+- Unknown is shown as unknown, never as 0.
+- Answers carry provenance.
 
 ### Motion
-Minimal-functional. Signature moment: the "reflection saved" quiet check. State
-transitions for offline / no-data. Durations from the spec are estimates — never animate
-false precision.
+- The character blinks and changes face with state; the live dot pulses while work runs.
+- Nothing else moves decoratively. Respect `prefers-reduced-motion`.
+
+### Decisions log
+| Date | Decision | Rationale |
+|---|---|---|
+| 2026-12-03 | "Companion" replaces "Memo & Highlighter" | Owner asked for the Muse / Pickle feel and said of this version "지금 느낌 좋다". |
+| 2026-12-03 | No emoji | Owner: emoji make it read as AI-made. Replaced with drawn line icons. |
+| 2026-12-03 | Home is the conversation | Both references open on the chat; card-first homes were rejected three times. |
+| 2026-12-03 | Rejected: chartreuse highlighter; pine / butter / tangerine / cobalt palettes; dark slate, sage, graphite | Owner found each "별로". The common fault was coloring the chrome. |
+| 2026-12-03 | Open: default character color; whether to commission a 3D character | Not yet decided by the owner. |

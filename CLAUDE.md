@@ -21,9 +21,11 @@ Key routing rules:
 - Code quality, health check → invoke health
 
 ## Design System
-Always read `DESIGN.md` before any visual or UI decision. The **"Personal OS App
-Language"** section (near the end) is the source of truth for this app — fonts (SF Pro +
-SF Mono), colors (dark-first, single Action Blue accent), grouped-list/tab-bar HIG layout,
-activity-card / day-view / reflection-composer patterns, and the `~` estimate affordance.
+Always read `DESIGN.md` before any visual or UI decision. The **"Personal Assistant App
+Language: Companion"** section (near the end) is the source of truth for this app — home is
+the conversation, a character with a name chip sits top-center, the chrome is nearly
+colorless with one action blue, Wanted Sans (self-hosted) at medium-bold weights, drawn line
+icons and **no emoji anywhere**, Korean up/down stock colors, and the `~` estimate and
+provenance rules. The approved mockup is `docs/superpowers/specs/2026-12-03-companion-mockup.html`.
 The earlier sections are Apple *marketing* language and must NOT be applied literally to the
 app. Do not deviate without explicit user approval; in QA, flag code that doesn't match.
