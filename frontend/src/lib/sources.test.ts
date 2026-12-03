@@ -37,3 +37,9 @@ describe('dayLabel', () => {
     expect(dayLabel(new Date(2026, 10, 30, 12, 0).getTime(), now)).toBe('11월 30일');
   });
 });
+
+describe('sourcesOf — unfinished tools', () => {
+  it('a tool left running in a finished turn counts as (못 봄)', () => {
+    expect(sourcesOf([{ kind: 'tool', name: 'call_mcp_tool', input: { ServerName: 'hub', ToolName: 'devices' }, status: 'running' }])).toEqual(['기기 상태 (못 봄)']);
+  });
+});

@@ -131,6 +131,53 @@ export interface AgentSession {
   turnStartedAt?: number | null;
   /** The newest result's ok; null before any result (stage 2, list only). */
   lastResultOk?: boolean | null;
+  /** Stage 4: ask before pushing (false = the hub pushes on its own). */
+  askPush?: boolean;
+  /** Stage 4: files changed since the task began, with lines added and removed. */
+  diff?: { files: number; ins: number; del: number } | null;
+  /** Stage 4: a running task's last few steps, one line each (list only). */
+  preview?: string[];
+}
+
+// ── Code tab (stage 4): tasks, projects, approvals ───────────────────────────
+export interface Project { device: string; deviceLabel: string; path: string; name: string }
+
+export async function listProjects(): Promise<{ projects: Project[]; unreachable: string[] }> {
+  const res = await apiFetch('/api/projects');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return {
+    projects: Array.isArray(body.projects) ? (body.projects as Project[]) : [],
+    unreachable: Array.isArray(body.unreachable) ? (body.unreachable as string[]) : [],
+  };
+}
+
+/** A task with its first message: the hub starts it, so the app can close at once. */
+export async function createTask(t: { device: string; cwd: string; text: string; askPush: boolean }): Promise<AgentSession> {
+  const res = await apiFetch('/sessions', { method: 'POST', body: JSON.stringify(t) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)).session as AgentSession;
+}
+
+export type ApprovalStatus = 'pending' | 'running' | 'done' | 'failed' | 'denied' | 'expired';
+export interface Approval {
+  id: string; sessionId: string; deviceId: string; repo: string; branch: string; command: string;
+  status: ApprovalStatus; output: string | null; createdAt: number;
+}
+
+export async function listApprovals(status?: ApprovalStatus): Promise<Approval[]> {
+  const res = await apiFetch(`/api/approvals${status ? `?status=${status}` : ''}`);
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return Array.isArray(body.approvals) ? (body.approvals as Approval[]) : [];
+}
+
+/** Allow or deny. Already decided (409) is not an error: the row says what happened. */
+export async function decideApproval(id: string, allow: boolean): Promise<Approval> {
+  const res = await apiFetch(`/api/approvals/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify({ allow }) });
+  const body = await readJson(res);
+  if ((res.ok || res.status === 409) && body.approval) return body.approval as Approval;
+  throw new ApiError(res.status, body);
 }
 
 export async function createAgentSession(device: string, cwd?: string): Promise<AgentSession> {

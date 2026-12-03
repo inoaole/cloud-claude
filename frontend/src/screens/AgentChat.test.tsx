@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../lib/api', () => ({
   createAgentSession: vi.fn().mockResolvedValue({ id: 'sess1' }),
   getPtyToken: vi.fn().mockResolvedValue('tok'),
+  decideApproval: vi.fn(),
 }));
 import { AgentChat } from './AgentChat';
 
@@ -475,5 +476,38 @@ describe('AgentChat — final review fixes', () => {
     rerender(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
     await act(async () => {});
     expect(lastWs).toBe(first);
+  });
+});
+
+describe('AgentChat — approvals', () => {
+  const approval = { type: 'approval', id: 'ap1', repo: 'api-server', branch: 'fix/login', device: 'mac', command: 'git push origin fix/login', at: Date.now() };
+
+  it('an approval event renders a card in the home chat; approval_update changes its status', async () => {
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    await screen.findByLabelText('메시지');
+    await act(async () => lastWs!.emit({ type: 'history', events: [], running: false }));
+    await act(async () => lastWs!.emit(approval));
+    expect(screen.getByText('api-server에 올리기')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '허용' })).toBeInTheDocument();
+    await act(async () => lastWs!.emit({ type: 'approval_update', id: 'ap1', status: 'done', output: null }));
+    expect(screen.getByText('올렸어요')).toBeInTheDocument();
+  });
+
+  it('a task chat shows the card too, without a You header', async () => {
+    render(<AgentChat sessionId="s1" id="mac" label="mac" onStatus={() => {}} />);
+    await screen.findByLabelText('Message');
+    await act(async () => lastWs!.emit({ type: 'history', events: [
+      { type: 'user', text: 'fix it' }, { type: 'assistant', text: '고쳤어요.' }, { type: 'result', ok: true, ms: 5 }, approval,
+    ], running: false }));
+    expect(screen.getByText('api-server에 올리기')).toBeInTheDocument();
+    expect(screen.getAllByText('You')).toHaveLength(1);
+  });
+
+  it('hydrate folds approval_update into the card', async () => {
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    await screen.findByLabelText('메시지');
+    await act(async () => lastWs!.emit({ type: 'history', events: [approval, { type: 'approval_update', id: 'ap1', status: 'denied', output: null }], running: false }));
+    expect(screen.getByText('거절했어요')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '허용' })).not.toBeInTheDocument();
   });
 });

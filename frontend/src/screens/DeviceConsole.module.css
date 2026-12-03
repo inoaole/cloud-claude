@@ -47,3 +47,11 @@
 .closed { color: var(--t3); }
 
 .body { min-height: 0; overflow: hidden; }
+
+/* Mockup task detail: .qr .q pills under the header */
+.pills { display: flex; gap: 7px; padding: 8px 14px 0; }
+.pill {
+  height: 34px; padding: 0 13px; border-radius: 17px; border: 0; background: var(--sf); box-shadow: var(--sh-s);
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--t1); cursor: pointer;
+}
+.pill svg { width: 16px; height: 16px; }

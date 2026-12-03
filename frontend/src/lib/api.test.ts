@@ -75,3 +75,29 @@ describe('login', () => {
     expect(await login('000000')).toEqual({ kind: 'unreachable' });
   });
 });
+
+describe('stage 4 api', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('decideApproval posts allow and returns the approval; a 409 returns the current row', async () => {
+    const { decideApproval } = await import('./api');
+    const row = { id: 'a', status: 'done' };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { approval: row }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await decideApproval('a', true)).toEqual(row);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/approvals/a');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ allow: true });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(409, { error: 'already_decided', approval: { id: 'a', status: 'denied' } })));
+    expect((await decideApproval('a', true)).status).toBe('denied');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(500, {})));
+    await expect(decideApproval('a', true)).rejects.toThrow();
+  });
+
+  it('createTask posts device, cwd, text and askPush', async () => {
+    const { createTask } = await import('./api');
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(201, { session: { id: 's' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await createTask({ device: 'mac', cwd: '/r/x', text: 'go', askPush: true })).id).toBe('s');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ device: 'mac', cwd: '/r/x', text: 'go', askPush: true });
+  });
+});

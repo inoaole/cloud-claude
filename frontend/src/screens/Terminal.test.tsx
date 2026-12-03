@@ -345,3 +345,20 @@ describe('Terminal', () => {
     });
   });
 });
+
+describe('Terminal — task', () => {
+  beforeEach(() => {
+    sockets = [];
+    getPtyTokenMock.mockReset();
+    getPtyTokenMock.mockResolvedValue('token');
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('passes task=<id> on the pty socket when given', async () => {
+    render(<Terminal id="mac" task="abcdefgh" onStatus={() => {}} />);
+    await flushPromises();
+    await flushPromises();
+    expect(sockets[0].url).toMatch(/[?&]task=abcdefgh(&|$)/);
+  });
+});

@@ -20,7 +20,8 @@ const CLOSE_COPY: Readonly<Record<number, string>> = {
 const DEFAULT_CLOSE_COPY = 'Terminal disconnected.';
 
 /** Terminal mode body — raw live pty over /pty (tmux). Header lives in DeviceConsole. */
-export function Terminal({ id, onStatus }: { id: string; onStatus: (c: Conn) => void }) {
+/** `task` = an agent session id: that task's own terminal, opened in its folder (stage 4). */
+export function Terminal({ id, task, onStatus }: { id: string; task?: string; onStatus: (c: Conn) => void }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const retryRef = useRef<(() => void) | null>(null);
   const [closeCopy, setCloseCopy] = useState<string | null>(null);
@@ -101,7 +102,7 @@ export function Terminal({ id, onStatus }: { id: string; onStatus: (c: Conn) => 
       let next: WebSocket;
       try {
         next = new WebSocket(
-          `${scheme}://${window.location.host}/pty?device=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`,
+          `${scheme}://${window.location.host}/pty?device=${encodeURIComponent(id)}${task ? `&task=${encodeURIComponent(task)}` : ''}&token=${encodeURIComponent(token)}`,
         );
       } catch {
         if (disposed || generation !== connectGeneration) return;
@@ -171,7 +172,7 @@ export function Terminal({ id, onStatus }: { id: string; onStatus: (c: Conn) => 
       }
       term.dispose();
     };
-  }, [id, onStatus]);
+  }, [id, task, onStatus]);
 
   return (
     <div className={styles.shell}>
