@@ -5,6 +5,7 @@
 // device's user. Deny → nothing runs. Never a force push. The card shows in the task chat and in home.
 import crypto from 'node:crypto';
 import { assertCwd, deviceCommand, sq } from './agent.js';
+import { TASK_TMUX } from './worker-commands.js';
 
 const SHA = /^[0-9a-f]{40}$/;
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
@@ -46,11 +47,14 @@ export function parseAfterTurn(stdout) {
   };
 }
 
-/** The only push the hub runs: the approved commit to the branch, never forced. */
+/** The only push the hub runs: the approved commit to the branch, never forced. On a Mac it runs
+    inside the login-session tmux server (worker-commands.js TASK_TMUX), where the keychain answers;
+    run-shell passes its output and exit code back. */
 export function pushCommand(device, cwd, sha, branch, opts = {}) {
   if (!branchOk(branch)) throw new Error('bad branch');
-  return deviceCommand(device,
-    `cd ${sq(assertCwd(cwd))} && git push origin ${sq(`${assertSha(sha)}:refs/heads/${branch}`)} 2>&1`, opts);
+  const push = `cd ${sq(assertCwd(cwd))} && git push origin ${sq(`${assertSha(sha)}:refs/heads/${branch}`)} 2>&1`;
+  return deviceCommand(device, device.os !== 'macos' ? push
+    : `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; ${TASK_TMUX} run-shell ${sq(push)}`, opts);
 }
 
 /**

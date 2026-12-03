@@ -266,3 +266,11 @@ test('Final: parseAfterTurn skips anything a login shell printed before the mark
   assert.equal(parseAfterTurn(`Welcome!\nmotd line\n@@cc-after\n${AFTER()}`).head, H);
   assert.match(afterTurnCommand(DEVICE, '/r/x', B).args.at(-1), /echo @@cc-after/);
 });
+
+test('on a Mac the push runs in the login-session tmux; elsewhere directly', () => {
+  const mac = { id: 'mac', os: 'macos', sshUser: 'u', sshHost: 'h' };
+  const inner = pushCommand(mac, '/r/x', H, 'main', { hubKeyPath: '/k' }).args.at(-1);
+  assert.match(inner, /tmux -L cc run-shell '/);
+  assert.match(inner, /git push origin/);
+  assert.doesNotMatch(pushCommand(DEVICE, '/r/x', H, 'main').args.at(-1), /run-shell/);
+});
