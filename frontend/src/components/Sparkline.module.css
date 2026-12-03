@@ -1,0 +1,12 @@
+/* Mockup .spk / .l5 */
+.spk { fill: none; overflow: visible; flex-shrink: 0; display: block; }
+.hero { width: 100%; height: 46px; margin-top: 10px; }
+.row { width: 50px; height: 22px; }
+.line { stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.hero .line { stroke-width: 2.2; }
+.row .line { stroke-width: 1.7; }
+.base { stroke: var(--t3); stroke-width: 1; stroke-dasharray: 2 4; opacity: .7; vector-effect: non-scaling-stroke; }
+.spk circle { fill: currentColor; }
+.up { color: var(--up); }
+.down { color: var(--dn); }
+.flat { color: var(--t3); }

@@ -284,6 +284,15 @@ export interface MarketLatest {
   state: MarketState;
   briefing?: Briefing;
   expected_at?: string;
+  /** pending / missing: the last briefing the hub has, shown with its age, never as today's. */
+  last?: Briefing;
+}
+
+/** Prices by date for the trend lines (stage 2). */
+export async function getMarketTrend(days = 30): Promise<{ dates: string[]; prices: Record<string, (number | null)[]> }> {
+  const res = await apiFetch(`/api/market/trend?days=${days}`);
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await res.json()) as { dates: string[]; prices: Record<string, (number | null)[]> };
 }
 
 export async function getMarketLatest(): Promise<MarketLatest> {

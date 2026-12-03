@@ -73,16 +73,20 @@ export function handleBriefing({ devices, body, authHeader, insertFn, now = Date
  * pending — none yet, but 06:30 KST has not passed
  * missing — none, and the deadline is behind us (the generator did not report)
  */
-export function latestFor(getFn, now = Date.now()) {
+export function latestFor(getFn, now = Date.now(), getLastFn = () => null) {
   const { date, minutes } = kstParts(now);
   const row = getFn(date);
   if (row) {
     return { state: 'ready', briefing: JSON.parse(row.payload), run_id: row.run_id };
   }
   const deadline = EXPECTED_HOUR_KST * 60 + EXPECTED_MINUTE_KST;
+  // Nothing for today: the last one we have, so the phone can show it with its age
+  // instead of an empty screen. It is never presented as today's.
+  const lastRow = getLastFn();
   return {
     state: minutes < deadline ? 'pending' : 'missing',
     expected_at: `${date}T06:30:00+09:00`,
+    ...(lastRow ? { last: JSON.parse(lastRow.payload) } : {}),
   };
 }
 

@@ -25,7 +25,7 @@ import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
-import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate } from './db.js';
+import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom } from './market.js';
 import { buildRollup } from './rollup.js';
@@ -358,7 +358,7 @@ app.get('/api/market/trend', requireAuth, (req, res) => {
 
 app.get('/api/market/latest', requireAuth, (_req, res) => {
   try {
-    res.json(latestFor((date) => latestBriefing(db, date)));
+    res.json(latestFor((date) => latestBriefing(db, date), Date.now(), () => lastBriefing(db)));
   } catch (err) {
     audit('briefing_read_error', { msg: String(err?.message || err) });
     res.status(500).json({ error: 'read_failed' });

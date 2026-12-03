@@ -170,3 +170,9 @@ export function latestBriefingsByDate(db, limit) {
     .map(({ date, payload }) => ({ date, payload }));
 }
 
+/** The newest briefing of any date (same tie-break as latestBriefing), or null. */
+export function lastBriefing(db) {
+  const row = db.prepare('SELECT date FROM briefings ORDER BY date DESC LIMIT 1').get();
+  return row ? latestBriefing(db, row.date) : null;
+}
+

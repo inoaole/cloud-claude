@@ -226,3 +226,12 @@ test("latestBriefingsByDate: a failed record never hides that day's real briefin
   assert.deepEqual(rows.map((r) => r.date), ['2026-11-28', '2026-12-01']);
   assert.deepEqual(JSON.parse(rows[0].payload).watchlist_checks, [chk('X', 2)]);
 });
+
+test('latestFor: with nothing for today, also hands back the last briefing it has, with its date', () => {
+  const now = Date.parse('2026-12-03T09:00:00+09:00');
+  const last = { run_id: 'r1', date: '2026-12-01', payload: JSON.stringify({ date: '2026-12-01', watchlist_checks: [] }) };
+  const r = latestFor(() => null, now, () => last);
+  assert.equal(r.state, 'missing');
+  assert.deepEqual(r.last, { date: '2026-12-01', watchlist_checks: [] });
+  assert.equal(latestFor(() => null, now, () => null).last, undefined);
+});
