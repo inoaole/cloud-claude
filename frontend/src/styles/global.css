@@ -1,5 +1,25 @@
 @import './tokens.css';
 
+/* Self-hosted (SIL OFL, licenses next to the files in /fonts). No font CDN. */
+@font-face {
+  font-family: "Wanted Sans Variable";
+  src: url("/fonts/WantedSansVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #root { height: 100%; }
 
@@ -9,9 +29,10 @@ html {
 }
 
 body {
-  background: var(--bg);
+  background: var(--page);
   color: var(--t1);
   font-family: var(--ui);
+  font-weight: 500;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   /* The app owns scroll inside AppShell; the document itself never bounces. */

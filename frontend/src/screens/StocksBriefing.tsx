@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Group } from '../components/Group';
 import { Cell } from '../components/Cell';
 import { getMarketLatest, type Briefing, type MarketLatest, type WatchlistCheck } from '../lib/api';
-import styles from './Market.module.css';
+import styles from './StocksBriefing.module.css';
 
 /* Market — the morning briefing, read (Phase 1b).
 
@@ -111,7 +111,7 @@ type LoadState =
   | { phase: 'error' }
   | { phase: 'ready'; latest: MarketLatest };
 
-export function Market() {
+export function StocksBriefing() {
   const [state, setState] = useState<LoadState>({ phase: 'loading' });
   const [openEvidence, setOpenEvidence] = useState<string | null>(null);
   const [showDropped, setShowDropped] = useState(false);

@@ -1,39 +1,27 @@
-/* The whole-viewport grid. 100dvh (not 100vh) so iOS URL-bar changes don't clip it.
-   Three rows: header (auto) / content (fills, scrolls) / tab bar (auto). */
+/* 100dvh (not 100vh) so the iOS URL bar never clips it. Content scrolls; the dock does not. */
 .shell {
   height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
-  background: var(--bg);
+  grid-template-rows: 1fr auto;
+  background: var(--page);
   overflow: hidden;
 }
 
-.header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  /* Header clears the notch/status bar via safe-area-inset-top. */
-  padding: calc(var(--safe-top) + 14px) var(--gutter) 12px var(--gutter);
-}
-
-.title {
-  font-size: 34px;
-  font-weight: 700;
-  letter-spacing: -0.4px;
-  color: var(--t1);
-}
-
-.chip {
-  font-size: 12px;
-  color: var(--t2);
-  white-space: nowrap;
-}
-
-/* The ONLY scroll container. Momentum scroll on iOS, no rubber-banding past ends. */
+/* The ONLY scroll container. */
 .content {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 0 var(--gutter) 24px var(--gutter);
+  padding: calc(var(--safe-top) + 10px) var(--gutter) 16px;
 }
+
+/* Mockup .dock: composer (when given) stretched, tab pill centered, 10px apart. */
+.dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px calc(var(--safe-bottom) + 12px);
+}
+
+.dock > :not(nav) { align-self: stretch; }
