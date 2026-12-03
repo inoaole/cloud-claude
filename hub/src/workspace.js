@@ -76,17 +76,29 @@ export async function pushFromMirror({
   return { code: p.code, output: String(p.stdout ?? '').trim() };
 }
 
-/** Repos the token can reach, most recently pushed first. */
+/** Repos the token may push to, most recently pushed first (read-only ones cannot take a task's work). */
 export async function listRepos({ token, fetch = globalThis.fetch }) {
   const res = await fetch('https://api.github.com/user/repos?per_page=100&sort=pushed', {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'cloud-claude-hub' },
   });
   if (!res.ok) throw new Error(`github ${res.status}`);
-  return (await res.json()).filter((r) => repoOk(r?.full_name)).map((r) => ({ fullName: r.full_name, name: r.name }));
+  return (await res.json()).filter((r) => repoOk(r?.full_name) && r.permissions?.push === true)
+    .map((r) => ({ fullName: r.full_name, name: r.name }));
 }
 
 /** The hub has room for one task agy at a time (1 GB): a second workspace turn waits. A workspace task
     is one with a repo; `session.id` null = a task about to be created. */
 export function workspaceBusy(running, session) {
   return Boolean(session?.repo) && running.some((s) => s.repo && s.id !== session.id);
+}
+
+/** Asked before mirroring: the token may also read repos it cannot push to (an organization's), and a
+    mirror is readable by the worker. Only a repo a task could push to is ever mirrored. */
+export async function canPush({ token, fullName, fetch = globalThis.fetch }) {
+  if (!repoOk(fullName)) return false;
+  const res = await fetch(`https://api.github.com/repos/${fullName}`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'cloud-claude-hub' },
+  });
+  if (!res.ok) return false;
+  return (await res.json())?.permissions?.push === true;
 }

@@ -2,6 +2,7 @@
 # One-time setup of the hub workspace (0.15.0): coding tasks run on the hub as a user without the
 # GitHub token. Run on the hub as the service user (ubuntu). Safe to run again.
 set -euo pipefail
+cd /   # the worker cannot enter ~ubuntu (750); git as the worker fails in a folder it cannot stat
 W=ccworker
 MIRRORS=${CC_MIRROR_ROOT:-/srv/cc-mirrors}
 WORK=${CC_WORK_ROOT:-/home/$W/work}
@@ -23,7 +24,7 @@ sudo -n -u "$W" -H bash -c 'grep -qx "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=tr
 chmod 750 "$HOME"
 [ -f "$HOME/cloud-claude/.env" ] && chmod 600 "$HOME/cloud-claude/.env"
 if sudo -n -u "$W" -H test -r "$HOME/cloud-claude/.env"; then echo "FAIL: the worker can read .env" >&2; exit 1; fi
-if [ "$(HUB_GH_TOKEN=probe sudo -n -u "$W" -H env | grep -c HUB_GH_TOKEN || true)" != 0 ]; then
+if [ "$(HUB_GH_TOKEN=probe GITHUB_TOKEN=probe sudo -n -u "$W" -H env | grep -cE '^(HUB_GH_TOKEN|GITHUB_TOKEN)=' || true)" != 0 ]; then
   echo "FAIL: sudo passes the hub's environment to the worker (env_reset off?)" >&2; exit 1
 fi
 
