@@ -17,8 +17,9 @@ export function createGeminiMapper() {
       const r = evt.result;
       // Headless agy refuses what it cannot ask about and then ends with an empty reply.
       // Say so: an empty "done" reads as success.
+      // Say which action: an empty "done" reads as success, and an unnamed "blocked" cannot be fixed.
       const blocked = Array.isArray(r.denied_actions) && r.denied_actions.length > 0 && !asText(r.response)
-        ? 'Blocked: this needs a command that is not allowed yet. Only read-only commands can run for now.'
+        ? `막혔어요: 이 작업에서 허용되지 않은 동작(${[...new Set(r.denied_actions.map((d) => d?.action).filter((a) => typeof a === 'string' && a))].join(', ') || '알 수 없음'})을 하려다 멈췄어요.`
         : null;
       const text = asText(r.error) || asText(r.response) || blocked;
       for (const s of steps.values()) {

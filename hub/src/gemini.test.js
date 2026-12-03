@@ -72,7 +72,7 @@ test('a turn that ended on a refused action says so instead of finishing empty',
     type: 'result',
     ok: false,
     ms: null,
-    text: 'Blocked: this needs a command that is not allowed yet. Only read-only commands can run for now.',
+    text: '막혔어요: 이 작업에서 허용되지 않은 동작(command)을 하려다 멈췄어요.',
   });
 });
 
@@ -85,4 +85,13 @@ test('an ERROR tool step ends the tool as failed', () => {
   assert.deepEqual(map(tool({ state: 'ERROR', tool_info: { parameters, output: 'Could not reach mini', error: { type: 'TOOL_ERROR', message: 'Could not reach mini' } } })),
     [{ type: 'tool_result', id: 'agy-4', ok: false, output: 'Could not reach mini' }]);
   assert.equal(map(result()).filter((e) => e.type === 'tool_result').length, 0);
+});
+
+test('Blocked names the denied actions, deduped', () => {
+  const map = agent.createEventMapper('gemini');
+  const out = map({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'read_file' }, { action: 'command' }, { action: 'read_file' }] } });
+  assert.equal(out.at(-1).text, '막혔어요: 이 작업에서 허용되지 않은 동작(read_file, command)을 하려다 멈췄어요.');
+  assert.equal(out.at(-1).ok, false);
+  const none = agent.createEventMapper('gemini')({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{}] } });
+  assert.equal(none.at(-1).text, '막혔어요: 이 작업에서 허용되지 않은 동작(알 수 없음)을 하려다 멈췄어요.');
 });
