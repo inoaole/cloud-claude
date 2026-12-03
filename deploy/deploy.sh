@@ -32,13 +32,13 @@ REL=release-$STAMP-$SHA
 
 if [ "${SKIP_TESTS:-}" != 1 ]; then
   say "tests"
-  (cd hub && npm test >/dev/null) || die "hub tests failed"
-  (cd collector && npm test >/dev/null) || die "collector tests failed"
-  (cd shared && node --test >/dev/null) || die "shared tests failed"
-  (cd frontend && npm test >/dev/null) || die "frontend tests failed"
+  (cd hub && npm test >/dev/null 2>&1) || die "hub tests failed"
+  (cd collector && npm test >/dev/null 2>&1) || die "collector tests failed"
+  (cd shared && node --test >/dev/null 2>&1) || die "shared tests failed"
+  (cd frontend && npm test >/dev/null 2>&1) || die "frontend tests failed"
 fi
 say "build $SHA ($VERSION)"
-(cd frontend && npm run build >/dev/null) || die "frontend build failed"
+(cd frontend && npm run build >/dev/null 2>&1) || die "frontend build failed"
 BUNDLE=$(grep -oE 'assets/index-[^"]+\.js' frontend/dist/index.html | head -1)
 [ -n "$BUNDLE" ] || die "no index bundle in frontend/dist/index.html"
 
