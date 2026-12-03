@@ -14,6 +14,7 @@ const UPDATABLE = {
   logOffset: 'log_offset',
   turnOffset: 'turn_offset',
   turnStartedAt: 'turn_started_at',
+  model: 'model', // the home session follows HOME_AGENT_MODEL
 };
 
 /** Trim the unbounded fields. Live delivery keeps the full text; only the stored copy shrinks. */

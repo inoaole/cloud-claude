@@ -4,6 +4,7 @@ import { Composer } from '../components/Composer';
 import { Chips } from '../components/Chips';
 import type { Conn } from './DeviceConsole';
 import styles from './AgentChat.module.css';
+import { dayLabel, sourcesOf } from '../lib/sources';
 
 // ── Turn-group model (design-review D5 + codex #1) ────────────────────────────
 // Each user prompt = a Turn: the prompt + ordered blocks (assistant text / tool chips) +
@@ -16,6 +17,8 @@ interface Turn {
   id: string; prompt: string; blocks: Block[];
   status: 'running' | 'done' | 'stopped' | 'failed';
   startedAt: number; endedAt?: number; ms?: number | null; errorText?: string;
+  /** When it was asked (or posted, for the morning message); absent in stage 2 transcripts. */
+  at?: number;
 }
 
 /** One replayed event from the hub's session transcript (`{type:'history', events}`).
@@ -23,7 +26,8 @@ interface Turn {
 type HistoryEvent = { type: string; [k: string]: unknown };
 
 type Action =
-  | { type: 'START'; id: string; prompt: string; now: number }
+  | { type: 'START'; id: string; prompt: string; now: number; at?: number }
+  | { type: 'MORNING'; text: string; at: number }
   | { type: 'DELTA'; text: string }
   | { type: 'ASSISTANT'; text: string }
   | { type: 'TOOL_USE'; id: string; name: string; input: Record<string, unknown> }
@@ -48,7 +52,7 @@ function reducer(turns: Turn[], a: Action): Turn[] {
   // vanished instead of rendering.
   // CLOSE and STOP end a turn; with no turn there is nothing to end, and inventing one
   // just to mark it failed put a phantom "(earlier) · Failed" in every empty chat that closed.
-  const base = turns.length === 0 && !['START', 'HYDRATE', 'TOGGLE', 'CLOSE', 'STOP'].includes(a.type)
+  const base = turns.length === 0 && !['START', 'MORNING', 'HYDRATE', 'TOGGLE', 'CLOSE', 'STOP'].includes(a.type)
     ? [orphanTurn(Date.now())]
     : turns;
   const lastIdx = base.length - 1;
@@ -56,7 +60,13 @@ function reducer(turns: Turn[], a: Action): Turn[] {
   turns = base;
   switch (a.type) {
     case 'START':
-      return [...turns, { id: a.id, prompt: a.prompt, blocks: [], status: 'running', startedAt: a.now }];
+      return [...turns, { id: a.id, prompt: a.prompt, blocks: [], status: 'running', startedAt: a.now, at: a.at }];
+    case 'MORNING': {
+      // The hub's own message, a turn with no prompt. It never lands inside a running turn.
+      const turn: Turn = { id: rid(), prompt: '', blocks: [{ kind: 'assistant', text: a.text, streaming: false }], status: 'done', startedAt: a.at, at: a.at };
+      const last = turns[turns.length - 1];
+      return last?.status === 'running' ? [...turns.slice(0, -1), turn, last] : [...turns, turn];
+    }
     case 'DELTA':
       return upd((t) => {
         const last = t.blocks[t.blocks.length - 1];
@@ -103,7 +113,10 @@ function reducer(turns: Turn[], a: Action): Turn[] {
       for (const e of a.events) {
         switch (e.type) {
           case 'user':
-            next = reducer(next, { type: 'START', id: rid(), prompt: String(e.text ?? ''), now: a.now });
+            next = reducer(next, { type: 'START', id: rid(), prompt: String(e.text ?? ''), now: a.now, at: typeof e.at === 'number' ? e.at : undefined });
+            break;
+          case 'morning':
+            next = reducer(next, { type: 'MORNING', text: String(e.text ?? ''), at: Number(e.at) || a.now });
             break;
           case 'assistant':
             next = reducer(next, { type: 'ASSISTANT', text: String(e.text ?? '') });
@@ -183,28 +196,34 @@ const CLOSE_TEXT: Record<number, string> = {
 /** The home screen's conversation (DESIGN.md Companion bubbles): mine pale blue on the right, the
     assistant's gray on the left, tool use as a quiet line between them. No starters, no footers. */
 function HomeTranscript({ turns, closedText }: { turns: Turn[]; closedText: string }) {
+  // The assistant only has hub tools: what it looked at shows once, as the answer's source line.
+  const now = Date.now();
+  let shownDay = '';
   return (
     <>
-      <div className={styles.day}>오늘</div>
+      {turns.length === 0 && <div className={styles.day}>오늘</div>}
       {turns.length === 0 && <p className={styles.bubA} data-who="assistant">무엇을 도와드릴까요?</p>}
-      {turns.map((t) => (
-        <section key={t.id} className={styles.homeTurn}>
-          {t.prompt !== '(earlier)' && <p className={styles.bubMe} data-who="me">{t.prompt}</p>}
-          {t.blocks.map((b, i) => (b.kind === 'assistant'
-            ? <p key={i} className={styles.bubA} data-who="assistant">{b.text}{b.streaming && <span className={styles.caret} />}</p>
-            : (
-              <p key={b.id} className={styles.toolLine}>
-                <span>{b.status === 'failed' ? '못 했어요' : b.status === 'running' ? '하는 중' : '했어요'}</span>
-                <span className={styles.toolLineTarget}>{b.name} · {toolTarget(b.name, b.input)}</span>
-              </p>
-            )))}
-          {t.status === 'running' && !t.blocks.some((b) => b.kind === 'assistant' && b.streaming) && (
-            <p className={`${styles.bubA} ${styles.typing}`} data-who="assistant" aria-label="일하는 중">···</p>
-          )}
-          {t.status === 'failed' && <p className={styles.note}>실패했어요{t.errorText ? ` · ${t.errorText}` : ''}</p>}
-          {t.status === 'stopped' && <p className={styles.note}>멈췄어요</p>}
-        </section>
-      ))}
+      {turns.map((t) => {
+        const day = t.at != null ? dayLabel(t.at, now) : '';
+        const divider = day && day !== shownDay;
+        if (day) shownDay = day;
+        const sources = sourcesOf(t.blocks);
+        return (
+          <section key={t.id} className={styles.homeTurn}>
+            {divider && <div className={styles.day}>{day}</div>}
+            {t.prompt !== '(earlier)' && t.prompt !== '' && <p className={styles.bubMe} data-who="me">{t.prompt}</p>}
+            {t.blocks.map((b, i) => (b.kind === 'assistant'
+              ? <p key={i} className={styles.bubA} data-who="assistant">{b.text}{b.streaming && <span className={styles.caret} />}</p>
+              : null))}
+            {sources.length > 0 && t.status !== 'running' && <p className={styles.sources}>출처 · {sources.join(' · ')}</p>}
+            {t.status === 'running' && !t.blocks.some((b) => b.kind === 'assistant' && b.streaming) && (
+              <p className={`${styles.bubA} ${styles.typing}`} data-who="assistant" aria-label="일하는 중">···</p>
+            )}
+            {t.status === 'failed' && <p className={styles.note}>실패했어요{t.errorText ? ` · ${t.errorText}` : ''}</p>}
+            {t.status === 'stopped' && <p className={styles.note}>멈췄어요</p>}
+          </section>
+        );
+      })}
       {closedText && turns.length > 0 && <p className={styles.note}>{closedText}</p>}
     </>
   );
@@ -270,6 +289,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
             }
             case 'assistant_delta': dispatch({ type: 'DELTA', text: String(m.text ?? '') }); break;
             case 'assistant': dispatch({ type: 'ASSISTANT', text: String(m.text ?? '') }); break;
+            case 'morning': dispatch({ type: 'MORNING', text: String(m.text ?? ''), at: Number(m.at) || Date.now() }); break;
             case 'tool_use': dispatch({ type: 'TOOL_USE', id: String(m.id), name: String(m.name), input: (m.input as Record<string, unknown>) ?? {} }); break;
             case 'tool_result': dispatch({ type: 'TOOL_RESULT', id: String(m.id), ok: Boolean(m.ok), output: String(m.output ?? '') }); break;
             case 'result': dispatch({ type: 'CLOSE', ok: Boolean(m.ok), ms: (m.ms as number) ?? null, text: m.ok ? null : String(m.text ?? ''), now: Date.now() }); setBusy(false); break;
@@ -333,7 +353,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
     const t = text.trim();
     const ws = wsRef.current;
     if (!t || busy || !ready || ws?.readyState !== WebSocket.OPEN) return;
-    dispatch({ type: 'START', id: rid(), prompt: t, now: Date.now() });
+    dispatch({ type: 'START', id: rid(), prompt: t, now: Date.now(), at: Date.now() });
     setBusy(true);
     ws.send(JSON.stringify({ type: 'user', text: t }));
   }, [busy, ready]);

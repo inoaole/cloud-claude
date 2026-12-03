@@ -1218,3 +1218,10 @@ test('childEnv: only the CLI essentials — GitHub, Discord and hub secrets stay
   assert.deepEqual(childEnv({ PATH: '/bin', HOME: '/h', LANG: 'ko', CLAUDE_CODE_OAUTH_TOKEN: 'o', GITHUB_TOKEN: 'g', SESSION_SECRET: 's' }), { PATH: '/bin', HOME: '/h', LANG: 'ko', CLAUDE_CODE_OAUTH_TOKEN: 'o' });
 });
 
+
+test('runGemini: a caller may pick the model (the morning message uses the fast home model)', async () => {
+  const f = geminiChild(JSON.stringify({ status: 'SUCCESS', response: 'x' }));
+  await runGemini('p', 'i', f.spawnFn, null, 'gemini-4-hydrogen-low');
+  const args = f.calls[0].args;
+  assert.equal(args[args.indexOf('--model') + 1], 'gemini-4-hydrogen-low');
+});

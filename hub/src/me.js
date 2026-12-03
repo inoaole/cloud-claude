@@ -23,6 +23,8 @@ export function createMe(db) {
       if (color !== undefined) write.run('color', color);
     },
     setHomeSessionId: (id) => write.run('homeSessionId', id),
+    getSetting: get,
+    setSetting: (key, value) => write.run(key, String(value)),
   };
 }
 
@@ -34,8 +36,10 @@ export function ensureHomeSession({ me, store, devices, config }) {
   const remembered = me.get().homeSessionId;
   const existing = remembered ? store.get(remembered) : null;
   // Reused only while it still lives on the current hub device (renamed or replaced → new one).
-  if (existing && existing.deviceId === hub.id) return { session: existing };
-  const session = store.create({ deviceId: hub.id, title: '홈', provider: 'gemini', model: hub.agentModel || config.agentModel });
+  if (existing && existing.deviceId === hub.id) {
+    return { session: existing.model === config.homeModel ? existing : store.update(existing.id, { model: config.homeModel }) };
+  }
+  const session = store.create({ deviceId: hub.id, title: '홈', provider: 'gemini', model: config.homeModel });
   me.setHomeSessionId(session.id);
   return { session };
 }

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS,
+  WORKER_SETTINGS, homeSettings,
 } from './worker-commands.js';
 
 const hub = { id: 'hub', role: 'hub' };
@@ -76,7 +77,7 @@ test('the turn script really runs: input from turn.in, output and exit code land
   assert.equal(lines[0].in, 'PROMPT');
   const args = readFileSync(path.join(home, 'args.txt'), 'utf8');
   assert.match(args, new RegExp(`--model gemini-4-neon-high --mode accept-edits --settings .* --conversation ${cid}$`));
-  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), { permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`) } });
+  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), { permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`), deny: ['mcp(*)'] } });
   assert.match(lines[0].pwd, /work$/);
   assert.deepEqual(lines[1], { cc_exit: 3 });
 });
@@ -94,3 +95,22 @@ test('the worker may run read-only commands only: nothing that writes, deletes, 
   ]);
 });
 
+
+test('homeSettings allows only hub MCP and its schema files', () => {
+  const p = JSON.parse(homeSettings('/home/u')).permissions;
+  assert.deepEqual(p.allow, ['mcp(hub/*)', 'read_file(/home/u/.gemini/antigravity-cli/mcp/hub/*)']);
+  assert.deepEqual(p.deny, ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)']);
+});
+
+test('worker settings deny mcp', () => {
+  const p = JSON.parse(WORKER_SETTINGS).permissions;
+  assert.deepEqual(p.deny, ['mcp(*)']);
+  assert.ok(p.allow.includes('command(git status)'));
+});
+
+test('turnScript uses the settings it is given', () => {
+  const s = homeSettings('/home/u');
+  assert.ok(turnScript(session, s).includes(`--settings '${s}'`));
+  assert.ok(turnScript(session).includes(`--settings '${WORKER_SETTINGS}'`));
+  assert.ok(startTurnCommand(hub, session, { settings: s }).args.at(-1).includes('mcp(hub/*)'));
+});

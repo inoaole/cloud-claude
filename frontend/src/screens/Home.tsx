@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Character, type CharacterFace } from '../components/Character';
 import { IconBell, IconMenu } from '../components/icons';
-import { ApiError, getHomeSession, type AgentSession } from '../lib/api';
+import { ApiError, getHomeSession, listAllSessions, type AgentSession } from '../lib/api';
 import { useMe } from '../lib/me';
 import { AgentChat } from './AgentChat';
 import type { Conn } from './DeviceConsole';
@@ -12,6 +12,20 @@ import styles from './Home.module.css';
 const isNight = (d: Date) => d.getHours() >= 22 || d.getHours() < 6;
 const NO_HUB = '허브 기기를 찾지 못했어요. devices.json을 확인해 주세요.';
 
+type RunningTask = Pick<AgentSession, 'title' | 'turnStartedAt'>;
+
+/** The line under the character: what runs right now, from the home chat and background tasks. */
+export function doingLine({ homeBusy, tasks, now, night }: { homeBusy: boolean; tasks: RunningTask[]; now: number; night: boolean }) {
+  if (homeBusy) return { text: '답을 찾는 중이에요', busy: true };
+  if (tasks.length > 1) return { text: `작업 ${tasks.length}개 하는 중`, busy: true };
+  if (tasks.length === 1) {
+    const [t] = tasks;
+    const mins = t.turnStartedAt ? ` · ~${Math.max(1, Math.round((now - t.turnStartedAt) / 60_000))}분` : '';
+    return { text: `${t.title} 하는 중${mins}`, busy: true };
+  }
+  return { text: night ? '지금은 쉬는 중이에요' : '', busy: false };
+}
+
 /** Home is the conversation: the character with its name, one line on what it is doing, then the
     chat with the hub's agent. The composer sits in the dock above the tab pill. */
 export function Home() {
@@ -19,7 +33,7 @@ export function Home() {
   const [session, setSession] = useState<AgentSession | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [all, setAll] = useState<AgentSession[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [conn, setConn] = useState<Conn>('connecting');
   const [attempt, setAttempt] = useState(0); // bumping it remounts the chat = a fresh connection
@@ -27,29 +41,32 @@ export function Home() {
   useEffect(() => {
     let alive = true;
     getHomeSession()
-      .then((s) => {
-        if (!alive) return;
-        setSession(s);
-        if (s.status === 'running' && s.turnStartedAt) setStartedAt(s.turnStartedAt);
-      })
+      .then((s) => { if (alive) setSession(s); })
       .catch((err) => { if (alive) setError(err instanceof ApiError && err.status === 503 ? NO_HUB : '홈 대화를 열지 못했어요. 허브에 연결되는지 확인해 주세요.'); });
     return () => { alive = false; };
   }, []);
 
+  // Background tasks, for the line and the face: on open, every 30 s, and when the app comes back.
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
+    let alive = true;
+    const refresh = () => {
+      setNow(Date.now());
+      listAllSessions().then((s) => { if (alive) setAll(s); }).catch(() => { /* keep the last list */ });
+    };
+    refresh();
+    const t = setInterval(refresh, 30_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
 
-  const onBusy = useCallback((b: boolean) => {
-    setBusy(b);
-    setStartedAt((prev) => (b ? prev ?? Date.now() : null));
-  }, []);
+  const onBusy = useCallback((b: boolean) => setBusy(b), []);
 
   const night = isNight(new Date(now));
-  const face: CharacterFace = busy ? 'work' : night ? 'sleep' : 'smile';
-  const minutes = startedAt ? Math.max(1, Math.round((now - startedAt) / 60_000)) : 1;
-  const doing = busy ? `일하는 중이에요 · ~${minutes}분` : night ? '지금은 쉬는 중이에요' : '';
+  // Until the home session is known it cannot be told apart from a task: count nothing yet.
+  const tasks = session ? all.filter((s) => s.status === 'running' && s.id !== session.id) : [];
+  const { text: doing, busy: working } = doingLine({ homeBusy: busy, tasks, now, night });
+  const face: CharacterFace = working ? 'work' : night ? 'sleep' : 'smile';
 
   return (
     <AppShell fill>
@@ -62,7 +79,7 @@ export function Home() {
         <Link to="/me#notifications" className={styles.rb} aria-label="알림"><IconBell /></Link>
       </header>
       <div className={styles.doing} aria-live="polite">
-        {busy && <i className={styles.dot} />}
+        {working && <i className={styles.dot} />}
         {doing}
       </div>
       {error && <p className={styles.error}>{error}</p>}
