@@ -153,6 +153,15 @@ describe('AgentChat', () => {
 });
 
 describe('AgentChat — resuming after leaving the app', () => {
+  it("a workspace task's preparation notes show in its chat, replayed and live", async () => {
+    render(<AgentChat sessionId="s1" id="workspace" label="작업 공간" onStatus={() => {}} />);
+    await screen.findByLabelText('Message');
+    act(() => { lastWs!.emit({ type: 'history', events: [{ type: 'note', text: '저장소를 받는 중이에요.', at: 1 }] }); });
+    act(() => { lastWs!.emit({ type: 'note', text: '작업을 시작했어요.', at: 2 }); });
+    expect(screen.getByText('저장소를 받는 중이에요.')).toBeInTheDocument();
+    expect(screen.getByText('작업을 시작했어요.')).toBeInTheDocument();
+  });
+
   it('rebuilds the chat from the hub transcript on reattach', async () => {
     // The bug: the transcript lived only in component state and the hub kept
     // nothing, so remounting showed an empty chat with no way to ask for history.

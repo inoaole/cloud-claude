@@ -132,6 +132,7 @@ function reducer(turns: Turn[], a: Action): Turn[] {
             next = reducer(next, { type: 'START', id: rid(), prompt: String(e.text ?? ''), now: a.now, at: typeof e.at === 'number' ? e.at : undefined });
             break;
           case 'morning':
+          case 'note': // a workspace task's preparation steps, said by the hub
             next = reducer(next, { type: 'MORNING', text: String(e.text ?? ''), at: Number(e.at) || a.now });
             break;
           case 'approval':
@@ -324,7 +325,8 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
             }
             case 'assistant_delta': dispatch({ type: 'DELTA', text: String(m.text ?? '') }); break;
             case 'assistant': dispatch({ type: 'ASSISTANT', text: String(m.text ?? '') }); break;
-            case 'morning': dispatch({ type: 'MORNING', text: String(m.text ?? ''), at: Number(m.at) || Date.now() }); break;
+            case 'morning':
+            case 'note': dispatch({ type: 'MORNING', text: String(m.text ?? ''), at: Number(m.at) || Date.now() }); break;
             case 'approval': dispatch(approvalAction(m as HistoryEvent, Date.now())); break;
             case 'approval_update': dispatch({ type: 'APPROVAL_UPDATE', id: String(m.id), status: m.status as ApprovalCardData['status'], output: m.output == null ? null : String(m.output) }); break;
             case 'tool_use': dispatch({ type: 'TOOL_USE', id: String(m.id), name: String(m.name), input: (m.input as Record<string, unknown>) ?? {} }); break;
