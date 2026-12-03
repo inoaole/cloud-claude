@@ -1,0 +1,159 @@
+// Approvals (stage 4). A task's worker cannot push (worker-commands.js WORKER_ENV). After a task turn ends
+// well, the hub reads the repo's state on the device once: its diff stat, and whether the branch has a
+// commit the remote lacks. If it has, an approval row opens, pinned to that commit, and the phone is asked.
+// Allow → the hub runs one fixed `git push origin <sha>:refs/heads/<branch>` on the device, as the
+// device's user. Deny → nothing runs. Never a force push. The card shows in the task chat and in home.
+import crypto from 'node:crypto';
+import { assertCwd, deviceCommand, sq } from './agent.js';
+
+const SHA = /^[0-9a-f]{40}$/;
+const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
+const OUTPUT_CHARS = 2000;
+const RESTARTED = '허브가 다시 시작돼서 결과를 몰라요.';
+
+const assertSha = (s) => { if (typeof s !== 'string' || !SHA.test(s)) throw new Error('bad sha'); return s; };
+const branchOk = (b) => typeof b === 'string' && BRANCH.test(b) && !b.endsWith('/');
+const repoOf = (cwd) => cwd.split('/').filter(Boolean).pop() ?? cwd;
+
+/** Prints the commit the folder is on: a new task's starting point. */
+export function headCommand(device, cwd, opts = {}) {
+  return deviceCommand(device, `cd ${sq(assertCwd(cwd))} && git rev-parse HEAD`, opts);
+}
+
+/** Five lines: HEAD, branch ('' when detached), origin's copy of the branch ('' when none),
+    'origin' when that remote exists, and `git diff --shortstat <base>` ('' without a base). */
+export function afterTurnCommand(device, cwd, baseSha, opts = {}) {
+  const diff = baseSha == null ? 'echo' : `git diff --shortstat ${sq(assertSha(baseSha))} 2>/dev/null || echo`;
+  return deviceCommand(device, [
+    `cd ${sq(assertCwd(cwd))} && git rev-parse HEAD || exit 1`,
+    'b=$(git symbolic-ref -q --short HEAD); echo "$b"',
+    'if [ -n "$b" ]; then git rev-parse -q --verify "refs/remotes/origin/$b" || echo; else echo; fi',
+    'if git remote get-url origin >/dev/null 2>&1; then echo origin; else echo; fi',
+    diff,
+  ].join('\n'), opts);
+}
+
+export function parseAfterTurn(stdout) {
+  const [head = '', branch = '', remoteHead = '', origin = '', stat = ''] = String(stdout).split('\n').map((l) => l.trim());
+  const n = (re) => Number(re.exec(stat)?.[1] ?? 0);
+  return {
+    head, branch, remoteHead, hasOrigin: origin === 'origin',
+    diff: { files: n(/(\d+) files? changed/), ins: n(/(\d+) insertions?/), del: n(/(\d+) deletions?/) },
+  };
+}
+
+/** The only push the hub runs: the approved commit to the branch, never forced. */
+export function pushCommand(device, cwd, sha, branch, opts = {}) {
+  if (!branchOk(branch)) throw new Error('bad branch');
+  return deviceCommand(device,
+    `cd ${sq(assertCwd(cwd))} && git push origin ${sq(`${assertSha(sha)}:refs/heads/${branch}`)} 2>&1`, opts);
+}
+
+/**
+ * @param run      ({file,args}) → Promise<{code, stdout}>, never rejects
+ * @param post     (sessionId, event) → stores it in that chat and shows it live
+ * @param notify   ({title, body, url, sessionId}) → push
+ * @param homeId   () → the home session id, or null
+ */
+export function createApprovals({ db, store, run, loadDevices, post, notify, homeId, commandOpts = {}, now = Date.now }) {
+  const q = {
+    insert: db.prepare(`INSERT INTO approvals (id, session_id, device_id, cwd, action, branch, sha, status, created_at)
+      VALUES (@id, @sessionId, @deviceId, @cwd, 'push', @branch, @sha, 'pending', @createdAt)`),
+    get: db.prepare('SELECT * FROM approvals WHERE id = ?'),
+    samePending: db.prepare("SELECT id FROM approvals WHERE session_id = ? AND sha = ? AND status = 'pending'"),
+    expire: db.prepare("UPDATE approvals SET status = 'expired', decided_at = ? WHERE session_id = ? AND status = 'pending'"),
+    claim: db.prepare("UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'"),
+    finish: db.prepare('UPDATE approvals SET status = ?, output = ? WHERE id = ?'),
+    all: db.prepare('SELECT * FROM approvals ORDER BY created_at DESC, rowid DESC LIMIT 100'),
+    byStatus: db.prepare('SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT 100'),
+    recover: db.prepare("UPDATE approvals SET status = 'failed', output = ? WHERE status = 'running'"),
+  };
+  const view = (r) => r && ({
+    id: r.id, sessionId: r.session_id, deviceId: r.device_id, repo: repoOf(r.cwd), branch: r.branch,
+    command: `git push origin ${r.branch}`, status: r.status, output: r.output ?? null, createdAt: r.created_at,
+  });
+
+  const findDevice = async (id) => (await loadDevices().catch(() => [])).find((d) => d.id === id && d.enabled !== false);
+  const label = (device, id) => device?.label || id;
+
+  function tell(row, evt) {
+    for (const id of new Set([row.session_id, homeId?.()].filter(Boolean))) {
+      try { post(id, evt); } catch { /* a gone chat does not stop the approval */ }
+    }
+  }
+  const update = (row, status, output = null) => tell(row, { type: 'approval_update', id: row.id, status, output });
+
+  /** Open (or reuse) the session's approval for `sha`. Returns {row, fresh}. */
+  const open = db.transaction((session, branch, sha) => {
+    const same = q.samePending.get(session.id, sha);
+    if (same) return { row: q.get.get(same.id), fresh: false };
+    q.expire.run(now(), session.id);
+    const id = crypto.randomBytes(6).toString('base64url');
+    q.insert.run({ id, sessionId: session.id, deviceId: session.deviceId, cwd: session.cwd, branch, sha, createdAt: now() });
+    return { row: q.get.get(id), fresh: true };
+  });
+
+  async function decide(id, allow) {
+    const row = q.get.get(id);
+    if (!row) return { status: 404 };
+    if (q.claim.run(allow ? 'running' : 'denied', now(), id).changes !== 1) return { status: 409, approval: view(q.get.get(id)) };
+    if (!allow) {
+      update(row, 'denied');
+      return { status: 200, approval: view(q.get.get(id)) };
+    }
+    update(row, 'running');
+    const device = await findDevice(row.device_id);
+    let status = 'failed';
+    let output;
+    if (!device) output = `The device ${row.device_id} is not in the hub's list.`;
+    else {
+      let r;
+      try { r = await run(pushCommand(device, row.cwd, row.sha, row.branch, commandOpts)); } catch (e) { r = { code: -1, stdout: String(e?.message || e) }; }
+      if (r.code === 0) { status = 'done'; output = String(r.stdout ?? '').slice(-OUTPUT_CHARS) || null; }
+      else if (r.code === 255) output = `Could not reach ${label(device, row.device_id)} over ssh.`;
+      else output = String(r.stdout ?? '').slice(-OUTPUT_CHARS) || `git push exited with ${r.code}.`;
+    }
+    q.finish.run(status, output ?? null, id);
+    update(row, status, output ?? null);
+    return { status: 200, approval: view(q.get.get(id)) };
+  }
+
+  /** After a task turn: store the diff stat; open an approval if there is something to push.
+      True when it sent the approval push (the caller then skips its "작업이 끝났어요" push). */
+  async function afterTurn(session, final) {
+    if (!final?.ok || !session?.cwd || session.id === homeId?.()) return false;
+    const device = await findDevice(session.deviceId);
+    if (!device) return false;
+    let r;
+    try { r = await run(afterTurnCommand(device, session.cwd, session.baseSha ?? null, commandOpts)); } catch { return false; }
+    if (r.code !== 0) return false;
+    const info = parseAfterTurn(r.stdout);
+    if (session.baseSha) store.update(session.id, { diff: info.diff });
+    const { head, branch } = info;
+    if (!SHA.test(head) || !branchOk(branch) || !info.hasOrigin || head === info.remoteHead || head === session.baseSha) return false;
+    const { row, fresh } = open(session, branch, head);
+    if (!fresh) return true; // already asked about this commit
+    tell(row, {
+      type: 'approval', id: row.id, repo: repoOf(row.cwd), branch, device: label(device, session.deviceId),
+      command: `git push origin ${branch}`, at: now(),
+    });
+    if (!session.askPush) { await decide(row.id, true); return false; }
+    try {
+      await notify({
+        title: `${repoOf(row.cwd)}에 올려도 될까요`,
+        body: `${branch} · ${label(device, session.deviceId)}`,
+        url: `/machines/${encodeURIComponent(session.deviceId)}?session=${session.id}`,
+        sessionId: session.id,
+      });
+    } catch { /* push is best-effort */ }
+    return true;
+  }
+
+  return {
+    afterTurn,
+    decide,
+    list: (status) => (status ? q.byStatus.all(status) : q.all.all()).map(view),
+    /** A push in flight when the hub stopped has an unknown result: say so instead of "running" forever. */
+    recover: () => q.recover.run(RESTARTED),
+  };
+}
