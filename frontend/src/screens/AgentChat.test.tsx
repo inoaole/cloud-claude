@@ -625,3 +625,18 @@ describe('AgentChat — one Companion chat (0.16.0)', () => {
     expect(screen.getByPlaceholderText('이 작업에 한마디')).toBeInTheDocument();
   });
 });
+
+describe('AgentChat — a custom answer', () => {
+  it('renderAssistant replaces a finished assistant bubble when it returns something', async () => {
+    render(<AgentChat sessionId="s1" id="workspace" label="w" onStatus={() => {}}
+      renderAssistant={(t) => (t.startsWith('CARD') ? <div>rendered card</div> : null)} />);
+    await screen.findByLabelText('메시지');
+    act(() => { lastWs!.emit({ type: 'history', events: [
+      { type: 'user', text: 'q' }, { type: 'assistant', text: 'CARD body' }, { type: 'result', ok: true, ms: 1 },
+      { type: 'user', text: 'q2' }, { type: 'assistant', text: 'plain' }, { type: 'result', ok: true, ms: 1 },
+    ] }); });
+    expect(screen.getByText('rendered card')).toBeInTheDocument();
+    expect(screen.queryByText('CARD body')).toBeNull();
+    expect(screen.getByText('plain')).toBeInTheDocument();
+  });
+});

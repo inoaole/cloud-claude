@@ -1,0 +1,25 @@
+.body { flex: 1; min-height: 0; overflow: hidden; }
+.fresh { height: 100%; display: grid; grid-template-rows: 1fr auto; }
+.note { font-size: 13px; font-weight: 500; color: var(--t2); padding: 4px 6px 8px; }
+
+/* The answer card (mockup screen 4). */
+.card { flex: 1; min-width: 0; background: var(--sf); border-radius: 22px; box-shadow: var(--sh); padding: 14px; }
+.lead { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.45; }
+.h { font-size: 12px; font-weight: 700; color: var(--t2); margin: 14px 0 6px; }
+.why { display: flex; gap: 10px; padding: 6px 0; font-size: 14px; font-weight: 500; line-height: 1.45; }
+.why b {
+  width: 20px; height: 20px; border-radius: 50%; background: var(--fill); flex: none; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700;
+}
+.nw { display: flex; align-items: center; gap: 10px; padding: 9px 0; position: relative; color: inherit; text-decoration: none; }
+.nw + .nw::before { content: ''; position: absolute; top: 0; left: 48px; right: 0; height: 1px; background: var(--line); }
+.tile { width: 38px; height: 38px; border-radius: 12px; background: var(--fill); flex: none; display: grid; place-items: center; }
+.tile svg { width: 19px; height: 19px; fill: none; stroke: var(--t2); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.x { flex: 1; min-width: 0; }
+.x b { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.x span { font-size: 12px; color: var(--t3); font-weight: 500; }
+.open {
+  display: inline-flex; align-items: center; height: 34px; padding: 0 14px; margin-top: 10px; border-radius: 17px;
+  background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 700; text-decoration: none;
+}
+.foot { font-size: 11.5px; color: var(--t3); font-weight: 500; margin-top: 10px; }

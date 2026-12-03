@@ -1,0 +1,59 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { type ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({
+  askStock: vi.fn(),
+  ApiError: class extends Error { constructor(public status: number, public body: unknown) { super(String(status)); } },
+}));
+vi.mock('../lib/api', () => api);
+const chat = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
+vi.mock('./AgentChat', () => ({ AgentChat: (p: Record<string, unknown>) => { chat.props = p; return <div>ask chat {String(p.sessionId)}</div>; } }));
+import { AskScreen } from './AskScreen';
+
+const show = (entry: string | { pathname: string; search?: string; state?: unknown }) => render(
+  <MemoryRouter initialEntries={[entry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes><Route path="/stocks/:symbol/ask" element={<AskScreen />} /></Routes>
+  </MemoryRouter>,
+);
+
+beforeEach(() => {
+  chat.props = null;
+  api.askStock.mockReset().mockResolvedValue({ id: 'k1', deviceId: 'workspace', title: 'NVDA 묻기' });
+});
+
+describe('AskScreen', () => {
+  it('asks once with the question it was opened with, then shows the conversation', async () => {
+    show({ pathname: '/stocks/NVDA/ask', state: { text: '왜 떨어졌어?' } });
+    expect(await screen.findByText('ask chat k1')).toBeInTheDocument();
+    expect(api.askStock).toHaveBeenCalledTimes(1);
+    expect(api.askStock).toHaveBeenCalledWith('NVDA', '왜 떨어졌어?', false);
+    expect(screen.getByText('NVDA 묻기')).toBeInTheDocument();
+  });
+
+  it('a find opens with the company name as the question', async () => {
+    show(`/stocks/find/ask?q=${encodeURIComponent('어떤회사')}`);
+    await screen.findByText('ask chat k1');
+    expect(api.askStock).toHaveBeenCalledWith('find', '"어떤회사"의 미국 종목 코드를 찾아 줘.', false);
+  });
+
+  it('a busy workspace says so', async () => {
+    api.askStock.mockRejectedValue(new api.ApiError(409, { error: 'busy' }));
+    show({ pathname: '/stocks/NVDA/ask', state: { text: '왜?' } });
+    expect(await screen.findByText('작업 공간에서 다른 일을 하고 있어요. 끝나면 다시 물어봐 주세요.')).toBeInTheDocument();
+  });
+
+  it('an answer with a json block renders as the card; plain text stays a bubble', async () => {
+    show({ pathname: '/stocks/NVDA/ask', state: { text: '왜?' } });
+    await screen.findByText('ask chat k1');
+    const renderAssistant = chat.props!.renderAssistant as (t: string) => ReactNode | null;
+    const json = { lead: '반도체주가 함께 빠졌어요.', reasons: ['규제 보도'], news: [{ title: '수출 규제 확대 검토', source: '로이터', at: '3시간 전', url: 'https://x.test/a' }], symbol: 'NVDA' };
+    render(<MemoryRouter>{renderAssistant(`요약이에요.\n\`\`\`json\n${JSON.stringify(json)}\n\`\`\``)}</MemoryRouter>);
+    expect(screen.getByText('반도체주가 함께 빠졌어요.')).toBeInTheDocument();
+    expect(screen.getByText('규제 보도')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /수출 규제 확대 검토/ })).toHaveAttribute('href', 'https://x.test/a');
+    expect(screen.getByText('~ 뉴스 1건과 토스 시세로 요약했어요.')).toBeInTheDocument();
+    expect(renderAssistant('그냥 답이에요.')).toBeNull();
+  });
+});
