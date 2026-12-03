@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Group } from '../components/Group';
-import { Cell } from '../components/Cell';
-import { getHealth, getPushKey, logout, savePushSubscription } from '../lib/api';
-import { useAuth } from '../lib/auth';
+import { getPushKey, savePushSubscription } from './api';
 
 type PushState = 'checking' | 'on' | 'off' | 'blocked' | 'unsupported' | 'hub-off' | 'failed';
 const PUSH_LABEL: Record<PushState, string> = {
@@ -25,9 +22,8 @@ function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-export function Settings() {
-  const { signOut } = useAuth();
-  const [version, setVersion] = useState<string | null>(null);
+/** The stage 1 "Task finished" push toggle, as a hook: its label and the tap action. */
+export function usePushToggle(): { label: string; canEnable: boolean; enable: () => Promise<void> } {
   const [push, setPush] = useState<PushState>('checking');
 
   useEffect(() => {
@@ -44,7 +40,7 @@ export function Settings() {
     return () => { alive = false; };
   }, []);
 
-  async function enablePush() {
+  async function enable() {
     if (push !== 'off' && push !== 'failed') return;
     try {
       // Ask first, inside the tap: iOS only shows the prompt for a user gesture.
@@ -61,36 +57,5 @@ export function Settings() {
     }
   }
 
-  useEffect(() => {
-    let alive = true;
-    getHealth().then((h) => { if (alive) setVersion(h.ok ? (h.version ?? null) : null); });
-    return () => { alive = false; };
-  }, []);
-
-  async function handleLock() {
-    await logout();
-    signOut();
-  }
-
-  return (
-    <>
-      <Group header="Hub">
-        <Cell title="Connection" value={version ? 'Online' : 'Offline'} disclosure={false} />
-        <Cell title="Version" value={version ? `v${version}` : '—'} disclosure={false} />
-      </Group>
-
-      <Group header="Notifications">
-        <Cell
-          title="Task finished"
-          subtitle="When a background task finishes or fails"
-          value={PUSH_LABEL[push]}
-          onClick={push === 'off' || push === 'failed' ? enablePush : undefined}
-        />
-      </Group>
-
-      <Group header="Session">
-        <Cell title="Lock" subtitle="End this session and require the PIN again" onClick={handleLock} />
-      </Group>
-    </>
-  );
+  return { label: PUSH_LABEL[push], canEnable: push === 'off' || push === 'failed', enable };
 }
