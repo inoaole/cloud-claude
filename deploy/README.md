@@ -165,8 +165,10 @@ config. The worker cannot push: it has no token, cannot read `.env`, and install
 denied.
 
 Once, on the hub as `ubuntu`, after deploying 0.15.0 (the script arrives with it):
-1. Make a **fine-grained** GitHub token for the repos tasks may touch: Contents read/write,
-   Metadata read. Put it in `~/cloud-claude/.env` as `HUB_GH_TOKEN=…` (never commit it).
+1. Give the hub a GitHub token in `~/cloud-claude/.env` as `HUB_GH_TOKEN=…` (or the existing
+   `GITHUB_TOKEN=…`; never commit it). Prefer a separate bot account invited as a collaborator
+   (Write) on the repos tasks may touch, with a classic `repo` token: pushes then show as the bot, and
+   branch protection can keep it off `main`. 새 작업 lists only repos the token may push to.
 2. `cd ~/cloud-claude && CC_GIT_NAME=… CC_GIT_EMAIL=…@users.noreply.github.com ./deploy/hub-workspace.sh`.
    This creates the user, the folders, the worker's git identity and its file-based agy login
    setting, copies agy, and checks that the worker can see neither `.env` nor the hub's environment.

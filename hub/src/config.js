@@ -34,7 +34,7 @@ export const config = {
   mcpToken: process.env.HUB_MCP_TOKEN || '',
   // The hub workspace (0.15.0): GitHub token for mirrors and approved pushes (never given to the worker),
   // where the mirrors live (readable by the worker user), and the worker user's task clones.
-  githubToken: process.env.HUB_GH_TOKEN || '',
+  githubToken: process.env.HUB_GH_TOKEN || process.env.GITHUB_TOKEN || '',
   mirrorRoot: process.env.CC_MIRROR_ROOT || '/srv/cc-mirrors',
   workRoot: process.env.CC_WORK_ROOT || '/home/ccworker/work',
   // Web push (stage 1). Generate once with `npx web-push generate-vapid-keys`; keep the private
