@@ -29,6 +29,8 @@ import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, r
 import { createApprovals, headCommand, changedFilesCommand, parseChangedFiles } from './approvals.js';
 import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy, canPush, prepareTask } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
+import { createToss } from './toss.js';
+import { overview as stocksOverview, chart as stocksChart, search as stocksSearch, symbol as stocksSymbol } from './stocks.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
 import { buildRollup } from './rollup.js';
@@ -568,6 +570,29 @@ app.get('/api/market/trend', requireAuth, (req, res) => {
     audit('trend_read_error', { msg: String(err?.message || err) });
     res.status(500).json({ error: 'read_failed' });
   }
+});
+
+// ── Stocks on Toss (0.17.0, issue #42) ─────────────────────────────────────
+const toss = createToss(config.toss);
+const briefingPayload = () => { try { return JSON.parse(lastBriefing(db)?.payload ?? 'null'); } catch { return null; } };
+const SYMBOL_RE = /^[A-Za-z.]{1,10}$/;
+// Errors carry only status and Toss's code (toss.js); the app gets a fixed word.
+const stocksRoute = (fn) => async (req, res) => {
+  try { res.json(await fn(req)); } catch (err) {
+    audit('stocks_error', { msg: String(err?.message || err).slice(0, 80) });
+    res.status(err?.message === 'bad_period' ? 400 : 502).json({ error: err?.message === 'bad_period' ? 'bad_period' : 'toss_failed' });
+  }
+};
+app.get('/api/stocks/overview', requireAuth, stocksRoute(() => stocksOverview(toss, briefingPayload())));
+app.get('/api/stocks/chart', requireAuth, (req, res, next) => {
+  const sym = String(req.query.symbol ?? '');
+  if (sym !== 'portfolio' && !SYMBOL_RE.test(sym)) return res.status(400).json({ error: 'bad_symbol' });
+  return stocksRoute(() => stocksChart(toss, { symbol: sym === 'portfolio' ? sym : sym.toUpperCase(), period: String(req.query.period ?? '') }))(req, res, next);
+});
+app.get('/api/stocks/search', requireAuth, stocksRoute((req) => stocksSearch(toss, briefingPayload(), String(req.query.q ?? '').slice(0, 40))));
+app.get('/api/stocks/:symbol', requireAuth, (req, res, next) => {
+  if (!SYMBOL_RE.test(req.params.symbol)) return res.status(400).json({ error: 'bad_symbol' });
+  return stocksRoute(() => stocksSymbol(toss, briefingPayload(), req.params.symbol))(req, res, next);
 });
 
 app.get('/api/market/latest', requireAuth, (_req, res) => {
