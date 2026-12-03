@@ -126,6 +126,40 @@ agy mcp list                             # hub  http  enabled
 - If the assistant answers empty with "Blocked", compare the schema path above with
   `ls ~/.gemini/antigravity-cli/mcp/` on the hub.
 
+## Code tab and approvals (0.14.0)
+
+A task from the code tab runs on its device like before (tmux, `agy`), with more allowed:
+`git add`/`commit`/`switch`/`checkout -b`, `mkdir`, and the usual test and build commands
+(`npm test`, `npm run test|build|lint`, `npx vitest|tsc`, `node --test`, `pytest`, `go test`,
+`cargo test`). `git push`, `rm` and installs are denied by rule, so the task says it could not.
+
+**The worker cannot push.** Every turn starts without git credentials (`WORKER_ENV` in
+`hub/src/worker-commands.js`). The credential helpers (keychain, gh) are reset, ssh remotes get
+`false` for ssh, and nothing may prompt. Known gap: code the worker writes and then runs can still
+push on purpose, by clearing those variables or by calling `gh`. Closing it needs a separate OS
+user for the worker.
+
+**The hub pushes after you allow it.** When a task turn ends well, the hub reads the repo once:
+its diff stat against where the task began, and whether the branch has a commit `origin` lacks. If
+it has, an approval opens, pinned to that commit. A "…에 올려도 될까요" push goes out, and a card
+shows in home and in the task. Allow runs `git push origin <sha>:refs/heads/<branch>` on the
+device, over the hub's ssh login, as the device's user and with its credentials. It never force
+pushes. If "올리기" was unchecked for the task, the hub pushes without asking.
+
+Check once that the hub can push from a device, without pushing anything:
+```bash
+# on the hub, as the service user
+ssh -i ~/.ssh/<hub key> <user>@<device> 'cd <a repo> && git push --dry-run origin HEAD'
+```
+"Everything up-to-date" or a ref line means it works. An auth error over ssh on macOS usually means
+the keychain is locked for ssh sessions. Then give git a credential that works without the GUI,
+for example `gh auth login` on that Mac with the token kept in its config file.
+
+- New in the code tab: 확인이 필요해요 / 하는 중 (last three steps) / 끝난 일 (files changed and bars).
+- 새 작업 lists git projects found under `~` on reachable devices (5 levels, dot-folders skipped).
+- 터미널 열기 in a task opens tmux `cct-<id>` in the task's folder. Deleting the task closes it.
+- A new stock briefing whose checks hit a stop rule sends one "손절 규칙에 닿았어요" push.
+
 ## Removed in 0.12.0: Projects brief runner
 
 The Projects tab and `hub/src/brief.js` are gone. On the hub, delete the 2-hourly cron line that
