@@ -31,7 +31,8 @@ export function createMe(db) {
 /** The home conversation: one Gemini session on the hub device, created on first use and
     re-created if it was deleted. */
 export function ensureHomeSession({ me, store, devices, config }) {
-  const hub = devices.find((d) => d.role === 'hub' && d.enabled !== false);
+  // Not the workspace (a hub device that runs as another user): the assistant is the hub's own agy.
+  const hub = devices.find((d) => d.role === 'hub' && !d.runAs && d.enabled !== false);
   if (!hub) return { error: 'no_hub_device' };
   const remembered = me.get().homeSessionId;
   const existing = remembered ? store.get(remembered) : null;

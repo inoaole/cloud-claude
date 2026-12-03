@@ -23,6 +23,7 @@ import {
   mapEvent,
   queueAgentMessage,
   wrapUserMessage,
+  deviceCommand,
 } from './agent.js';
 
 test('agentPromptFits caps UTF-8 bytes at the exact boundary', () => {
@@ -1224,4 +1225,11 @@ test('runGemini: a caller may pick the model (the morning message uses the fast 
   await runGemini('p', 'i', f.spawnFn, null, 'gemini-4-hydrogen-low');
   const args = f.calls[0].args;
   assert.equal(args[args.indexOf('--model') + 1], 'gemini-4-hydrogen-low');
+});
+
+test('a runAs hub device runs through sudo as that user, with no env passthrough', () => {
+  const c = deviceCommand({ id: 'workspace', role: 'hub', runAs: 'ccworker' }, 'echo hi');
+  assert.deepEqual(c, { file: 'sudo', args: ['-n', '-u', 'ccworker', '-H', 'bash', '-lc', 'echo hi'] });
+  assert.throws(() => deviceCommand({ id: 'w', role: 'hub', runAs: '-u root' }, 'x'));
+  assert.throws(() => deviceCommand({ id: 'w', role: 'hub', runAs: 'a b' }, 'x'));
 });

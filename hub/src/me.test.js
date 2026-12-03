@@ -86,3 +86,9 @@ test('settings survive and are per key', () => {
   me.setSetting('homeDay', '2026-12-03');
   assert.equal(me.getSetting('homeDay'), '2026-12-03');
 });
+
+test('the home session never lands on the workspace device', () => {
+  const { me, store } = fresh();
+  const r = ensureHomeSession({ me, store, devices: [{ id: 'workspace', role: 'hub', runAs: 'ccworker' }, hub], config });
+  assert.equal(r.session.deviceId, 'hub');
+});
