@@ -20,11 +20,7 @@ import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
 import { buildShellCommand, createShellBridge } from './shell.js';
-import {
-  createSession as createAgentSession, listSessions as listAgentSessions,
-  getSession as getAgentSession, removeSession as removeAgentSession, setStatus as setAgentStatus,
-  appendEvent, getTranscript,
-} from './sessions.js';
+import { createSessionStore } from './sessions.js';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
 import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
@@ -35,6 +31,11 @@ import { loadProjects, getProject, listItem } from './projects.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
+const store = createSessionStore(db);
+// A Claude child dies with the hub; only Gemini turns (in device tmux) outlive a restart.
+for (const s of store.list()) {
+  if (s.provider !== 'gemini' && ['starting', 'running', 'idle'].includes(s.status)) store.setStatus(s.id, 'exited');
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -86,9 +87,9 @@ const bridgeShell = createShellBridge({
 const bridgeAgent = createAgentBridge({
   limiter: relayLimiter,
   audit,
-  setStatus: setAgentStatus,
+  setStatus: store.setStatus,
   // The chat lives on the session, so it survives both the socket and the child.
-  transcript: { append: appendEvent, read: getTranscript },
+  transcript: { append: store.append, read: store.read },
   spawnAgent: (device, session) => {
     const { file, args } = buildAgentCommand(device, session.cwd, {
       hubKeyPath: config.hubKeyPath,
@@ -238,7 +239,7 @@ app.post('/note', requireAuth, (req, res) => {
 
 // ── Agent sessions (Device plane, v0.6) ───────────────────────────────────────
 app.get('/sessions', requireAuth, (req, res) => {
-  res.json({ sessions: listAgentSessions(req.query.device) });
+  res.json({ sessions: store.list(req.query.device) });
 });
 
 app.post('/sessions', requireAuth, async (req, res) => {
@@ -251,16 +252,16 @@ app.post('/sessions', requireAuth, async (req, res) => {
   }
   const provider = device.agentProvider || config.agentProvider;
   try { assertAgentProvider(provider); } catch { return res.status(503).json({ error: 'bad_agent_provider' }); }
-  const session = createAgentSession({ deviceId, cwd, title, provider, model: provider === 'gemini' ? (device.agentModel || config.agentModel) : null });
+  const session = store.create({ deviceId, cwd, title, provider, model: provider === 'gemini' ? (device.agentModel || config.agentModel) : null });
   audit('session_create', { id: session.id, device: deviceId });
   res.status(201).json({ session });
 });
 
 app.delete('/sessions/:id', requireAuth, (req, res) => {
   const { id } = req.params;
-  if (!getAgentSession(id)) return res.status(404).json({ error: 'unknown_session' });
+  if (!store.get(id)) return res.status(404).json({ error: 'unknown_session' });
   bridgeAgent.deleteSession(id);
-  removeAgentSession(id);
+  store.remove(id);
   audit('session_kill', { id });
   res.status(204).end();
 });
@@ -419,7 +420,7 @@ server.on('upgrade', async (req, socket, head) => {
     if (!device) return reject('404 Not Found', 'ws_bad_device', { device: deviceId });
 
     if (url.pathname === '/agent') {
-      const session = getAgentSession(url.searchParams.get('session'));
+      const session = store.get(url.searchParams.get('session'));
       if (!session || session.deviceId !== deviceId) return reject('404 Not Found', 'ws_bad_session');
       return wss.handleUpgrade(req, socket, head, (ws) => bridgeAgent(ws, device, session));
     }

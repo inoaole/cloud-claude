@@ -3,7 +3,8 @@ import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelayLimiter } from './relay-limits.js';
-import { appendEvent, getTranscript, _clear as clearSessions } from './sessions.js';
+import { openDb } from './db.js';
+import { createSessionStore } from './sessions.js';
 import {
   AGENT_BLOCKED_MS,
   AGENT_DRAIN_POLL_MS,
@@ -1005,9 +1006,14 @@ const claudeText = (text) => line({ type: 'assistant', message: { content: [{ ty
 const geminiResult = (response) => line({ event: 'result', result: { status: 'SUCCESS', response, duration_seconds: 1.5 } });
 const ZERO_LEASES = { total: 0, pty: 0, shell: 0, agent: 0 };
 
+// Module-level so the tests below can read/seed the transcript of the current harness.
+let store;
+const appendEvent = (...a) => store.append(...a);
+const getTranscript = (...a) => store.read(...a);
+
 function transcriptHarness(overrides = {}) {
-  clearSessions();
-  return bridgeHarness({ transcript: { append: appendEvent, read: getTranscript }, ...overrides });
+  store = createSessionStore(openDb(':memory:'));
+  return bridgeHarness({ transcript: { append: store.append, read: store.read }, ...overrides });
 }
 
 test('Gemini session wraps input in the Gemini envelope and maps Gemini events', () => {
