@@ -644,6 +644,19 @@ The chrome stays quiet and nearly colorless; the character carries the color and
 - Known gap: Muse and Pickle use 3D-rendered characters. Ours is a shaded vector. A 3D render
   is the next quality step if wanted.
 
+### Worker characters (2026-12-03)
+- Every agent has its own character, so a task or a device never looks like the assistant, and
+  the workers do not look like each other. Same style as the assistant: gradient body, gloss,
+  ground shadow, the same eyes, blush and mouth, and the three faces.
+- **acorn**: the coding worker (the hub workspace); its cap reads as a hard hat.
+  **cloud**: a device worker (the MacBook). **bean**, with work goggles pushed up: a future GPU server.
+- Each device's character is set in `devices.json` (`"character": {"kind", "color"}`). `natural`
+  is the kind's own palette; `steel` is the gray for a device without one (a gray cloud).
+- Names come from the role: "코딩 작업자 · <task>" in a task, the device label on a device. Only the
+  assistant has a personal name.
+- Where: 36 in the machine list (sleep face when off), 64 top-center on a device screen, 30 beside
+  the worker's bubbles in a task.
+
 ### Shape, elevation, icons
 - Radii: card 22, bubble 20 with one 7px corner, tile 12, command box 12, buttons and pills
   fully round, round icon button 38, composer 52 high, tab pill 50 high with 56x40 items.
@@ -698,3 +711,4 @@ The chrome stays quiet and nearly colorless; the character carries the color and
 | 2026-12-03 | Home is the conversation | Both references open on the chat; card-first homes were rejected three times. |
 | 2026-12-03 | Rejected: chartreuse highlighter; pine / butter / tangerine / cobalt palettes; dark slate, sage, graphite | Owner found each "별로". The common fault was coloring the chrome. |
 | 2026-12-03 | Open: default character color; whether to commission a 3D character | Not yet decided by the owner. |
+| 2026-12-03 | Workers get their own characters: acorn (coding), cloud and bean (devices) | Owner: "3개 다 쓰는건 어떤지, 그래야 … 알아보기 쉬우니까". Approved in the visual companion. |
