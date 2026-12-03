@@ -43,14 +43,14 @@ const BRIEFING = { date: '2026-12-03', watchlist_checks: [
   { ticker: 'AMD', rule: null, action: null, origin: null, price: 160, triggered: false },
 ] };
 
-test('overview: the account in both currencies, straight from Toss', async () => {
+test('overview: the account in both currencies, its parts added at the rate', async () => {
   const o = await overview(fakeToss(), BRIEFING);
   assert.equal(o.source, 'toss');
   assert.equal(o.fx.usdKrw, 1321);
-  assert.deepEqual(o.total.value, { krw: 16420000, usd: 12430 });
-  assert.deepEqual(o.total.cost, { krw: 15190000, usd: 11500 });
-  assert.deepEqual(o.total.pnl, { krw: 1230000, usd: 930, rate: 0.081 });
-  assert.deepEqual(o.total.today, { krw: -33000, usd: -25, rate: -0.002 });
+  // The fixture holds both a won part and a dollar part: each view adds the other part at the rate.
+  assert.deepEqual(o.total.value, { krw: 16420000 + 12430 * 1321, usd: 12430 + 16420000 / 1321 });
+  assert.deepEqual(o.total.pnl, { krw: 1230000 + 930 * 1321, usd: 930 + 1230000 / 1321, rate: 0.081 });
+  assert.equal(o.total.today.rate, -0.002);
   const nv = o.holdings[0];
   assert.deepEqual([nv.symbol, nv.name, nv.quantity, nv.avgCost], ['NVDA', '엔비디아', 12, 122.4]);
   assert.equal(nv.price.usd, 126.65);
@@ -135,4 +135,32 @@ test('Final: a year is 252 trading days, fetched as 200 then the rest before the
   assert.equal(c.points.length, 252);
   assert.ok(c.points[0].t < c.points.at(-1).t); // oldest first, no overlap
   assert.equal(new Set(c.points.map((p) => p.t)).size, 252);
+});
+
+test('Fix: Toss totals are split by currency (a dollar-only account has krw 0); 원 = krw part + usd part × rate', async () => {
+  const toss = fakeToss();
+  const get = toss.get;
+  const usdOnly = {
+    ...HOLDINGS,
+    totalPurchaseAmount: { krw: '0', usd: '11500' },
+    marketValue: { amount: { krw: '0', usd: '12430' }, amountAfterCost: { krw: '0', usd: '12415' } },
+    profitLoss: { amount: { krw: '0', usd: '930' }, amountAfterCost: { krw: '0', usd: '915' }, rate: '0.081', rateAfterCost: '0.08' },
+    dailyProfitLoss: { amount: { krw: '0', usd: '-25' }, rate: '-0.002' },
+  };
+  toss.get = async (p, q) => (p === '/api/v1/holdings' ? usdOnly : get(p, q));
+  const o = await overview(toss, null);
+  assert.deepEqual(o.total.value, { krw: 12430 * 1321, usd: 12430 });
+  assert.deepEqual(o.total.cost, { krw: 11500 * 1321, usd: 11500 });
+  assert.deepEqual(o.total.pnl, { krw: 930 * 1321, usd: 930, rate: 0.081 });
+  assert.deepEqual(o.total.today, { krw: -25 * 1321, usd: -25, rate: -0.002 });
+});
+
+test('Fix: both parts add up in either currency; without a rate each stays its own part', async () => {
+  const toss = fakeToss();
+  const get = toss.get;
+  const mixed = { ...HOLDINGS, marketValue: { amount: { krw: '1321000', usd: '1000' } } };
+  toss.get = async (p, q) => (p === '/api/v1/holdings' ? mixed : get(p, q));
+  assert.deepEqual((await overview(toss, null)).total.value, { krw: 1321000 + 1000 * 1321, usd: 1000 + 1000 });
+  toss.get = async (p, q) => (p === '/api/v1/holdings' ? mixed : p === '/api/v1/exchange-rate' ? {} : get(p, q));
+  assert.deepEqual((await overview(toss, null)).total.value, { krw: null, usd: null });
 });
