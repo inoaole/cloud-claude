@@ -146,14 +146,27 @@ shows in home and in the task. Allow runs `git push origin <sha>:refs/heads/<bra
 device, over the hub's ssh login, as the device's user and with its credentials. It never force
 pushes. If "올리기" was unchecked for the task, the hub pushes without asking.
 
-Check once that the hub can push from a device, without pushing anything:
+**On a Mac (0.14.1):** over ssh, macOS keeps the login keychain locked ("User interaction is not
+allowed"). agy's login and git's credentials live there, so a task started over ssh could not log in
+and a push could not authenticate. Tasks therefore run on their own tmux server, `tmux -L cc`. On a
+Mac that server is started in the login session by a LaunchAgent, and the hub's push runs inside it
+(`tmux -L cc run-shell`). Install it once on each Mac:
 ```bash
-# on the hub, as the service user
-ssh -i ~/.ssh/<hub key> <user>@<device> 'cd <a repo> && git push --dry-run origin HEAD'
+cp deploy/macos/cloud-claude-tmux.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/cloud-claude-tmux.plist
+tmux -L cc ls                            # keep: 1 windows
 ```
-"Everything up-to-date" or a ref line means it works. An auth error over ssh on macOS usually means
-the keychain is locked for ssh sessions. Then give git a credential that works without the GUI,
-for example `gh auth login` on that Mac with the token kept in its config file.
+Without it a Mac refuses to start a task ("No cc tmux in the login session"). Killing that server
+(`tmux -L cc kill-server`) also ends running tasks; logging in again starts it.
+
+The hub pushes as the Mac's **active gh account**, the same as `git push` in your terminal. Switch first
+(`gh auth switch --user …`) when the repo belongs to the other account, or the card shows
+"denied to <account>". Check without pushing, from the hub:
+```bash
+ssh -i ~/.ssh/<hub key> <user>@<mac> 'export PATH=/opt/homebrew/bin:$PATH; tmux -L cc run-shell "cd <a repo> && git push --dry-run origin HEAD"'
+```
+Deploy 0.14.1 when no task is running: turns started before it sit on the default tmux socket, and the
+hub, now looking on `-L cc`, ends them as stopped.
 
 - New in the code tab: 확인이 필요해요 / 하는 중 (last three steps) / 끝난 일 (files changed and bars).
 - 새 작업 lists git projects found under `~` on reachable devices (5 levels, dot-folders skipped).

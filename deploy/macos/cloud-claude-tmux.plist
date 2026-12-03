@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The tmux server background tasks run in (`tmux -L cc`), started in the login session so they can
+     use the login keychain (agy's login, git credentials). See deploy/README.md, 0.14.1. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.cloud-claude.tmux</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/tmux</string>
+    <string>-L</string>
+    <string>cc</string>
+    <string>new-session</string>
+    <string>-d</string>
+    <string>-s</string>
+    <string>keep</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
