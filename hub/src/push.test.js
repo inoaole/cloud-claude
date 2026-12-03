@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from './db.js';
-import { createPusher } from './push.js';
+import { createPusher, vapidSender } from './push.js';
 
 const sub = (n, extra = {}) => ({ endpoint: `https://push.example/${n}`, keys: { p256dh: `p${n}`, auth: `a${n}` }, ...extra });
 const fail = (statusCode) => Object.assign(new Error('push failed'), { statusCode });
@@ -67,3 +67,17 @@ test('without a sender (no VAPID keys) notify is a quiet no-op', async () => {
   pusher.subscribe(sub(1));
   await pusher.notify({ title: 't', body: 'b', url: '/' });
 });
+
+test('I6: malformed VAPID details turn push off with a warning instead of crashing', () => {
+  const warns = [];
+  const webpush = { setVapidDetails: () => { throw new Error('bad key'); }, sendNotification: () => {} };
+  assert.equal(vapidSender(webpush, { publicKey: 'p', privateKey: 'k', subject: 's' }, (m) => warns.push(m)), null);
+  assert.equal(warns.length, 1);
+});
+
+test('vapidSender: no keys → null; good keys → a sender', () => {
+  const webpush = { setVapidDetails: () => {}, sendNotification: async () => 'sent' };
+  assert.equal(vapidSender(webpush, { publicKey: '', privateKey: '' }, () => {}), null);
+  assert.equal(typeof vapidSender(webpush, { publicKey: 'p', privateKey: 'k', subject: 's' }, () => {}), 'function');
+});
+

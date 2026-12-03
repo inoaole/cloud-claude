@@ -33,11 +33,12 @@ export function turnScript(session) {
     + `echo "{\\"${WORKER_EXIT_KEY}\\":$?}" >> "$d/log.ndjson"`;
 }
 
-/** Write stdin to turn.in, then start the turn detached in tmux. */
+/** Write stdin to turn.in, print the log's current size in bytes (where this turn's output will
+    begin), then start the turn detached in tmux. */
 export function startTurnCommand(device, session, opts = {}) {
   const script = turnScript(session);
   return deviceCommand(device,
-    `${PATH_EXPORT}; d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && tmux new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
+    `${PATH_EXPORT}; d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && { wc -c < "$d/log.ndjson" 2>/dev/null || echo 0; } && tmux new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
     opts);
 }
 

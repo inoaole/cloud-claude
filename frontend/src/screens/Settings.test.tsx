@@ -46,6 +46,8 @@ describe('Settings — notifications', () => {
     installPush({ existing: { toJSON: () => subJson } });
     render(<Settings />);
     expect(await screen.findByText('On')).toBeInTheDocument();
+    // Re-sent every time: a save that failed once, or new hub keys, must not leave a silent "On".
+    expect(api.savePushSubscription).toHaveBeenCalledWith(subJson);
   });
 
   it('shows Blocked when notifications were denied', async () => {

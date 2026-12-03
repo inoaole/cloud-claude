@@ -262,10 +262,17 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
     };
     connectRef.current = () => { void connect(); };
     void connect();
-    // Back from the background: the socket died while the phone slept, so reopen it.
-    // The hub answers with the full history, which catches the chat up.
+    // Back from the background: always reopen. iOS often leaves a dead socket looking OPEN, and a
+    // prompt sent on it would be lost; the hub answers a new socket with the full history.
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && !wsRef.current && !disposed) void connect();
+      if (document.visibilityState !== 'visible' || disposed || connecting) return;
+      const old = wsRef.current;
+      if (old) {
+        old.onopen = null; old.onmessage = null; old.onclose = null; old.onerror = null;
+        try { old.close(); } catch { /* already gone */ }
+        wsRef.current = null;
+      }
+      void connect();
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {

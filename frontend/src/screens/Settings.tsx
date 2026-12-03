@@ -38,6 +38,8 @@ export function Settings() {
       const reg = await navigator.serviceWorker.ready;
       const existing = await reg.pushManager.getSubscription();
       if (alive) setPush(existing ? 'on' : 'off');
+      // Re-send it: a save that failed once, or new hub keys, must not leave a silent "On".
+      if (existing) await savePushSubscription(existing.toJSON()).catch(() => {});
     })().catch(() => { if (alive) setPush('off'); });
     return () => { alive = false; };
   }, []);

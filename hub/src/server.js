@@ -22,7 +22,7 @@ import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
 import { buildShellCommand, createShellBridge } from './shell.js';
 import { createSessionStore } from './sessions.js';
 import { createAgentWorker } from './worker.js';
-import { createPusher } from './push.js';
+import { createPusher, vapidSender } from './push.js';
 import webpush from 'web-push';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
 import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
@@ -122,14 +122,7 @@ function runOnDevice({ file, args }, stdin) {
   });
 }
 
-let sendPush = null;
-if (config.vapid.publicKey && config.vapid.privateKey) {
-  webpush.setVapidDetails(config.vapid.subject, config.vapid.publicKey, config.vapid.privateKey);
-  sendPush = (subscription, payload) => webpush.sendNotification(subscription, payload, { TTL: 3600 });
-} else {
-  console.warn('[push] VAPID keys are not set — task notifications are off.');
-}
-const pusher = createPusher({ db, send: sendPush, audit });
+const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audit });
 
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
 const worker = createAgentWorker({
@@ -302,9 +295,8 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
   if (!session) return res.status(404).json({ error: 'unknown_session' });
   if (session.provider === 'gemini') {
     const devices = await loadDevices(config.devicesFile).catch(() => []);
-    const device = devices.find((d) => d.id === session.deviceId);
-    // A device that is gone from the registry cannot be cleaned; the session still goes.
-    if (device) await worker.remove(device, id);
+    // A device gone from the registry cannot be cleaned, but reading still stops and the session goes.
+    await worker.remove(devices.find((d) => d.id === session.deviceId) ?? null, id);
   } else {
     bridgeAgent.deleteSession(id);
   }
@@ -493,10 +485,14 @@ loadDevices(config.devicesFile).catch(() => []).then((devices) => {
   for (const s of store.running()) {
     if (s.provider !== 'gemini') continue;
     const device = devices.find((d) => d.id === s.deviceId && d.enabled !== false);
-    if (device) worker.resume(device, s);
-    else store.setStatus(s.id, 'error');
+    try {
+      if (device) worker.resume(device, s);
+      else store.setStatus(s.id, 'error');
+    } catch (err) {
+      audit('agent_resume_error', { id: s.id, msg: String(err?.message || err) });
+    }
   }
-});
+}).catch((err) => audit('agent_resume_error', { msg: String(err?.message || err) }));
 
 server.listen(config.port, () => {
   const address = server.address();

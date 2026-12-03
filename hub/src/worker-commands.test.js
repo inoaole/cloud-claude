@@ -78,3 +78,10 @@ test('the turn script really runs: input from turn.in, output and exit code land
   assert.match(lines[0].pwd, /work$/);
   assert.deepEqual(lines[1], { cc_exit: 3 });
 });
+
+test('the start command reports the log size before it starts the turn', () => {
+  const inner = startTurnCommand(hub, session, {}).args.at(-1);
+  assert.match(inner, /wc -c < "\$d\/log\.ndjson"/);
+  assert.ok(inner.indexOf('wc -c') < inner.indexOf('tmux new-session'));
+});
+

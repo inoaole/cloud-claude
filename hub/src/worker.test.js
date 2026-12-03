@@ -291,3 +291,101 @@ test('remove stops reading, cleans the device and closes open sockets', async ()
   assert.match(h.runs.at(-1).cmd.args.at(-1), /rm -rf/);
   assert.equal(ws.closes.at(-1).code, 1000);
 });
+
+// ── Final review fixes ──────────────────────────────────────────────────────────
+const isAlive = (cmd) => cmd.args.at(-1).includes('has-session');
+const isStart = (cmd) => cmd.args.at(-1).includes('new-session');
+const isKill = (cmd) => cmd.args.at(-1).includes('kill-session');
+
+test('C1: a turn starts reading where the device log really ends, not where the hub last read', async () => {
+  const h = harness({ runResult: (cmd) => (isStart(cmd) ? { code: 0, stdout: '   2306\n' } : { code: 0, stdout: '' }) });
+  await started(h);
+  assert.deepEqual(h.tail.cmd, tailCommand(h.device, h.session.id, 2306, {}));
+  assert.equal(h.store.get(h.session.id).logOffset, 2306);
+  assert.equal(h.store.get(h.session.id).turnOffset, 2306);
+});
+
+test('C1: liveness answering gone restarts a dead follower so a finished turn is read, not failed', async () => {
+  let alive = 'alive\n';
+  const h = harness({ runResult: (cmd) => (isAlive(cmd) ? { code: 0, stdout: alive } : { code: 0, stdout: '' }) });
+  await started(h);
+  h.tail.emit('exit', 255);
+  alive = 'gone\n';
+  h.clock.advance(60_000);
+  await flush();
+  assert.equal(h.tails.length, 2, 'follower restarted on gone');
+  h.tail.feed(result('hi') + EXIT(0));
+  h.clock.advance(5_000);
+  assert.equal(h.store.read(h.session.id).at(-1).text, 'hi');
+  assert.deepEqual(h.pushes.map((p) => p.body), ['작업이 끝났어요.']);
+});
+
+test('C1: a start reported as failed is stopped on the device, best effort', async () => {
+  const h = harness({ runResult: (cmd) => (isStart(cmd) ? { code: -1, stdout: '' } : { code: 0, stdout: '' }) });
+  await started(h);
+  assert.ok(isKill(h.runs.at(-1).cmd), 'kill-session after a failed start');
+});
+
+test('C1/R4: stop while the start is in flight kills the turn once the start returns', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const h = harness();
+  const kinds = [];
+  const worker = createAgentWorker({
+    store: h.store,
+    run: async (cmd) => { kinds.push(isStart(cmd) ? 'start' : isKill(cmd) ? 'kill' : 'other'); if (isStart(cmd)) await gate; return { code: 0, stdout: '0\n' }; },
+    spawn: () => new FakeChild(), notify: () => {}, now: () => 1, timers: h.clock,
+  });
+  const ws = new FakeWs();
+  worker.attach(ws, h.device, h.store.get(h.session.id));
+  ws.say({ type: 'user', text: 'go' });
+  await flush();
+  ws.say({ type: 'stop' });
+  await flush();
+  release();
+  await flush(); await flush();
+  assert.deepEqual(kinds, ['start', 'kill', 'kill']);
+});
+
+test('I1: a stop the device did not hear leaves the turn running', async () => {
+  const h = harness({ runResult: (cmd) => (isKill(cmd) ? { code: 255, stdout: '' } : { code: 0, stdout: '' }) });
+  const ws = await started(h);
+  ws.say({ type: 'stop' });
+  await flush();
+  assert.equal(h.store.get(h.session.id).status, 'running');
+  assert.equal(h.tail.killed, false);
+});
+
+test('I2: remove without a device still stops reading and closes sockets', async () => {
+  const h = harness();
+  const ws = await started(h);
+  const tail = h.tail;
+  const before = h.runs.length;
+  await h.worker.remove(null, h.session.id);
+  assert.equal(tail.killed, true);
+  assert.equal(h.runs.length, before, 'no device command without a device');
+  assert.equal(ws.closes.at(-1).code, 1000);
+});
+
+test('I2: a log line for a deleted session does not throw', async () => {
+  const h = harness();
+  await started(h);
+  h.store.remove(h.session.id);
+  assert.doesNotThrow(() => h.tail.feed(result('hi') + EXIT(0)));
+});
+
+test('I2: a message for a deleted session does not reject unhandled', async () => {
+  const h = harness();
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  h.store.remove(h.session.id);
+  let unhandled = null;
+  const on = (e) => { unhandled = e; };
+  process.on('unhandledRejection', on);
+  ws.say({ type: 'user', text: 'go' });
+  ws.say({ type: 'stop' });
+  await flush(); await flush();
+  process.removeListener('unhandledRejection', on);
+  assert.equal(unhandled, null);
+});
+

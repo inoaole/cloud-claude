@@ -2,6 +2,21 @@
 // Subscriptions live in SQLite; a push service answering 404/410 means the phone dropped the
 // subscription, so the row goes. Sending never throws into the caller.
 
+/** A web-push sender, or null (push off) when keys are missing or rejected — never a boot crash. */
+export function vapidSender(webpush, { publicKey, privateKey, subject }, warn = console.warn) {
+  if (!publicKey || !privateKey) {
+    warn('[push] VAPID keys are not set — task notifications are off.');
+    return null;
+  }
+  try {
+    webpush.setVapidDetails(subject, publicKey, privateKey);
+  } catch (err) {
+    warn(`[push] VAPID details rejected (${err?.message || err}) — task notifications are off.`);
+    return null;
+  }
+  return (subscription, payload) => webpush.sendNotification(subscription, payload, { TTL: 3600 });
+}
+
 const OK_STRING = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
 
 /**

@@ -344,12 +344,13 @@ describe('AgentChat — coming back to the app', () => {
     expect(made).toBe(2);
   });
 
-  it('does not open a second socket when one is already open', async () => {
+  it('replaces a socket that still looks open when the page becomes visible (iOS keeps dead ones OPEN)', async () => {
     render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
     await screen.findByPlaceholderText('Message AI…');
-    const first = lastWs;
+    const first = lastWs!;
     await becomeVisible();
-    expect(lastWs).toBe(first);
+    expect(lastWs).not.toBe(first);
+    expect(first.onclose).toBeNull(); // the old socket's late close must not mark the chat closed
   });
 
   it('history on a reconnect replaces stale turns instead of being ignored', async () => {

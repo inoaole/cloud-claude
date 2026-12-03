@@ -94,6 +94,7 @@ export function createAgentWorker({
     if (evt && typeof evt === 'object') {
       // The mapper keeps per-turn state, so it is fed from the turn's start even when replaying.
       const s = store.get(id);
+      if (!s) { stopReading(id); return; } // deleted while we were reading
       for (let msg of st.mapper(evt)) {
         if (msg.type === 'result') {
           // duration_seconds is cumulative over the conversation; time the turn here.
@@ -140,10 +141,11 @@ export function createAgentWorker({
     try { r = await run(aliveCommand(st.device, id, commandOpts)); } catch { return; }
     if (live.get(id) !== st || r.code !== 0) return; // cannot reach the device: try again later
     const answer = String(r.stdout).trim();
-    if (answer === 'alive') {
-      // ponytail: an ssh drop kills the follower; it is restarted here, so up to livenessMs of lag.
-      if (st.tailExited) startTail(id, st);
-    } else if (answer === 'gone' && st.gone == null) {
+    // ponytail: an ssh drop kills the follower; it is restarted here, so up to livenessMs of lag.
+    // Also on `gone`: the turn may have finished while nobody was reading, and its result and
+    // cc_exit are still in the log.
+    if ((answer === 'alive' || answer === 'gone') && st.tailExited) startTail(id, st);
+    if (answer === 'gone' && st.gone == null) {
       // Give the follower time to read a cc_exit that was written just before tmux exited.
       st.gone = schedule(() => {
         st.gone = null;
@@ -164,20 +166,39 @@ export function createAgentWorker({
     return st;
   }
 
+  const killTurn = async (device, id) => {
+    try { return await run(stopCommand(device, id, commandOpts)); } catch { return { code: -1 }; }
+  };
+
   async function startTurn(device, id, text) {
+    if (!store.get(id)) return;
     store.append(id, { type: 'user', text });
-    const before = store.get(id);
-    const s = store.update(id, { status: 'running', turnOffset: before.logOffset, turnStartedAt: now() });
+    const s = store.update(id, { status: 'running', turnOffset: store.get(id).logOffset, turnStartedAt: now() });
     let r;
     try { r = await run(startTurnCommand(device, s, commandOpts), wrapUserMessage(text, 'gemini')); } catch { r = { code: -1 }; }
-    if (store.get(id)?.status !== 'running') return; // stopped or removed meanwhile
-    if (r.code !== 0) { endTurn(id, { text: 'The task could not start on the device.' }); return; }
-    const st = follow(device, s, s.logOffset, s.logOffset);
+    if (store.get(id)?.status !== 'running') {
+      // Stopped or removed while the start was in flight: the turn may exist on the device now.
+      if (r.code === 0) await killTurn(device, id);
+      return;
+    }
+    if (r.code !== 0) {
+      // "Failed" can still mean it started (ssh cut after delivery): make sure it is not running.
+      await killTurn(device, id);
+      endTurn(id, { text: 'The task could not start on the device.' });
+      return;
+    }
+    // Read from where the device's log really ends. Anything the hub missed belongs to an
+    // earlier turn and must not be taken for this one's answer.
+    const size = Number.parseInt(String(r.stdout).trim().split('\n').at(-1), 10);
+    const from = Number.isInteger(size) && size >= 0 ? size : s.logOffset;
+    store.update(id, { turnOffset: from, logOffset: from });
+    const st = follow(device, s, from, from);
     st.tick = schedule(() => { st.tick = null; checkAlive(id); }, livenessMs);
   }
 
   async function stop(device, id) {
-    try { await run(stopCommand(device, id, commandOpts)); } catch { /* best effort */ }
+    const r = await killTurn(device, id);
+    if (r.code !== 0) return; // the device did not hear it: the turn is still running there
     endTurn(id, { text: 'Stopped.', push: false });
   }
 
@@ -194,9 +215,9 @@ export function createAgentWorker({
       if (m?.type === 'user' && typeof m.text === 'string') {
         if (!agentPromptFits(m.text)) { try { ws.close(1009, 'input_too_large'); } catch { /* gone */ } return; }
         if (store.get(id)?.status === 'running') { send(ws, { type: 'status', state: 'busy' }); return; }
-        startTurn(device, id, m.text);
+        startTurn(device, id, m.text).catch(() => {});
       } else if (m?.type === 'stop') {
-        stop(device, id);
+        stop(device, id).catch(() => {});
       }
     });
     const leave = () => subs.get(id)?.delete(ws);
@@ -212,9 +233,12 @@ export function createAgentWorker({
       checkAlive(session.id);
     },
     stop,
+    /** `device` may be null (gone from devices.json): stop reading and close sockets anyway. */
     async remove(device, id) {
       stopReading(id);
-      try { await run(removeCommand(device, id, commandOpts)); } catch { /* the store entry goes anyway */ }
+      if (device) {
+        try { await run(removeCommand(device, id, commandOpts)); } catch { /* the store entry goes anyway */ }
+      }
       for (const ws of subs.get(id) ?? []) { try { ws.close(1000, 'session_deleted'); } catch { /* gone */ } }
       subs.delete(id);
     },
