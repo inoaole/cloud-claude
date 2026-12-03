@@ -179,11 +179,24 @@ Once, on the hub as `ubuntu`, after deploying 0.15.0 (the script arrives with it
 5. Restart the hub (`sudo systemctl restart cloud-claude-hub`) for the new `.env` value. 새 작업 then
    lists the repos the token may push to; the hub also refuses any other repo.
 
+Commands (0.15.2): a workspace task may run any command, read and write any file it can reach and use
+URLs; `git push`, `rm`, installs and the hub MCP are denied (agy says it could not and goes on). Every
+action kind needs a rule: headless agy ends the whole turn on an action that matches none. A Mac task
+keeps the narrow read-only-plus-commit list.
+
 Limits:
 - A task starts from what is on GitHub. Uncommitted work on a Mac is not there.
 - No `node_modules` and no installs, so a task usually cannot run tests yet.
 - One workspace task turn at a time (1 GB hub). The home chat still answers alongside it.
 - The Mac keeps only the assistant's read-only looks (files, git state, processes).
+- Known gaps (one user, accepted): all tasks share the `ccworker` user, so a task (or text injected into
+  it) can change that user's `~/.profile`, `~/.local/bin` or other tasks' clones and so affect later
+  tasks and the diff/branch an approval card shows; and it can read every repo mirrored in
+  `/srv/cc-mirrors` and send it out (network egress is open). Fix if it matters: run agy and git from
+  root-owned paths without a login shell, one user per task, and egress rules.
+- Keep **Tailscale SSH off** on the hub and on devices it can reach: a task's commands run on the hub's
+  tailnet identity, which Tailscale SSH would accept regardless of the local user. Checked off on every
+  node on 2026-12-03; plain ssh needs a key `ccworker` cannot read.
 
 ## Removed in 0.12.0: Projects brief runner
 

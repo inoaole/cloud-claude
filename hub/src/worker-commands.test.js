@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS,
-  WORKER_SETTINGS, homeSettings, WORKER_ENV, TASK_PREAMBLE, taskPrepare,
+  WORKER_SETTINGS, WORKSPACE_SETTINGS, settingsForSession, homeSettings, WORKER_ENV, TASK_PREAMBLE, taskPrepare,
 } from './worker-commands.js';
 
 const hub = { id: 'hub', role: 'hub' };
@@ -151,4 +151,24 @@ test('taskPrepare adds the preamble only on a fresh conversation', () => {
 
 test('removeCommand also kills the task terminal', () => {
   assert.match(removeCommand(hub, session.id).args.at(-1), new RegExp(`cct-${session.id}`));
+});
+
+test('workspace settings give every known action kind a rule; push, rm, installs and the hub MCP are denied', () => {
+  const { allow, deny } = JSON.parse(WORKSPACE_SETTINGS).permissions;
+  assert.deepEqual(allow, ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)']);
+  for (const c of ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install']) assert.ok(deny.includes(`command(${c})`), c);
+  assert.ok(deny.includes('mcp(*)'));
+});
+
+test('settingsForSession: home, workspace task, other worker', () => {
+  assert.equal(settingsForSession({ id: 'h' }, '/home/u', true), homeSettings('/home/u'));
+  const ws = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
+  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, ws), WORKSPACE_SETTINGS);
+  assert.equal(settingsForSession({ id: 'm', repo: null }, '/home/u', false, { id: 'mac' }), WORKER_SETTINGS);
+});
+
+test('Final: a repo task on a device that does not run as the worker user gets the narrow list', () => {
+  // runAs removed from devices.json: never "any command" as the hub's own user.
+  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, { id: 'workspace', role: 'hub' }), WORKER_SETTINGS);
+  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, undefined), WORKER_SETTINGS);
 });

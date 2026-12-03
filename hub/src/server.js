@@ -39,7 +39,7 @@ import os from 'node:os';
 import { homePrepare } from './home.js';
 import { createMorning, gatherMorning } from './morning.js';
 import { todayInTz } from './rollup.js';
-import { WORKER_SETTINGS, homeSettings, taskPrepare } from './worker-commands.js';
+import { settingsForSession, taskPrepare } from './worker-commands.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -132,7 +132,7 @@ const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audi
 const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
 const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now });
 const worker = createAgentWorker({
-  settingsFor: (s) => (isHome(s) ? homeSettings(os.homedir()) : WORKER_SETTINGS),
+  settingsFor: (s, device) => settingsForSession(s, os.homedir(), isHome(s), device),
   prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : taskPrepare(s, text)),
   // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
   afterTurn: (s, final) => approvals.afterTurn(s, final),

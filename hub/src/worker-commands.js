@@ -36,6 +36,27 @@ export const WORKER_SETTINGS = JSON.stringify({
   },
 });
 
+// The hub workspace (0.15.0) runs tasks as a user with no token, no sudo and no access to the hub's
+// files. Headless agy refuses an action that matches NO rule and then ends the whole turn empty
+// (2026-12-03: `git status && git branch -a && date` and a read_file outside the clone each ended a
+// task at once); an action that matches a deny rule fails just that step and agy goes on. So every
+// known action kind gets a rule here: allowed, except pushing, deleting, installing and the hub MCP.
+// A reworded push could not land anyway: origin is the hub's mirror, which this user cannot write.
+export const WORKSPACE_SETTINGS = JSON.stringify({
+  permissions: {
+    allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
+    deny: ['mcp(*)', ...BLOCKED_COMMANDS.map((c) => `command(${c})`)],
+  },
+});
+
+/** The agy settings for a session's turns: the home assistant's; a workspace task's, only when it has a
+    repo AND its device runs as the worker user (never "any command" as the hub's own user, say if
+    runAs were removed from devices.json); else the narrow worker list (a task on a device such as a Mac). */
+export function settingsForSession(session, homeDir, isHome, device) {
+  if (isHome) return homeSettings(homeDir);
+  return session?.repo && device?.runAs ? WORKSPACE_SETTINGS : WORKER_SETTINGS;
+}
+
 // Every turn runs without git credentials: the credential helpers (keychain, gh) are reset, ssh remotes
 // get `false` for ssh, and nothing may prompt. A rephrased `git push`, or a test script that pushes,
 // cannot authenticate.
