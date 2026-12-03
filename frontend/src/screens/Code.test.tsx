@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ listAllSessions: vi.fn(), getMe: vi.fn(), updateMe: vi.fn() }));
+const api = vi.hoisted(() => ({ listAllSessions: vi.fn(), getMe: vi.fn(), updateMe: vi.fn(), listApprovals: vi.fn() }));
 vi.mock('../lib/api', () => api);
-import { Code } from './Code';
+import { Code, diffBars } from './Code';
 import { MeProvider } from '../lib/me';
 
 const NOW = new Date('2026-12-03T10:00:00+09:00').getTime();
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(NOW);
   api.getMe.mockResolvedValue({ name: '자비스', color: 'butter', homeSessionId: 'home0001' });
+  api.listApprovals.mockResolvedValue([]);
   api.listAllSessions.mockResolvedValue([
     s({ id: 'run00001', title: 'add dark toggle', status: 'running', turnStartedAt: NOW - 22 * 60_000 }),
     s({ id: 'ok000001', title: 'bump deps', cwd: '/w/dotfiles', turnStartedAt: NOW - 30 * 60_000 }),
@@ -65,9 +66,9 @@ describe('Code', () => {
     expect(screen.getByText('AT /machines/mac?session=ok000001')).toBeInTheDocument();
   });
 
-  it('+ goes to the device list to start a task', async () => {
+  it('+ goes to /code/new', async () => {
     show();
-    expect(await screen.findByRole('link', { name: '새 작업' })).toHaveAttribute('href', '/machines');
+    expect(await screen.findByRole('link', { name: '새 작업' })).toHaveAttribute('href', '/code/new');
   });
 
   it('says when nothing has been handed over yet', async () => {
@@ -110,5 +111,60 @@ describe('Code — final review fixes', () => {
     );
     expect(await screen.findByText('bump deps')).toBeInTheDocument();
     expect(screen.queryByText('홈')).not.toBeInTheDocument();
+  });
+});
+
+describe('Code — stage 4', () => {
+  const hidden = (v: 'hidden' | 'visible') => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+  afterEach(() => hidden('visible'));
+
+  it('a task with a pending approval is under 확인이 필요해요 with the pill, not under 하는 중/끝난 일', async () => {
+    api.listApprovals.mockResolvedValue([{ id: 'ap1', sessionId: 'ok000001', deviceId: 'mac', repo: 'dotfiles', branch: 'b', command: 'git push origin b', status: 'pending', output: null, createdAt: NOW }]);
+    show();
+    const ask = await screen.findByRole('region', { name: '확인이 필요해요' });
+    expect(within(ask).getByText('bump deps')).toBeInTheDocument();
+    expect(within(ask).getByText('올리기 전에 물어보고 있어요')).toBeInTheDocument();
+    expect(within(ask).getByRole('link')).toHaveAttribute('href', '/machines/mac?session=ok000001');
+    expect(within(screen.getByRole('region', { name: '끝난 일' })).queryByText('bump deps')).not.toBeInTheDocument();
+    expect(api.listApprovals).toHaveBeenCalledWith('pending');
+  });
+
+  it('a failed approvals call leaves the section out and shows the rest', async () => {
+    api.listApprovals.mockRejectedValue(new Error('down'));
+    show();
+    expect(await screen.findByText('bump deps')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '확인이 필요해요' })).not.toBeInTheDocument();
+  });
+
+  it('a running task shows its last three preview lines in a terminal block', async () => {
+    api.listAllSessions.mockResolvedValue([s({ id: 'run00001', title: 'add dark toggle', status: 'running', turnStartedAt: NOW - 60_000, preview: ['$ npm test', '✓ 7 passed', '› Settings.tsx'] })]);
+    show();
+    const running = await screen.findByRole('region', { name: '하는 중' });
+    const term = within(running).getByTestId('term');
+    expect(term.textContent).toBe('$ npm test✓ 7 passed› Settings.tsx');
+  });
+
+  it('a finished task shows 파일 N개 and four bars', async () => {
+    api.listAllSessions.mockResolvedValue([s({ id: 'ok000001', title: 'bump deps', cwd: '/w/dotfiles', diff: { files: 2, ins: 10, del: 3 } })]);
+    show();
+    const row = (await screen.findByText('bump deps')).closest('a')!;
+    expect(within(row).getByText(/파일 2개/)).toBeInTheDocument();
+    expect(row.querySelectorAll('[data-bar]')).toHaveLength(4);
+    expect(row.querySelectorAll('[data-bar="add"]')).toHaveLength(3);
+  });
+
+  it('diffBars(10, 3) → 3 add + 1 del; (0,0) → 4 del', () => {
+    expect(diffBars({ ins: 10, del: 3 })).toEqual(['add', 'add', 'add', 'del']);
+    expect(diffBars({ ins: 0, del: 0 })).toEqual(['del', 'del', 'del', 'del']);
+    expect(diffBars({ ins: 5, del: 0 })).toEqual(['add', 'add', 'add', 'add']);
+  });
+
+  it('does not poll while the page is hidden', async () => {
+    show();
+    await screen.findByText('bump deps');
+    hidden('hidden');
+    const calls = api.listAllSessions.mock.calls.length;
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(api.listAllSessions.mock.calls.length).toBe(calls);
   });
 });
