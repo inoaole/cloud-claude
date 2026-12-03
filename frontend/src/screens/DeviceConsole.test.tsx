@@ -78,3 +78,17 @@ describe('DeviceConsole — the workspace', () => {
     expect(screen.getByText('AT /code')).toBeInTheDocument();
   });
 });
+
+describe('DeviceConsole — a deleted task', () => {
+  it('Final: a link to a workspace task that is gone lands on the code tab, not an empty acorn', async () => {
+    const { useLocation } = await import('react-router-dom');
+    const Where = () => <div>AT {useLocation().pathname}</div>;
+    api.listAgentSessions.mockResolvedValueOnce([]);
+    render(
+      <MemoryRouter initialEntries={['/machines/workspace?session=gone1234']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /><Route path="*" element={<Where />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('AT /code')).toBeInTheDocument();
+  });
+});

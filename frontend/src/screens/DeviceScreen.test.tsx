@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listAgentSessions: vi.fn(), startDeviceChat: vi.fn(), killAgentSession: vi.fn() }));
 vi.mock('../lib/api', () => api);
+vi.mock('../lib/me', () => ({ useMe: () => ({ homeSessionId: 'home1' }) }));
 vi.mock('./AgentChat', () => ({ AgentChat: ({ sessionId }: { sessionId: string }) => <div>chat {sessionId}</div> }));
 import { DeviceScreen } from './DeviceScreen';
 import type { AgentSession } from '../lib/api';
@@ -65,4 +66,21 @@ describe('DeviceScreen', () => {
     expect(screen.queryByText('chat live')).toBeNull();
     expect(screen.getByLabelText('메시지')).toBeInTheDocument();
   });
+
+  it('Final: the hub device never opens the home assistant conversation', async () => {
+    api.listAgentSessions.mockResolvedValue([mk({ id: 'home1', createdAt: 9 }), mk({ id: 'live', createdAt: 5 })]);
+    show();
+    expect(await screen.findByText('chat live')).toBeInTheDocument();
+    expect(screen.queryByText('chat home1')).toBeNull();
+  });
+
+  it('Final: a first message the hub refuses says so', async () => {
+    api.listAgentSessions.mockResolvedValue([]);
+    api.startDeviceChat.mockRejectedValue(new Error('400'));
+    const user = userEvent.setup();
+    show();
+    await user.type(await screen.findByLabelText('메시지'), '사진 찾아줘{Enter}');
+    expect(await screen.findByText('보내지 못했어요. 잠시 뒤에 다시 해 주세요.')).toBeInTheDocument();
+  });
 });
+

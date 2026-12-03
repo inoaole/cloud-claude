@@ -16,7 +16,7 @@ export function elapsed(since: number, now = Date.now()): string {
   return `~${Math.round(m / 1440)}일`;
 }
 
-type Files = { phase: 'loading' } | { phase: 'gone' } | { phase: 'error' } | { phase: 'ready'; total: number; files: ChangedFile[] };
+type Files = { phase: 'loading' } | { phase: 'gone' } | { phase: 'preparing' } | { phase: 'error' } | { phase: 'ready'; total: number; files: ChangedFile[] };
 
 function FilesSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const [state, setState] = useState<Files>({ phase: 'loading' });
@@ -24,13 +24,18 @@ function FilesSheet({ id, onClose }: { id: string; onClose: () => void }) {
     let alive = true;
     getChangedFiles(id)
       .then((r) => { if (alive) setState({ phase: 'ready', ...r }); })
-      .catch((e) => { if (alive) setState({ phase: e instanceof ApiError && e.status === 410 ? 'gone' : 'error' }); });
+      .catch((e) => {
+        if (!alive) return;
+        const status = e instanceof ApiError ? e.status : 0;
+        setState({ phase: status === 410 ? 'gone' : status === 409 ? 'preparing' : 'error' });
+      });
     return () => { alive = false; };
   }, [id]);
   return (
     <Sheet title="바뀐 파일" onClose={onClose}>
       {state.phase === 'loading' && <p className={styles.hint}>파일을 보는 중이에요</p>}
       {state.phase === 'gone' && <p className={styles.hint}>작업 폴더가 없어요.</p>}
+      {state.phase === 'preparing' && <p className={styles.hint}>작업 폴더를 준비하는 중이에요.</p>}
       {state.phase === 'error' && <p className={styles.hint}>바뀐 파일을 가져오지 못했어요.</p>}
       {state.phase === 'ready' && (
         <div className={styles.card}>
@@ -73,7 +78,8 @@ export function TaskScreen({ session, device, onTerminal }: { session: AgentSess
       </header>
       <div className={styles.pills}>
         <button type="button" className={styles.pill} onClick={onTerminal}><IconTerm />터미널 열기</button>
-        {session.baseSha && <button type="button" className={styles.pill} onClick={() => setSheet('files')}>바뀐 파일 보기</button>}
+        {/* Always there: a task opened right after 맡기기 has no folder yet, and is not re-fetched. */}
+        <button type="button" className={styles.pill} onClick={() => setSheet('files')}>바뀐 파일 보기</button>
       </div>
       <div className={styles.body}>
         <AgentChat

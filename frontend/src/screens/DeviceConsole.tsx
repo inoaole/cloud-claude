@@ -42,7 +42,8 @@ export function DeviceConsole() {
 
   const name = device?.label ?? label;
   // The workspace's conversations are coding tasks: without one named, its home is the code tab.
-  if (id === 'workspace' && !sessionParam) return <Navigate to="/code" replace />;
+  // A link to a workspace task that is gone lands there too, not on an empty acorn.
+  if (id === 'workspace' && (!sessionParam || session === null)) return <Navigate to="/code" replace />;
   return (
     <div className={styles.screen} ref={screenRef}>
       {terminal ? (

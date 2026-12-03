@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { killAgentSession, listAgentSessions, type AgentSession } from '../lib/api';
+import { useMe } from '../lib/me';
 import styles from './AgentSessions.module.css';
 
 const ago = (ms: number): string => {
@@ -10,15 +11,17 @@ const ago = (ms: number): string => {
   return `${Math.round(m / 1440)}일 전`;
 };
 
-/** 이전 대화: a device's conversations, newest first. Coding tasks live in the code tab, not here. */
+/** 이전 대화: a device's conversations, newest first. Coding tasks live in the code tab, and the home
+    assistant's conversation (on the hub) lives on home, not here. */
 export function AgentSessions({ device, onOpen }: { device: string; onOpen: (s: AgentSession) => void }) {
   const [sessions, setSessions] = useState<AgentSession[] | null>(null);
+  const { homeSessionId } = useMe();
 
   const refresh = useCallback(() => {
     listAgentSessions(device)
-      .then((all) => setSessions(all.filter((s) => !s.repo).sort((a, b) => b.createdAt - a.createdAt)))
+      .then((all) => setSessions(all.filter((s) => !s.repo && s.id !== homeSessionId).sort((a, b) => b.createdAt - a.createdAt)))
       .catch(() => setSessions([]));
-  }, [device]);
+  }, [device, homeSessionId]);
 
   useEffect(() => refresh(), [refresh]);
 

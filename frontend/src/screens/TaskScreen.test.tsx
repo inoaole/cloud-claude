@@ -38,10 +38,11 @@ describe('TaskScreen', () => {
     expect(chatProps.last).toMatchObject({ avatar: { kind: 'acorn', color: 'natural' }, steps: true, placeholder: '이 작업에 한마디' });
   });
 
-  it('no 바뀐 파일 보기 before the folder exists', () => {
+  it('Final: 바뀐 파일 보기 is there from the start; while the folder is being made it says so', async () => {
+    api.getChangedFiles.mockRejectedValue(new api.ApiError(409, { error: 'no_folder' }));
     show(S({ baseSha: null }));
-    expect(screen.queryByRole('button', { name: '바뀐 파일 보기' })).toBeNull();
-    expect(screen.getByRole('button', { name: '터미널 열기' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '바뀐 파일 보기' }));
+    expect(await screen.findByText('작업 폴더를 준비하는 중이에요.')).toBeInTheDocument();
   });
 
   it('바뀐 파일 보기 lists files with their counts and the rest as 외 N개', async () => {

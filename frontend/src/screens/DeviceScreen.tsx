@@ -5,6 +5,7 @@ import { Composer } from '../components/Composer';
 import { IconBack, IconMore, IconTerm } from '../components/icons';
 import { Sheet } from '../components/Sheet';
 import { listAgentSessions, startDeviceChat, type AgentSession } from '../lib/api';
+import { useMe } from '../lib/me';
 import { AgentChat } from './AgentChat';
 import { AgentSessions } from './AgentSessions';
 import styles from './DeviceScreen.module.css';
@@ -24,26 +25,32 @@ export function DeviceScreen({ id, label, character, initialSession, onTerminal 
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
   const starting = useRef(false);
+  const [failed, setFailed] = useState('');
+  const { homeSessionId } = useMe();
 
   useEffect(() => {
     let alive = true;
     listAgentSessions(id)
       .then((all) => {
         if (!alive) return;
-        const mine = all.filter((s) => !s.repo).sort((a, b) => b.createdAt - a.createdAt);
+        // The hub's home conversation is the assistant's, not this device worker's.
+        const mine = all.filter((s) => !s.repo && s.id !== homeSessionId).sort((a, b) => b.createdAt - a.createdAt);
         setCurrent(mine.find((s) => s.id === initialSession) ?? mine.find((s) => !ended(s)) ?? null);
       })
       .catch(() => { if (alive) setCurrent(null); });
     return () => { alive = false; };
-  }, [id, initialSession]);
+  }, [id, initialSession, homeSessionId]);
 
   const start = async () => {
     const t = text.trim();
     if (!t || starting.current) return;
     starting.current = true;
+    setFailed('');
     try {
       setCurrent(await startDeviceChat(id, t));
       setText('');
+    } catch {
+      setFailed('보내지 못했어요. 잠시 뒤에 다시 해 주세요.');
     } finally {
       starting.current = false;
     }
@@ -72,7 +79,10 @@ export function DeviceScreen({ id, label, character, initialSession, onTerminal 
           <AgentChat key={current.id} id={id} sessionId={current.id} label={label} onStatus={() => {}} onBusy={onBusy} steps />
         ) : current === null ? (
           <div className={styles.fresh}>
-            <div className={styles.list}><p className={styles.hello}>무엇을 도와드릴까요?</p></div>
+            <div className={styles.list}>
+              <p className={styles.hello}>무엇을 도와드릴까요?</p>
+              {failed && <p className={styles.note}>{failed}</p>}
+            </div>
             <Composer
               value={text} onChange={setText} onSubmit={start} ready
               placeholder="메시지" ariaLabel="메시지" sendLabel="보내기" stopLabel="멈추기"
