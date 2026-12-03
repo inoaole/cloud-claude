@@ -1,0 +1,94 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const api = vi.hoisted(() => ({ listProjects: vi.fn(), createTask: vi.fn() }));
+vi.mock('../lib/api', () => api);
+import { NewTask } from './NewTask';
+
+const Where = () => <div>AT {useLocation().pathname}{useLocation().search}</div>;
+const show = () => render(
+  <MemoryRouter initialEntries={['/code/new']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <Routes><Route path="/code/new" element={<NewTask />} /><Route path="*" element={<Where />} /></Routes>
+  </MemoryRouter>,
+);
+const P = [
+  { device: 'mac', deviceLabel: 'MacBook', path: '/u/p/api-server', name: 'api-server' },
+  { device: 'hub', deviceLabel: 'Hub', path: '/h/cloud', name: 'cloud' },
+];
+
+beforeEach(() => {
+  api.listProjects.mockReset();
+  api.createTask.mockReset();
+  api.listProjects.mockResolvedValue({ projects: P, unreachable: [] });
+});
+
+describe('NewTask', () => {
+  it('shows 프로젝트 찾는 중이에요 while loading, then lists projects with their device', async () => {
+    api.listProjects.mockReturnValue(new Promise(() => {}));
+    show();
+    expect(screen.getByText('프로젝트 찾는 중이에요')).toBeInTheDocument();
+  });
+
+  it('lists projects as name and device', async () => {
+    show();
+    expect(await screen.findByRole('radio', { name: /api-server.*MacBook/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /cloud.*Hub/ })).toBeInTheDocument();
+  });
+
+  it('names unreachable devices under the list', async () => {
+    api.listProjects.mockResolvedValue({ projects: P, unreachable: ['mini'] });
+    show();
+    expect(await screen.findByText('mini에 못 붙었어요')).toBeInTheDocument();
+  });
+
+  it('올리기 is on by default; 지우기 and 설치하기 are always blocked', async () => {
+    show();
+    const push = await screen.findByRole('switch', { name: '올리기' });
+    expect(push).toBeChecked();
+    expect(screen.getAllByText('항상 막아요')).toHaveLength(2);
+    expect(screen.getByText('지우기')).toBeInTheDocument();
+    expect(screen.getByText('설치하기')).toBeInTheDocument();
+  });
+
+  it('맡기기 is disabled until there is text and a project', async () => {
+    const user = userEvent.setup();
+    show();
+    const go = screen.getByRole('button', { name: '맡기기' });
+    expect(go).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: '할 말' }), '로그인 테스트 고쳐줘');
+    expect(go).toBeDisabled();
+    await user.click(await screen.findByRole('radio', { name: /api-server/ }));
+    expect(go).toBeEnabled();
+  });
+
+  it('submit calls createTask and opens the task', async () => {
+    const user = userEvent.setup();
+    api.createTask.mockResolvedValue({ id: 'task0001', deviceId: 'mac' });
+    show();
+    await user.type(screen.getByRole('textbox', { name: '할 말' }), '고쳐줘');
+    await user.click(await screen.findByRole('radio', { name: /api-server/ }));
+    await user.click(screen.getByRole('switch', { name: '올리기' }));
+    await user.click(screen.getByRole('button', { name: '맡기기' }));
+    expect(api.createTask).toHaveBeenCalledWith({ device: 'mac', cwd: '/u/p/api-server', text: '고쳐줘', askPush: false });
+    expect(await screen.findByText('AT /machines/mac?session=task0001')).toBeInTheDocument();
+  });
+
+  it('a failed create keeps the text and says 맡기지 못했어요', async () => {
+    const user = userEvent.setup();
+    api.createTask.mockImplementation(async () => { throw new Error('down'); });
+    show();
+    await user.type(screen.getByRole('textbox', { name: '할 말' }), '고쳐줘');
+    await user.click(await screen.findByRole('radio', { name: /api-server/ }));
+    await user.click(screen.getByRole('button', { name: '맡기기' }));
+    expect(await screen.findByText('맡기지 못했어요. 다시 해 주세요.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '할 말' })).toHaveValue('고쳐줘');
+  });
+
+  it('a failed project search says so', async () => {
+    api.listProjects.mockImplementation(async () => { throw new Error('down'); });
+    show();
+    expect(await screen.findByText('프로젝트를 찾지 못했어요.')).toBeInTheDocument();
+  });
+});

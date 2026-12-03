@@ -17,10 +17,11 @@ export function createPtyBridge({
     closeUpgradedSocket(ws, 1011, reason);
   }
 
-  return function bridgePty(ws, device) {
+  /** `task` = {id, cwd} opens that task's terminal (stage 4). */
+  return function bridgePty(ws, device, task = null) {
     let commands;
     try {
-      commands = buildCommands(device, config);
+      commands = buildCommands(device, config, task);
     } catch {
       fail(ws, device, 'pty_command_error', 'command_failed');
       return;
@@ -31,6 +32,7 @@ export function createPtyBridge({
         device,
         command: commands.live,
         captureCommand: commands.capture,
+        key: task ? `${device.id}:${task.id}` : device.id,
       });
     } catch {
       fail(ws, device, 'pty_attach_error', 'attach_failed');
@@ -78,5 +80,19 @@ export function createShutdownHandler({
     } catch {
       finalize(1);
     }
+  };
+}
+
+/** Last express handler: errors answer JSON, never express's HTML page with a stack trace. */
+export function jsonErrorHandler(audit = () => {}) {
+  return (err, _req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err?.status ?? err?.statusCode) || 500;
+    if (status >= 500) {
+      audit('server_error', { msg: String(err?.message || err) });
+      return res.status(500).json({ error: 'server_error' });
+    }
+    const error = err?.type === 'entity.parse.failed' ? 'bad_json' : err?.type === 'entity.too.large' ? 'too_large' : 'bad_request';
+    return res.status(status).json({ error });
   };
 }

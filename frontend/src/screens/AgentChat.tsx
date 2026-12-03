@@ -5,6 +5,7 @@ import { Chips } from '../components/Chips';
 import type { Conn } from './DeviceConsole';
 import styles from './AgentChat.module.css';
 import { dayLabel, sourcesOf } from '../lib/sources';
+import { ApprovalCard, type ApprovalCardData } from '../components/ApprovalCard';
 
 // ── Turn-group model (design-review D5 + codex #1) ────────────────────────────
 // Each user prompt = a Turn: the prompt + ordered blocks (assistant text / tool chips) +
@@ -12,7 +13,8 @@ import { dayLabel, sourcesOf } from '../lib/sources';
 type ToolStatus = 'running' | 'done' | 'failed';
 type Block =
   | { kind: 'assistant'; text: string; streaming: boolean }
-  | { kind: 'tool'; id: string; name: string; input: Record<string, unknown>; status: ToolStatus; output: string; expanded: boolean };
+  | { kind: 'tool'; id: string; name: string; input: Record<string, unknown>; status: ToolStatus; output: string; expanded: boolean }
+  | { kind: 'approval'; approval: ApprovalCardData };
 interface Turn {
   id: string; prompt: string; blocks: Block[];
   status: 'running' | 'done' | 'stopped' | 'failed';
@@ -28,6 +30,8 @@ type HistoryEvent = { type: string; [k: string]: unknown };
 type Action =
   | { type: 'START'; id: string; prompt: string; now: number; at?: number }
   | { type: 'MORNING'; text: string; at: number }
+  | { type: 'APPROVAL'; approval: ApprovalCardData; at: number }
+  | { type: 'APPROVAL_UPDATE'; id: string; status: ApprovalCardData['status']; output: string | null }
   | { type: 'DELTA'; text: string }
   | { type: 'ASSISTANT'; text: string }
   | { type: 'TOOL_USE'; id: string; name: string; input: Record<string, unknown> }
@@ -52,7 +56,7 @@ function reducer(turns: Turn[], a: Action): Turn[] {
   // vanished instead of rendering.
   // CLOSE and STOP end a turn; with no turn there is nothing to end, and inventing one
   // just to mark it failed put a phantom "(earlier) · Failed" in every empty chat that closed.
-  const base = turns.length === 0 && !['START', 'MORNING', 'HYDRATE', 'TOGGLE', 'CLOSE', 'STOP'].includes(a.type)
+  const base = turns.length === 0 && !['START', 'MORNING', 'APPROVAL', 'APPROVAL_UPDATE', 'HYDRATE', 'TOGGLE', 'CLOSE', 'STOP'].includes(a.type)
     ? [orphanTurn(Date.now())]
     : turns;
   const lastIdx = base.length - 1;
@@ -67,6 +71,18 @@ function reducer(turns: Turn[], a: Action): Turn[] {
       const last = turns[turns.length - 1];
       return last?.status === 'running' ? [...turns.slice(0, -1), turn, last] : [...turns, turn];
     }
+    case 'APPROVAL': {
+      // The hub asks before pushing: a card of its own, like the morning message.
+      const turn: Turn = { id: rid(), prompt: '', blocks: [{ kind: 'approval', approval: a.approval }], status: 'done', startedAt: a.at, at: a.at };
+      const last = turns[turns.length - 1];
+      return last?.status === 'running' ? [...turns.slice(0, -1), turn, last] : [...turns, turn];
+    }
+    case 'APPROVAL_UPDATE':
+      return turns.map((t) => (!t.blocks.some((b) => b.kind === 'approval' && b.approval.id === a.id) ? t : {
+        ...t,
+        blocks: t.blocks.map((b) => (b.kind === 'approval' && b.approval.id === a.id
+          ? { ...b, approval: { ...b.approval, status: a.status, output: a.output } } : b)),
+      }));
     case 'DELTA':
       return upd((t) => {
         const last = t.blocks[t.blocks.length - 1];
@@ -118,6 +134,12 @@ function reducer(turns: Turn[], a: Action): Turn[] {
           case 'morning':
             next = reducer(next, { type: 'MORNING', text: String(e.text ?? ''), at: Number(e.at) || a.now });
             break;
+          case 'approval':
+            next = reducer(next, approvalAction(e, a.now));
+            break;
+          case 'approval_update':
+            next = reducer(next, { type: 'APPROVAL_UPDATE', id: String(e.id), status: e.status as ApprovalCardData['status'], output: e.output == null ? null : String(e.output) });
+            break;
           case 'assistant':
             next = reducer(next, { type: 'ASSISTANT', text: String(e.text ?? '') });
             break;
@@ -145,6 +167,19 @@ function reducer(turns: Turn[], a: Action): Turn[] {
       return turns;
   }
 }
+
+/** A hub `approval` event → the card it starts as (pending until an update says otherwise). */
+function approvalAction(e: HistoryEvent, now: number): Action {
+  return {
+    type: 'APPROVAL',
+    at: Number(e.at) || now,
+    approval: {
+      id: String(e.id), repo: String(e.repo ?? ''), branch: String(e.branch ?? ''), device: String(e.device ?? ''),
+      command: String(e.command ?? ''), status: 'pending', output: null,
+    },
+  };
+}
+const approvalOnly = (t: Turn) => t.prompt === '' && t.blocks.length > 0 && t.blocks.every((b) => b.kind === 'approval');
 
 // ── Tool presentation ─────────────────────────────────────────────────────────
 const EDIT = /^(Edit|Write|MultiEdit|NotebookEdit)$/;
@@ -214,7 +249,7 @@ function HomeTranscript({ turns, closedText }: { turns: Turn[]; closedText: stri
             {t.prompt !== '(earlier)' && t.prompt !== '' && <p className={styles.bubMe} data-who="me">{t.prompt}</p>}
             {t.blocks.map((b, i) => (b.kind === 'assistant'
               ? <p key={i} className={styles.bubA} data-who="assistant">{b.text}{b.streaming && <span className={styles.caret} />}</p>
-              : null))}
+              : b.kind === 'approval' ? <ApprovalCard key={b.approval.id} approval={b.approval} /> : null))}
             {sources.length > 0 && t.status !== 'running' && <p className={styles.sources}>출처 · {sources.join(' · ')}</p>}
             {t.status === 'running' && !t.blocks.some((b) => b.kind === 'assistant' && b.streaming) && (
               <p className={`${styles.bubA} ${styles.typing}`} data-who="assistant" aria-label="일하는 중">···</p>
@@ -290,6 +325,8 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
             case 'assistant_delta': dispatch({ type: 'DELTA', text: String(m.text ?? '') }); break;
             case 'assistant': dispatch({ type: 'ASSISTANT', text: String(m.text ?? '') }); break;
             case 'morning': dispatch({ type: 'MORNING', text: String(m.text ?? ''), at: Number(m.at) || Date.now() }); break;
+            case 'approval': dispatch(approvalAction(m as HistoryEvent, Date.now())); break;
+            case 'approval_update': dispatch({ type: 'APPROVAL_UPDATE', id: String(m.id), status: m.status as ApprovalCardData['status'], output: m.output == null ? null : String(m.output) }); break;
             case 'tool_use': dispatch({ type: 'TOOL_USE', id: String(m.id), name: String(m.name), input: (m.input as Record<string, unknown>) ?? {} }); break;
             case 'tool_result': dispatch({ type: 'TOOL_RESULT', id: String(m.id), ok: Boolean(m.ok), output: String(m.output ?? '') }); break;
             case 'result': dispatch({ type: 'CLOSE', ok: Boolean(m.ok), ms: (m.ms as number) ?? null, text: m.ok ? null : String(m.text ?? ''), now: Date.now() }); setBusy(false); break;
@@ -368,13 +405,17 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
         {turns.length === 0 && (
           <p className={styles.empty}>{closedText || `Chatting with your AI on ${label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.`}</p>
         )}
-        {turns.map((t) => (
+        {turns.map((t) => (approvalOnly(t) ? (
+          <section key={t.id} className={styles.turn}>
+            {t.blocks.map((b) => (b.kind === 'approval' ? <ApprovalCard key={b.approval.id} approval={b.approval} /> : null))}
+          </section>
+        ) : (
           <section key={t.id} className={styles.turn}>
             <header className={styles.prompt}><span className={styles.you}>You</span> {t.prompt}</header>
             <div className={styles.blocks}>
               {t.blocks.map((b, i) => b.kind === 'assistant'
                 ? <p key={i} className={styles.assistant}>{b.text}{b.streaming && <span className={styles.caret} />}</p>
-                : (
+                : b.kind === 'approval' ? <ApprovalCard key={b.approval.id} approval={b.approval} /> : (
                   <div key={b.id} className={`${styles.tool} ${styles[`t_${toolCategory(b.name)}`]}`}>
                     <button type="button" className={styles.toolHead} onClick={() => dispatch({ type: 'TOGGLE', turnId: t.id, toolId: b.id })}>
                       <span className={styles.toolState}>{b.status === 'running' ? '⋯' : b.status === 'failed' ? '✗' : '✓'}</span>
@@ -400,7 +441,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
               )}
             </footer>
           </section>
-        ))}
+        )))}
         </>}
       </div>
 

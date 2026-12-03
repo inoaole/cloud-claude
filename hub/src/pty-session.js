@@ -402,8 +402,9 @@ export function createPtySessionManager({
     if (snapshot) session.deliver(snapshot);
   }
 
-  function attach({ ws, device, command, captureCommand }) {
-    const old = sessions.get(device.id);
+  /** `key` names the terminal (default: the device's one); a task terminal has its own. */
+  function attach({ ws, device, command, captureCommand, key = device.id }) {
+    const old = sessions.get(key);
     if (old && !old.closed) {
       try {
         old.attach(ws);
@@ -426,9 +427,9 @@ export function createPtySessionManager({
       audit,
       timers,
     });
-    sessions.set(device.id, session);
+    sessions.set(key, session);
     session.onClosed = () => {
-      if (sessions.get(device.id) === session) sessions.delete(device.id);
+      if (sessions.get(key) === session) sessions.delete(key);
     };
     try {
       session.attach(ws);

@@ -3,6 +3,8 @@
 // builder. NO shell is ever involved — node-pty spawns (file, args) directly, and the tmux
 // session name is fixed, so there is no command-injection surface.
 import crypto from 'node:crypto';
+import { assertCwd } from './agent.js';
+import { taskTerminalName } from './worker-commands.js';
 
 const TOKEN_TTL_MS = 30_000;
 const tokens = new Map(); // token -> { sid, exp }
@@ -53,7 +55,8 @@ const tmuxCaptureArgs = (session, lines) => [
 
 export function buildCommand(device, opts = {}) {
   const session = opts.session || 'phone';
-  const tmuxArgs = ['new', '-A', '-s', session];
+  // A task's terminal starts in the task's folder (stage 4). -c only applies when tmux creates it.
+  const tmuxArgs = ['new', '-A', '-s', session, ...(opts.cwd != null ? ['-c', assertCwd(opts.cwd)] : [])];
 
   if (device.role === 'hub') {
     // We're running ON the hub — spawn tmux locally, no SSH hop.
@@ -115,11 +118,13 @@ export function buildCaptureCommand(device, opts = {}) {
   };
 }
 
-export function buildPtyCommands(device, config) {
+/** `task` = {id, cwd}: that task's own terminal, in its folder, instead of the device's shared one. */
+export function buildPtyCommands(device, config, task = null) {
   const shared = {
     hubKeyPath: config.hubKeyPath,
     macTmuxPath: config.macTmuxPath,
-    session: config.ptySession,
+    session: task ? taskTerminalName(task.id) : config.ptySession,
+    cwd: task ? task.cwd : undefined,
     connectTimeoutSec: Math.ceil(config.ptyLimits.connectMs / 1000),
   };
   return {
@@ -139,4 +144,11 @@ export function originAllowed(origin, host) {
   } catch {
     return false;
   }
+}
+
+/** For `/pty?task=<id>`: undefined = refuse (unknown, or another device's task); null = a session
+    with no folder, which gets the device's own terminal; else that task's terminal. */
+export function terminalTaskFor(session, deviceId) {
+  if (!session || session.deviceId !== deviceId) return undefined;
+  return session.cwd ? { id: session.id, cwd: session.cwd } : null;
 }

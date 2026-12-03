@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
+import { createPtyBridge, createShutdownHandler, jsonErrorHandler } from './server-lifecycle.js';
 
 class FakeTimers {
   now = 0;
@@ -233,4 +233,28 @@ test('shutdown hard deadline exits 1 once and ignores a late close callback', ()
   h.shutdown();
   assert.deepEqual(h.exits, [1]);
   assert.deepEqual(h.order, ['ptySessions.closeAll', 'server.close']);
+});
+
+test('jsonErrorHandler: bad JSON 400, too large 413, other 500, never a stack', () => {
+  const res = () => ({ code: 0, body: null, headersSent: false, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } });
+  const audits = [];
+  const h = jsonErrorHandler((e, x) => audits.push({ e, x }));
+  const cases = [
+    [Object.assign(new SyntaxError('Unexpected token'), { status: 400, type: 'entity.parse.failed' }), 400, 'bad_json'],
+    [Object.assign(new Error('too big'), { status: 413, type: 'entity.too.large' }), 413, 'too_large'],
+    [Object.assign(new Error('nope'), { status: 400 }), 400, 'bad_request'],
+    [new Error('boom at /secret/path'), 500, 'server_error'],
+  ];
+  for (const [err, code, error] of cases) {
+    const r = res();
+    h(err, {}, r, () => assert.fail('next'));
+    assert.equal(r.code, code);
+    assert.deepEqual(r.body, { error });
+  }
+  assert.equal(audits.length, 1);
+  const sent = res();
+  sent.headersSent = true;
+  let passed = null;
+  h(new Error('late'), {}, sent, (e) => { passed = e; });
+  assert.equal(passed.message, 'late');
 });

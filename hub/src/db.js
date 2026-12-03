@@ -71,8 +71,28 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS push_subs (
       endpoint TEXT PRIMARY KEY, keys TEXT NOT NULL, created_at INTEGER NOT NULL
     );
+
+    -- Stage 4: a push the worker may not do itself waits here for the phone (approvals.js).
+    CREATE TABLE IF NOT EXISTS approvals (
+      id TEXT PRIMARY KEY, session_id TEXT NOT NULL, device_id TEXT NOT NULL, cwd TEXT NOT NULL,
+      action TEXT NOT NULL,            -- 'push' (the only one in stage 4)
+      branch TEXT NOT NULL, sha TEXT NOT NULL,
+      status TEXT NOT NULL,            -- pending | running | done | failed | denied | expired
+      output TEXT, created_at INTEGER NOT NULL, decided_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, created_at);
   `);
+  // Stage 4 task fields: ask before pushing, the commit the task started from, its diff stat (JSON).
+  addColumn(db, 'agent_sessions', 'ask_push', 'INTEGER NOT NULL DEFAULT 1');
+  addColumn(db, 'agent_sessions', 'base_sha', 'TEXT');
+  addColumn(db, 'agent_sessions', 'diff', 'TEXT');
   return db;
+}
+
+function addColumn(db, table, name, decl) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === name)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${decl}`);
+  }
 }
 
 /** Store one briefing. Idempotent on run_id: a retried POST is a no-op, not a duplicate. */

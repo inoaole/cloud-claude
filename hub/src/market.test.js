@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleBriefing, latestFor, kstParts } from './market.js';
+import { handleBriefing, latestFor, kstParts, stopRulePush } from './market.js';
 import { openDb, insertBriefing, latestBriefing } from './db.js';
 
 const DEV = 'briefing-runner';
@@ -255,4 +255,16 @@ test('C2: a failed briefing today also carries the last good one', () => {
   assert.equal(r.state, 'ready');
   assert.equal(r.briefing.status, 'failed');
   assert.equal(r.last.date, '2026-12-01');
+});
+
+test('stopRulePush lists triggered tickers', () => {
+  assert.deepEqual(stopRulePush({ status: 'ok', watchlist_checks: [{ ticker: 'AAA', triggered: true }, { ticker: 'BBB', triggered: false }, { ticker: 'CCC', triggered: true }] }),
+    { title: '손절 규칙에 닿았어요', body: 'AAA, CCC', url: '/stocks' });
+});
+
+test('stopRulePush is null with nothing triggered, a failed briefing, or no checks', () => {
+  assert.equal(stopRulePush({ status: 'ok', watchlist_checks: [{ ticker: 'AAA', triggered: false }] }), null);
+  assert.equal(stopRulePush({ status: 'failed', watchlist_checks: [{ ticker: 'AAA', triggered: true }] }), null);
+  assert.equal(stopRulePush({ status: 'ok' }), null);
+  assert.equal(stopRulePush(null), null);
 });

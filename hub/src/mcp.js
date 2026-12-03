@@ -2,6 +2,7 @@
 // and call the read-only tools in hub-tools.js. No SDK, no sessions, no streaming: every reply is a
 // single JSON object. Only the home assistant's agy calls it (`agy mcp add … hub <url>`).
 import { config } from './config.js';
+import { bearer, tokenMatches } from './bearer-auth.js';
 
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -38,4 +39,14 @@ export async function handleMcp(message, tools) {
     default:
       return fail(id, -32601, `Method not found: ${method}`);
   }
+}
+
+/** The POST /mcp route. `token` is HUB_MCP_TOKEN: an empty one refuses everyone. */
+export function mcpHandler({ tools, token }) {
+  return async (req, res) => {
+    if (!token || !tokenMatches(bearer(req.headers?.authorization), token)) return res.status(401).json({ error: 'unauthorized' });
+    const reply = await handleMcp(req.body, tools);
+    if (reply === null) return res.status(202).end();
+    return res.json(reply);
+  };
 }

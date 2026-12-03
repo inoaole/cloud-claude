@@ -21,11 +21,15 @@ function killChild(child) {
  * @param commandOpts  passed to every command builder ({ hubKeyPath })
  * @param settingsFor  (session) → agy --settings JSON for its turns (undefined = the worker's own)
  * @param prepare      (session, text) → the text agy gets; called after the user event is stored
+ * @param afterTurn    (session, final) → Promise<boolean>; after a turn that ends with a push. true = it
+ *                     already told the phone (an approval), so the "작업이 끝났어요" push is skipped
+ * @param busy         (session) → true refuses a new turn (the hub is running another agy)
  */
 export function createAgentWorker({
   store, run, spawn, notify = () => {}, now = Date.now, timers = globalThis,
   livenessMs = 60_000, goneGraceMs = 5_000, commandOpts = {},
   settingsFor = () => undefined, prepare = (_session, text) => text,
+  afterTurn = async () => false, busy = () => false,
 }) {
   const subs = new Map(); // sessionId → Set<ws>
   const live = new Map(); // sessionId → { device, mapper, offset, emitAfter, buf, sawResult, lastResult, child, tick, gone }
@@ -76,11 +80,15 @@ export function createAgentWorker({
     store.update(id, { status: 'idle' });
     stopReading(id);
     if (push) {
-      safeNotify({
-        title: s.title,
-        body: final.ok ? '작업이 끝났어요.' : `작업이 실패했어요: ${String(final.text ?? '').slice(0, 80)}`,
-        url: `/machines/${encodeURIComponent(s.deviceId)}?session=${id}`,
-        sessionId: id,
+      const ended = final;
+      Promise.resolve().then(() => afterTurn(s, ended)).catch(() => false).then((handled) => {
+        if (handled) return;
+        safeNotify({
+          title: s.title,
+          body: ended.ok ? '작업이 끝났어요.' : `작업이 실패했어요: ${String(ended.text ?? '').slice(0, 80)}`,
+          url: `/machines/${encodeURIComponent(s.deviceId)}?session=${id}`,
+          sessionId: id,
+        });
       });
     }
   }
@@ -210,6 +218,14 @@ export function createAgentWorker({
     endTurn(id, { text: 'Stopped.', push: false });
   }
 
+  /** Start a turn unless one is running or the hub is busy. false = refused. */
+  function sendTurn(device, id, text) {
+    const s = store.get(id);
+    if (!s || s.status === 'running' || busy(s)) return false;
+    startTurn(device, id, text).catch(() => {});
+    return true;
+  }
+
   function attach(ws, device, session) {
     const id = session.id;
     if (!subs.has(id)) subs.set(id, new Set());
@@ -222,8 +238,7 @@ export function createAgentWorker({
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (m?.type === 'user' && typeof m.text === 'string') {
         if (!agentPromptFits(m.text)) { try { ws.close(1009, 'input_too_large'); } catch { /* gone */ } return; }
-        if (store.get(id)?.status === 'running') { send(ws, { type: 'status', state: 'busy' }); return; }
-        startTurn(device, id, m.text).catch(() => {});
+        if (!sendTurn(device, id, m.text)) send(ws, { type: 'status', state: 'busy' });
       } else if (m?.type === 'stop') {
         stop(device, id).catch(() => {});
       }
@@ -235,6 +250,8 @@ export function createAgentWorker({
 
   return {
     attach,
+    /** A turn started by the hub (a new task's first message), as if typed in its chat. */
+    send: sendTurn,
     /** Add an event to a session's chat from outside a turn (the morning message) and show it live. */
     post(id, evt) {
       const stored = store.append(id, evt);

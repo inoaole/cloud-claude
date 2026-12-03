@@ -11,7 +11,7 @@ export function sourcesOf(blocks: ToolLike[]): string[] {
     if (b.kind !== 'tool' || b.name !== 'call_mcp_tool' || b.input?.ServerName !== 'hub') continue;
     const tool = String(b.input.ToolName ?? '');
     const device = String((b.input.Arguments as Record<string, unknown> | undefined)?.device ?? '');
-    const label = (FIXED[tool] ?? (ON_DEVICE[tool] ? `${device} ${ON_DEVICE[tool]}` : tool)) + (b.status === 'failed' ? ' (못 봄)' : '');
+    const label = (FIXED[tool] ?? (ON_DEVICE[tool] ? `${device} ${ON_DEVICE[tool]}` : tool)) + (b.status !== 'done' ? ' (못 봄)' : '');
     if (!out.includes(label)) out.push(label);
   }
   return out;

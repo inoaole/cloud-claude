@@ -42,7 +42,7 @@ export function morningText(f) {
   const parts = ['좋은 아침이에요.'];
   if (f.tasks.length) {
     const failed = f.tasks.filter((t) => !t.ok).length;
-    parts.push(`밤사이 작업 ${f.tasks.length}개가 끝났어요${failed ? ` (실패 ${failed}개)` : ''}.`);
+    parts.push(`어제부터 작업 ${f.tasks.length}개가 끝났어요${failed ? ` (실패 ${failed}개)` : ''}.`);
   }
   if (f.yesterday.commitCount) parts.push(`어제 커밋 ${f.yesterday.commitCount}개를 남겼어요.`);
   if (f.stocks.triggered.length) parts.push(`손절 규칙에 닿은 종목이 있어요: ${f.stocks.triggered.join(', ')}.`);
@@ -55,7 +55,10 @@ export function morningText(f) {
 
 /** maybeRun('tick') from a timer, maybeRun('briefing') when today's stock briefing arrives. */
 export function createMorning({ settings, gather, runGemini, usage, post, push, homeBusy, name, tz, now }) {
+  let inFlight = false;
   return {
+    /** True while the morning run is going: the home chat waits (one agy at a time on the hub). */
+    running: () => inFlight,
     async maybeRun(reason) {
       const t = now();
       const today = todayInTz(t, tz);
@@ -64,6 +67,10 @@ export function createMorning({ settings, gather, runGemini, usage, post, push, 
       if (reason === 'tick' && hour < TICK_HOUR) return;
       if (homeBusy()) return; // one agy at a time on the hub; the next tick tries again
       settings.set('morningDate', today); // before any await: a crash or a second caller cannot send twice
+      inFlight = true;
+      try { await this.send(t); } finally { inFlight = false; }
+    },
+    async send(t) {
       const facts = await gather();
       settings.set('morningAt', t);
       if (!changed(facts)) return;

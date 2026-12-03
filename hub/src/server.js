@@ -15,29 +15,30 @@ import {
   createSession, sessionValid, revokeSession, signSid, unsignSid,
 } from './auth.js';
 import { loadDevices, readTailnetStatus, probeAll } from './devices.js';
-import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed } from './pty.js';
+import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed, terminalTaskFor } from './pty.js';
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
-import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
+import { createPtyBridge, createShutdownHandler, jsonErrorHandler } from './server-lifecycle.js';
 import { createSessionStore } from './sessions.js';
 import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
-import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage } from './agent.js';
+import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits } from './agent.js';
+import { createApprovals, headCommand } from './approvals.js';
+import { findCommand, parseFind } from './device-query.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
-import { handleBriefing, latestFor, trendFrom } from './market.js';
+import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
-import { handleMcp } from './mcp.js';
+import { mcpHandler } from './mcp.js';
 import { createHubTools } from './hub-tools.js';
-import crypto from 'node:crypto';
 import os from 'node:os';
 import { homePrepare } from './home.js';
 import { createMorning, gatherMorning } from './morning.js';
 import { todayInTz } from './rollup.js';
-import { WORKER_SETTINGS, homeSettings } from './worker-commands.js';
+import { WORKER_SETTINGS, homeSettings, taskPrepare } from './worker-commands.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -107,12 +108,12 @@ const bridgeAgent = createAgentBridge({
 
 // Short device commands for the background worker. Never rejects: a device we cannot reach is
 // an answer (non-zero code), not an exception.
-function runOnDevice({ file, args }, stdin) {
+function runOnDevice({ file, args }, stdin, timeoutMs = config.ptyLimits.connectMs) {
   return new Promise((resolve) => {
     const child = execFile(
       file,
       args,
-      { timeout: config.ptyLimits.connectMs, maxBuffer: 1024 * 1024 },
+      { timeout: timeoutMs, maxBuffer: 1024 * 1024 },
       (err, stdout) => resolve({
         code: err ? (Number.isInteger(err.code) ? err.code : -1) : 0,
         stdout: String(stdout ?? ''),
@@ -131,7 +132,11 @@ const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
 const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now });
 const worker = createAgentWorker({
   settingsFor: (s) => (isHome(s) ? homeSettings(os.homedir()) : WORKER_SETTINGS),
-  prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : text),
+  prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : taskPrepare(s, text)),
+  // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
+  afterTurn: (s, final) => approvals.afterTurn(s, final),
+  // The morning call is the hub's other agy: the home chat waits while it runs.
+  busy: (s) => isHome(s) && morning.running(),
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
@@ -139,6 +144,19 @@ const worker = createAgentWorker({
   notify: (p) => (p.sessionId && p.sessionId === me.get().homeSessionId ? undefined : pusher.notify(p)),
   commandOpts: { hubKeyPath: config.hubKeyPath },
 });
+
+// Pushes wait for the phone. A push gets a minute: it talks to the git host, not just the device.
+const approvals = createApprovals({
+  db, store,
+  run: (cmd) => runOnDevice(cmd, '', 60_000),
+  loadDevices: () => loadDevices(config.devicesFile),
+  post: (id, evt) => { if (store.get(id)) worker.post(id, evt); },
+  notify: (p) => pusher.notify(p),
+  homeId: () => me.get().homeSessionId ?? null,
+  commandOpts: { hubKeyPath: config.hubKeyPath },
+  now: Date.now,
+});
+approvals.recover();
 
 // The morning message: once a day, only when something changed (morning.js).
 const morning = createMorning({
@@ -291,19 +309,75 @@ app.get('/sessions', requireAuth, (req, res) => {
   res.json({ sessions: store.list(req.query.device) });
 });
 
+// A task from the code tab: {device, cwd, text, askPush}. With `text` its first turn starts here, so
+// the phone can close at once. With `cwd`, the commit it starts from is kept for the diff stat.
 app.post('/sessions', requireAuth, async (req, res) => {
-  const { device: deviceId, cwd, title } = req.body || {};
+  const { device: deviceId, cwd, title, text, askPush } = req.body || {};
   const devices = await loadDevices(config.devicesFile);
   const device = devices.find((d) => d.id === deviceId && d.enabled !== false);
   if (!device) return res.status(404).json({ error: 'unknown_device' });
   if (cwd != null) {
     try { assertCwd(cwd); } catch { return res.status(400).json({ error: 'bad_cwd' }); }
   }
+  if (text != null && (typeof text !== 'string' || !text.trim())) return res.status(400).json({ error: 'bad_text' });
+  if (text != null && !agentPromptFits(text)) return res.status(413).json({ error: 'too_large' });
+  if (askPush != null && typeof askPush !== 'boolean') return res.status(400).json({ error: 'bad_ask_push' });
   const provider = device.agentProvider || config.agentProvider;
   try { assertAgentProvider(provider); } catch { return res.status(503).json({ error: 'bad_agent_provider' }); }
-  const session = store.create({ deviceId, cwd, title, provider, model: provider === 'gemini' ? (device.agentModel || config.agentModel) : null });
-  audit('session_create', { id: session.id, device: deviceId });
-  res.status(201).json({ session });
+  if (text != null && provider !== 'gemini') return res.status(400).json({ error: 'bad_agent_provider' });
+  let baseSha = null;
+  if (cwd != null && provider === 'gemini') {
+    const r = await runOnDevice(headCommand(device, cwd, { hubKeyPath: config.hubKeyPath }));
+    const sha = r.stdout.trim().split('\n').at(-1);
+    if (r.code === 0 && /^[0-9a-f]{40}$/.test(sha)) baseSha = sha;
+  }
+  const session = store.create({
+    deviceId, cwd, provider, baseSha, askPush: askPush ?? true,
+    title: title || (text ? text.trim().split('\n')[0].slice(0, 40) : undefined),
+    model: provider === 'gemini' ? (device.agentModel || config.agentModel) : null,
+  });
+  audit(text != null ? 'task_create' : 'session_create', { id: session.id, device: deviceId });
+  if (text != null) worker.send(device, session.id, text);
+  res.status(201).json({ session: store.get(session.id) });
+});
+
+// Git projects on every reachable device, for the new-task screen.
+app.get('/api/projects', requireAuth, async (_req, res) => {
+  try {
+    const devices = (await loadDevices(config.devicesFile)).filter((d) => d.enabled !== false);
+    const states = await probeAll(devices, await readTailnetStatus());
+    const projects = [];
+    const unreachable = [];
+    await Promise.all(devices.map(async (d) => {
+      if (states.find((x) => x.id === d.id)?.status !== 'online') { unreachable.push(d.id); return; }
+      const r = await runOnDevice(findCommand(d, { hubKeyPath: config.hubKeyPath }));
+      if (r.code !== 0) { unreachable.push(d.id); return; }
+      for (const p of parseFind(r.stdout)) {
+        try { assertCwd(p); } catch { continue; } // a folder a task cannot start in
+        projects.push({ device: d.id, deviceLabel: d.label || d.id, path: p, name: p.split('/').pop() });
+      }
+    }));
+    projects.sort((a, b) => a.name.localeCompare(b.name) || a.device.localeCompare(b.device));
+    res.json({ projects, unreachable: unreachable.sort() });
+  } catch (err) {
+    audit('projects_error', { msg: String(err?.message || err) });
+    res.status(500).json({ error: 'projects_failed' });
+  }
+});
+
+// ── Approvals (stage 4) ──────────────────────────────────────────────────────
+app.get('/api/approvals', requireAuth, (req, res) => {
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  res.json({ approvals: approvals.list(status) });
+});
+app.post('/api/approvals/:id', requireAuth, async (req, res) => {
+  const allow = req.body?.allow;
+  if (typeof allow !== 'boolean') return res.status(400).json({ error: 'bad_allow' });
+  const r = await approvals.decide(req.params.id, allow);
+  audit('approval_decide', { id: req.params.id, allow, status: r.status });
+  if (r.status === 404) return res.status(404).json({ error: 'unknown_approval' });
+  if (r.status === 409) return res.status(409).json({ error: 'already_decided', approval: r.approval });
+  res.json({ approval: r.approval });
 });
 
 app.delete('/sessions/:id', requireAuth, async (req, res) => {
@@ -379,6 +453,9 @@ app.post('/api/market/briefing', async (req, res) => {
   });
   if (r.status === 200 && req.body?.date === todayInTz(Date.now(), config.tz)) {
     morning.maybeRun('briefing').catch((err) => audit('morning_error', { msg: String(err?.message || err) }));
+    // Once per run: a retried POST (stored: false) does not push again.
+    const stop = r.body.stored === true ? stopRulePush(req.body) : null;
+    if (stop) pusher.notify(stop).catch(() => {});
   }
   audit(r.status === 200 ? 'briefing_ok' : 'briefing_reject', {
     runId: req.body?.run_id, status: r.status,
@@ -436,18 +513,7 @@ const hubTools = createHubTools({
   tz: config.tz,
   now: Date.now,
 });
-function mcpAuthorized(header) {
-  if (!config.mcpToken) return false;
-  const want = Buffer.from(`Bearer ${config.mcpToken}`);
-  const got = Buffer.from(String(header ?? ''));
-  return got.length === want.length && crypto.timingSafeEqual(got, want);
-}
-app.post('/mcp', async (req, res) => {
-  if (!mcpAuthorized(req.headers.authorization)) return res.status(401).json({ error: 'unauthorized' });
-  const reply = await handleMcp(req.body, hubTools);
-  if (reply === null) return res.status(202).end();
-  res.json(reply);
-});
+app.post('/mcp', mcpHandler({ tools: hubTools, token: config.mcpToken }));
 app.all('/mcp', (_req, res) => res.status(405).end());
 // agy probes OAuth metadata before using an HTTP MCP server; the SPA fallback must not answer 200.
 app.get('/.well-known/*', (_req, res) => res.status(404).end());
@@ -471,6 +537,7 @@ app.use(
 app.get('*', (_req, res) => {
   res.sendFile(path.join(config.paths.pwaDir, 'index.html'));
 });
+app.use(jsonErrorHandler(audit));
 
 // ── WS /pty relay: phone ⟷ hub ⟷ (ssh) ⟷ tmux ─────────────────────────────────
 const server = http.createServer(app);
@@ -507,7 +574,14 @@ server.on('upgrade', async (req, socket, head) => {
         ? worker.attach(ws, device, session)
         : bridgeAgent(ws, device, session)));
     }
-    wss.handleUpgrade(req, socket, head, (ws) => bridgePty(ws, device));
+    // ?task=<sessionId>: the terminal of that task, in its folder.
+    let task = null;
+    const taskId = url.searchParams.get('task');
+    if (taskId) {
+      task = terminalTaskFor(store.get(taskId), deviceId);
+      if (task === undefined) return reject('404 Not Found', 'ws_bad_task');
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => bridgePty(ws, device, task));
   } catch (err) {
     reject('500 Internal Server Error', 'pty_upgrade_error', { msg: String(err?.message || err) });
   }

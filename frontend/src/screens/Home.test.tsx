@@ -126,3 +126,15 @@ describe('doingLine', () => {
     expect(doingLine({ homeBusy: false, tasks: [], now, night: false })).toEqual({ text: '', busy: false });
   });
 });
+
+describe('Home — polling', () => {
+  afterEach(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }));
+  it('does not poll while the page is hidden', async () => {
+    show();
+    await screen.findByText(/chat for/);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const calls = api.listAllSessions.mock.calls.length;
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(api.listAllSessions.mock.calls.length).toBe(calls);
+  });
+});

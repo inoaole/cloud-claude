@@ -50,6 +50,7 @@ export function Home() {
   useEffect(() => {
     let alive = true;
     const refresh = () => {
+      if (document.visibilityState === 'hidden') return; // coming back refreshes at once
       setNow(Date.now());
       listAllSessions().then((s) => { if (alive) setAll(s); }).catch(() => { /* keep the last list */ });
     };

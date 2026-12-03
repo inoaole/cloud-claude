@@ -7,6 +7,7 @@ import { Splash } from './components/Splash';
 import { Unlock } from './screens/Unlock';
 import { Home } from './screens/Home';
 import { Code } from './screens/Code';
+import { NewTask } from './screens/NewTask';
 import { Stocks } from './screens/Stocks';
 import { StocksBriefing } from './screens/StocksBriefing';
 import { Me } from './screens/Me';
@@ -22,6 +23,7 @@ export function AuthedRoutes() {
       <Route path="/machines/:id" element={<DeviceConsole />} />
       <Route path="/" element={<Home />} />
       <Route path="/code" element={<AppShell><Code /></AppShell>} />
+      <Route path="/code/new" element={<AppShell><NewTask /></AppShell>} />
       <Route path="/stocks" element={<AppShell><Stocks /></AppShell>} />
       <Route path="/stocks/briefing" element={<AppShell><StocksBriefing /></AppShell>} />
       <Route path="/me" element={<AppShell><Me /></AppShell>} />

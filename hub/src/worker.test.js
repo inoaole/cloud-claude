@@ -137,6 +137,7 @@ test('cc_exit ends the turn: idle, tail killed, one push with the session title'
   tail.feed(result('hi') + EXIT(0));
   assert.equal(h.store.get(h.session.id).status, 'idle');
   assert.equal(tail.killed, true);
+  await flush();
   assert.deepEqual(h.pushes, [{ title: 'fix it', body: '작업이 끝났어요.', url: `/machines/hub?session=${h.session.id}`, sessionId: h.session.id }]);
 });
 
@@ -149,6 +150,7 @@ test('cc_exit with no result records a failed turn and pushes the failure', asyn
   assert.equal(last.ok, false);
   assert.equal(last.text, 'The task exited with code 2 before finishing.');
   assert.equal(h.store.read(h.session.id).at(-1).text, last.text);
+  await flush();
   assert.equal(h.pushes[0].body, '작업이 실패했어요: The task exited with code 2 before finishing.');
 });
 
@@ -218,6 +220,7 @@ test('Review Focus 2: device gone and no cc_exit → failed turn and a push afte
   h.clock.advance(5_000);
   assert.equal(h.store.get(h.session.id).status, 'idle');
   assert.equal(h.store.read(h.session.id).at(-1).text, 'The task stopped without finishing. The device may have restarted.');
+  await flush();
   assert.equal(h.pushes.length, 1);
 });
 
@@ -318,6 +321,7 @@ test('C1: liveness answering gone restarts a dead follower so a finished turn is
   h.tail.feed(result('hi') + EXIT(0));
   h.clock.advance(5_000);
   assert.equal(h.store.read(h.session.id).at(-1).text, 'hi');
+  await flush();
   assert.deepEqual(h.pushes.map((p) => p.body), ['작업이 끝났어요.']);
 });
 
@@ -395,6 +399,7 @@ test('I2: the push names its session so the hub can stay quiet for the home chat
   const h = harness();
   await started(h);
   h.tail.feed(result('hi') + EXIT(0));
+  await flush();
   assert.equal(h.pushes[0].sessionId, h.session.id);
 });
 
@@ -427,4 +432,51 @@ test('post stores and broadcasts', async () => {
   h.worker.post(h.session.id, { type: 'morning', text: '좋은 아침이에요.', at: 5 });
   assert.deepEqual(h.store.read(h.session.id), [{ type: 'morning', text: '좋은 아침이에요.', at: 5 }]);
   assert.deepEqual(ws.sent.at(-1), { type: 'morning', text: '좋은 아침이에요.', at: 5 });
+});
+
+test('afterTurn true suppresses the end push; false keeps it', async () => {
+  for (const handled of [true, false]) {
+    const seen = [];
+    const h = harness({ afterTurn: async (s, final) => { seen.push({ id: s.id, ok: final.ok }); return handled; } });
+    await started(h);
+    h.tail.feed(result('hi') + EXIT(0));
+    await flush();
+    assert.deepEqual(seen, [{ id: h.session.id, ok: true }]);
+    assert.equal(h.pushes.length, handled ? 0 : 1);
+  }
+});
+
+test('afterTurn does not run for a stopped turn', async () => {
+  let calls = 0;
+  const h = harness({ afterTurn: async () => { calls += 1; return false; } });
+  const ws = await started(h);
+  ws.say({ type: 'stop' });
+  await flush();
+  assert.equal(calls, 0);
+});
+
+test('afterTurn throwing still sends the end push', async () => {
+  const h = harness({ afterTurn: async () => { throw new Error('ssh down'); } });
+  await started(h);
+  h.tail.feed(result('hi') + EXIT(0));
+  await flush();
+  assert.equal(h.pushes.length, 1);
+});
+
+test('busy(session) refuses a user message with status busy', async () => {
+  const h = harness({ busy: () => true });
+  const ws = await started(h);
+  assert.deepEqual(ws.sent.at(-1), { type: 'status', state: 'busy' });
+  assert.equal(h.runs.length, 0);
+});
+
+test('send starts a turn without a socket; refuses while running or busy', async () => {
+  const h = harness();
+  assert.equal(h.worker.send(h.device, h.session.id, 'go'), true);
+  await flush();
+  assert.equal(h.store.get(h.session.id).status, 'running');
+  assert.equal(h.runs[0].stdin, wrapUserMessage('go', 'gemini'));
+  assert.equal(h.worker.send(h.device, h.session.id, 'again'), false);
+  const b = harness({ busy: () => true });
+  assert.equal(b.worker.send(b.device, b.session.id, 'go'), false);
 });

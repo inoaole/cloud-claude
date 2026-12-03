@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { queryScript, queryCommand, DENIED_EXIT, NOT_FOUND_EXIT, NOT_A_FILE_EXIT } from './device-query.js';
+import { queryScript, queryCommand, findScript, parseFind, DENIED_EXIT, NOT_FOUND_EXIT, NOT_A_FILE_EXIT } from './device-query.js';
 
 const KEY = 'PRIVATE-KEY-MATERIAL';
 
@@ -148,4 +148,21 @@ test('the hub device registry and shell history are refused', async () => {
     const r = await runIn(h, 'read', `~/${f}`);
     assert.equal(r.code, DENIED_EXIT, f);
   }
+});
+
+test('findScript lists git repos, skipping dot-folders, node_modules and depth > 5', async () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-find-')));
+  for (const d of ['p/one/.git', 'a/b/c/two/.git', '.ssh/x/.git', 'p/one/node_modules/dep/.git', 'a/b/c/d/e/deep/.git']) {
+    fs.mkdirSync(path.join(tmp, d), { recursive: true });
+  }
+  const r = await new Promise((resolve) => {
+    execFile('bash', ['-c', findScript()], { env: { HOME: tmp, PATH: process.env.PATH } },
+      (err, stdout) => resolve({ code: err ? err.code : 0, stdout: String(stdout) }));
+  });
+  assert.equal(r.code, 0);
+  assert.deepEqual(parseFind(r.stdout), [`${tmp}/a/b/c/two`, `${tmp}/p/one`]);
+});
+
+test('parseFind strips /.git, dedupes, sorts, drops blanks', () => {
+  assert.deepEqual(parseFind('/h/b/.git\n\n/h/a/.git\n/h/a/.git\n'), ['/h/a', '/h/b']);
 });

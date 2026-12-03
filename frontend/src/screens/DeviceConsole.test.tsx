@@ -53,3 +53,26 @@ describe('DeviceConsole', () => {
     expect(screen.queryByRole('tab', { name: 'Shell' })).not.toBeInTheDocument();
   });
 });
+
+describe('DeviceConsole — task', () => {
+  it('in a task, 터미널 열기 switches to the terminal', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    render(
+      <MemoryRouter initialEntries={['/machines/hub?session=abc12345']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '터미널 열기' }));
+    expect(screen.queryByText('Agent chat')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('without a task there is no 터미널 열기', () => {
+    render(
+      <MemoryRouter initialEntries={['/machines/hub']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: '터미널 열기' })).not.toBeInTheDocument();
+  });
+});

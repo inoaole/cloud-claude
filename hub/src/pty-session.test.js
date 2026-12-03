@@ -686,3 +686,12 @@ test('audit records lifecycle metadata but never terminal or input content', asy
   assert.ok(h.audits.some(({ event }) => event === 'pty_attach'));
   assert.ok(h.audits.some(({ event }) => event === 'pty_detach'));
 });
+
+test('attach with different keys on one device opens two sessions', async () => {
+  const h = harness();
+  await h.manager.attach(h.connection('phone'));
+  await h.manager.attach({ ...h.connection('task'), key: 'device-1:cct-abcdefgh' });
+  assert.equal(h.terms.length, 2);
+  assert.equal(h.manager.size(), 2);
+  assert.deepEqual(h.ws.closes, []);
+});

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Segmented } from '../components/Segmented';
+import { IconTerm } from '../components/icons';
 import { AgentChat } from './AgentChat';
 import { AgentSessions } from './AgentSessions';
 import { Terminal } from './Terminal';
@@ -67,11 +68,18 @@ export function DeviceConsole() {
         />
       </header>
 
+      {mode === 'agent' && agentSessionId && (
+        <div className={styles.pills}>
+          <button type="button" className={styles.pill} onClick={() => setMode('terminal')}><IconTerm />터미널 열기</button>
+        </div>
+      )}
+
       <div className={styles.body}>
         {mode === 'agent' && (agentSessionId
           ? <AgentChat key={`agent-${agentSessionId}`} id={id} sessionId={agentSessionId} label={label} onStatus={setConn} />
           : <AgentSessions device={id} onOpen={setAgentSessionId} />)}
-        {mode === 'terminal' && <Terminal key={`term-${id}`} id={id} onStatus={setConn} />}
+        {/* In a task, the terminal opens in the task's folder (its own tmux session). */}
+        {mode === 'terminal' && <Terminal key={`term-${id}-${agentSessionId ?? ''}`} id={id} task={agentSessionId ?? undefined} onStatus={setConn} />}
       </div>
     </div>
   );

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDb } from './db.js';
 import { createSessionStore } from './sessions.js';
 import { createMe } from './me.js';
-import { homePrepare } from './home.js';
+import { homePrepare, HOME_PREAMBLE } from './home.js';
 
 const CID = '09b81b83-45af-40de-b4fc-7de66a735b57';
 const DAY1 = Date.parse('2026-12-03T01:00:00Z'); // 10:00 KST
@@ -40,12 +40,23 @@ test('same day keeps the conversation and adds nothing', () => {
   assert.equal(store.get(s.id).conversationId, CID);
 });
 
-test('an unseen morning message is prefixed once', () => {
+test('morning text is passed until a successful result follows it', () => {
   const { store, me, s, prepare } = setup();
   me.setSetting('homeDay', '2026-12-03');
   store.update(s.id, { conversationId: CID });
-  store.append(s.id, { type: 'morning', text: '좋은 아침이에요. 주식 브리핑은 아직 못 받았어요.', at: DAY1 - 1000 });
-  const first = prepare(store.get(s.id), '왜?');
-  assert.equal(first, '[오늘 아침 네가 먼저 보낸 말]\n좋은 아침이에요. 주식 브리핑은 아직 못 받았어요.\n\n왜?');
+  const M = '좋은 아침이에요. 주식 브리핑은 아직 못 받았어요.';
+  store.append(s.id, { type: 'morning', text: M, at: DAY1 - 1000 });
+  store.append(s.id, { type: 'user', text: '왜?' }); // the worker stores the user event before prepare
+  assert.equal(prepare(store.get(s.id), '왜?'), `[오늘 아침 네가 먼저 보낸 말]\n${M}\n\n왜?`);
+  // The turn failed to start: agy never saw it, so the next turn passes it again.
+  store.append(s.id, { type: 'result', ok: false, text: 'The task could not start on the device.' });
+  store.append(s.id, { type: 'user', text: '다시' });
+  assert.match(prepare(store.get(s.id), '다시'), /오늘 아침 네가 먼저 보낸 말/);
+  store.append(s.id, { type: 'result', ok: true });
+  store.append(s.id, { type: 'user', text: '그렇구나' });
   assert.equal(prepare(store.get(s.id), '그렇구나'), '그렇구나');
+});
+
+test('the preamble points at device_find for project locations', () => {
+  assert.match(HOME_PREAMBLE('x'), /device_find/);
 });

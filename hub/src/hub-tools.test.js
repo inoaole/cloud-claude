@@ -31,9 +31,9 @@ function setup({ probe = 'online', run = async () => ({ code: 0, stdout: 'ok' })
   return { db, store, me, tools, call, calls };
 }
 
-test('tools are the eight named ones', () => {
+test('tools are the nine named ones', () => {
   assert.deepEqual(setup().tools.map((t) => t.name),
-    ['timeline', 'stocks', 'devices', 'tasks', 'device_ls', 'device_read', 'device_git', 'device_processes']);
+    ['timeline', 'stocks', 'devices', 'tasks', 'device_ls', 'device_read', 'device_git', 'device_processes', 'device_find']);
 });
 
 test("timeline returns today's note", async () => {
@@ -117,4 +117,23 @@ test('stocks says a failed briefing failed', async () => {
   insertBriefing(db, { run_id: 'r1', date: '2026-12-03', status: 'failed', payload: JSON.stringify({ date: '2026-12-03', status: 'failed', watchlist_checks: [] }), audio_path: null, created_at: NOW });
   const body = JSON.parse((await call('stocks')).text);
   assert.equal(body.status, 'failed');
+});
+
+test('device_find filters by name, case-insensitive, on the folder name', async () => {
+  const { call } = setup({ run: async () => ({ code: 0, stdout: '/h/x/cloud_claude/.git\n/h/y/Other/.git\n' }) });
+  const r = await call('device_find', { device: 'mini', name: 'CLOUD' });
+  assert.equal(r.text, '/h/x/cloud_claude');
+});
+
+test('device_find with no match says so', async () => {
+  const { call } = setup({ run: async () => ({ code: 0, stdout: '/h/x/cloud_claude/.git\n' }) });
+  const r = await call('device_find', { device: 'mini', name: 'zzz' });
+  assert.match(r.text, /No git project named "zzz"/);
+});
+
+test('device_find on an offline device runs nothing', async () => {
+  const { call, calls } = setup({ probe: 'offline' });
+  const r = await call('device_find', { device: 'mini', name: 'x' });
+  assert.equal(r.isError, true);
+  assert.equal(calls.length, 0);
 });
