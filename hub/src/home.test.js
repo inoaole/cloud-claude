@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDb } from './db.js';
 import { createSessionStore } from './sessions.js';
 import { createMe } from './me.js';
-import { homePrepare } from './home.js';
+import { homePrepare, HOME_PREAMBLE } from './home.js';
 
 const CID = '09b81b83-45af-40de-b4fc-7de66a735b57';
 const DAY1 = Date.parse('2026-12-03T01:00:00Z'); // 10:00 KST
@@ -48,4 +48,8 @@ test('an unseen morning message is prefixed once', () => {
   const first = prepare(store.get(s.id), '왜?');
   assert.equal(first, '[오늘 아침 네가 먼저 보낸 말]\n좋은 아침이에요. 주식 브리핑은 아직 못 받았어요.\n\n왜?');
   assert.equal(prepare(store.get(s.id), '그렇구나'), '그렇구나');
+});
+
+test('the preamble points at device_find for project locations', () => {
+  assert.match(HOME_PREAMBLE('x'), /device_find/);
 });

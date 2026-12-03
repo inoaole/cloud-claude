@@ -64,3 +64,19 @@ export function queryScript(verb, path) {
 export function queryCommand(device, verb, path, opts = {}) {
   return deviceCommand(device, queryScript(verb, path), opts);
 }
+
+/** Git project folders under ~ (depth 5). Dot-folders other than .git are pruned, which also keeps the
+    search out of the credential folders above. Always exits 0: a folder it may not read is a gap. */
+export function findScript() {
+  return `find "$HOME" -maxdepth 5 \\( -name node_modules -o -name Library -o \\( -name '.*' ! -name .git \\) \\) -prune -o -name .git -print 2>/dev/null | head -500; true`;
+}
+
+export function findCommand(device, opts = {}) {
+  return deviceCommand(device, findScript(), opts);
+}
+
+/** find output → repo folders, sorted and deduped. */
+export function parseFind(stdout) {
+  return [...new Set(String(stdout).split('\n').map((l) => l.trim()).filter(Boolean)
+    .map((l) => l.replace(/\/\.git$/, '')))].sort();
+}
