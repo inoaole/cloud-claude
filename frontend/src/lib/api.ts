@@ -140,20 +140,19 @@ export interface AgentSession {
 }
 
 // ── Code tab (stage 4): tasks, projects, approvals ───────────────────────────
-export interface Project { device: string; deviceLabel: string; path: string; name: string }
+/** A GitHub repo a task can work on in the hub workspace (0.15.0). */
+export interface Project { device: string; deviceLabel: string; repo: string; name: string }
 
-export async function listProjects(): Promise<{ projects: Project[]; unreachable: string[] }> {
+/** 503 {error:'no_github_token' | 'no_workspace'} throws ApiError with that body. */
+export async function listProjects(): Promise<{ projects: Project[] }> {
   const res = await apiFetch('/api/projects');
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   const body = await readJson(res);
-  return {
-    projects: Array.isArray(body.projects) ? (body.projects as Project[]) : [],
-    unreachable: Array.isArray(body.unreachable) ? (body.unreachable as string[]) : [],
-  };
+  return { projects: Array.isArray(body.projects) ? (body.projects as Project[]) : [] };
 }
 
 /** A task with its first message: the hub starts it, so the app can close at once. */
-export async function createTask(t: { device: string; cwd: string; text: string; askPush: boolean }): Promise<AgentSession> {
+export async function createTask(t: { device: string; repo: string; text: string; askPush: boolean }): Promise<AgentSession> {
   const res = await apiFetch('/sessions', { method: 'POST', body: JSON.stringify(t) });
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   return (await readJson(res)).session as AgentSession;

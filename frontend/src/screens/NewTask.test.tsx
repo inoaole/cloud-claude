@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ listProjects: vi.fn(), createTask: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listProjects: vi.fn(), createTask: vi.fn(),
+  ApiError: class extends Error { constructor(public status: number, public body: unknown) { super(String(status)); } },
+}));
 vi.mock('../lib/api', () => api);
 import { NewTask } from './NewTask';
 
@@ -14,14 +17,14 @@ const show = () => render(
   </MemoryRouter>,
 );
 const P = [
-  { device: 'mac', deviceLabel: 'MacBook', path: '/u/p/api-server', name: 'api-server' },
-  { device: 'hub', deviceLabel: 'Hub', path: '/h/cloud', name: 'cloud' },
+  { device: 'workspace', deviceLabel: '작업 공간', repo: 'o/api-server', name: 'api-server' },
+  { device: 'workspace', deviceLabel: '작업 공간', repo: 'o/cloud', name: 'cloud' },
 ];
 
 beforeEach(() => {
   api.listProjects.mockReset();
   api.createTask.mockReset();
-  api.listProjects.mockResolvedValue({ projects: P, unreachable: [] });
+  api.listProjects.mockResolvedValue({ projects: P });
 });
 
 describe('NewTask', () => {
@@ -31,16 +34,16 @@ describe('NewTask', () => {
     expect(screen.getByText('프로젝트 찾는 중이에요')).toBeInTheDocument();
   });
 
-  it('lists projects as name and device', async () => {
+  it('lists repos by name with owner/repo under it', async () => {
     show();
-    expect(await screen.findByRole('radio', { name: /api-server.*MacBook/ })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /cloud.*Hub/ })).toBeInTheDocument();
+    expect(await screen.findByRole('radio', { name: /api-server.*o\/api-server/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /cloud.*o\/cloud/ })).toBeInTheDocument();
   });
 
-  it('names unreachable devices under the list', async () => {
-    api.listProjects.mockResolvedValue({ projects: P, unreachable: ['mini'] });
+  it('a hub without a GitHub token says so', async () => {
+    api.listProjects.mockImplementation(async () => { throw new api.ApiError(503, { error: 'no_github_token' }); });
     show();
-    expect(await screen.findByText('mini에 못 붙었어요')).toBeInTheDocument();
+    expect(await screen.findByText('허브에 GitHub 토큰이 없어요.')).toBeInTheDocument();
   });
 
   it('올리기 is on by default; 지우기 and 설치하기 are always blocked', async () => {
@@ -65,14 +68,14 @@ describe('NewTask', () => {
 
   it('submit calls createTask and opens the task', async () => {
     const user = userEvent.setup();
-    api.createTask.mockResolvedValue({ id: 'task0001', deviceId: 'mac' });
+    api.createTask.mockResolvedValue({ id: 'task0001', deviceId: 'workspace' });
     show();
     await user.type(screen.getByRole('textbox', { name: '할 말' }), '고쳐줘');
     await user.click(await screen.findByRole('radio', { name: /api-server/ }));
     await user.click(screen.getByRole('switch', { name: '올리기' }));
     await user.click(screen.getByRole('button', { name: '맡기기' }));
-    expect(api.createTask).toHaveBeenCalledWith({ device: 'mac', cwd: '/u/p/api-server', text: '고쳐줘', askPush: false });
-    expect(await screen.findByText('AT /machines/mac?session=task0001')).toBeInTheDocument();
+    expect(api.createTask).toHaveBeenCalledWith({ device: 'workspace', repo: 'o/api-server', text: '고쳐줘', askPush: false });
+    expect(await screen.findByText('AT /machines/workspace?session=task0001')).toBeInTheDocument();
   });
 
   it('a failed create keeps the text and says 맡기지 못했어요', async () => {

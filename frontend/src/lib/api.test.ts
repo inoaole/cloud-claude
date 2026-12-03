@@ -97,7 +97,7 @@ describe('stage 4 api', () => {
     const { createTask } = await import('./api');
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(201, { session: { id: 's' } }));
     vi.stubGlobal('fetch', fetchMock);
-    expect((await createTask({ device: 'mac', cwd: '/r/x', text: 'go', askPush: true })).id).toBe('s');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ device: 'mac', cwd: '/r/x', text: 'go', askPush: true });
+    expect((await createTask({ device: 'workspace', repo: 'o/r', text: 'go', askPush: true })).id).toBe('s');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ device: 'workspace', repo: 'o/r', text: 'go', askPush: true });
   });
 });

@@ -2,18 +2,18 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { IconBack } from '../components/icons';
 import { TopBar } from '../components/TopBar';
-import { createTask, listProjects, type Project } from '../lib/api';
+import { ApiError, createTask, listProjects, type Project } from '../lib/api';
 import styles from './NewTask.module.css';
 
-const keyOf = (p: Project) => `${p.device}:${p.path}`;
+const keyOf = (p: Project) => `${p.device}:${p.repo}`;
 
 /** 새 작업 (mockup CODE "+"): what to do, which project (its device comes with it), and what to ask
     about first. Only 올리기 can be switched; deleting and installing are always blocked (spec §6.4). */
 export function NewTask() {
   const navigate = useNavigate();
   const [text, setText] = useState('');
-  const [found, setFound] = useState<{ projects: Project[]; unreachable: string[] } | null>(null);
-  const [findFailed, setFindFailed] = useState(false);
+  const [found, setFound] = useState<{ projects: Project[] } | null>(null);
+  const [findFailed, setFindFailed] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [askPush, setAskPush] = useState(true);
   const [sending, setSending] = useState(false);
@@ -23,7 +23,11 @@ export function NewTask() {
     let alive = true;
     listProjects()
       .then((r) => { if (alive) setFound(r); })
-      .catch(() => { if (alive) setFindFailed(true); });
+      .catch((e) => {
+        if (!alive) return;
+        const code = e instanceof ApiError ? (e.body as { error?: string } | null)?.error : undefined;
+        setFindFailed(code === 'no_github_token' ? '허브에 GitHub 토큰이 없어요.' : '프로젝트를 찾지 못했어요.');
+      });
     return () => { alive = false; };
   }, []);
 
@@ -35,7 +39,7 @@ export function NewTask() {
     setSending(true);
     setFailed(false);
     try {
-      const s = await createTask({ device: project.device, cwd: project.path, text: text.trim(), askPush });
+      const s = await createTask({ device: project.device, repo: project.repo, text: text.trim(), askPush });
       navigate(`/machines/${encodeURIComponent(project.device)}?session=${encodeURIComponent(s.id)}`);
     } catch {
       setFailed(true);
@@ -54,19 +58,18 @@ export function NewTask() {
 
       <h2 className={styles.lab}>프로젝트</h2>
       {!found && !findFailed && <p className={styles.note}>프로젝트 찾는 중이에요</p>}
-      {findFailed && <p className={styles.note}>프로젝트를 찾지 못했어요.</p>}
-      {found && found.projects.length === 0 && <p className={styles.note}>git 프로젝트가 없어요.</p>}
+      {findFailed && <p className={styles.note}>{findFailed}</p>}
+      {found && found.projects.length === 0 && <p className={styles.note}>토큰으로 볼 수 있는 repo가 없어요.</p>}
       {found && found.projects.length > 0 && (
         <div className={`${styles.card} ${styles.list}`} role="radiogroup" aria-label="프로젝트">
           {found.projects.map((p) => (
             <label key={keyOf(p)} className={styles.row}>
               <input type="radio" name="project" className={styles.radio} checked={picked === keyOf(p)} onChange={() => setPicked(keyOf(p))} />
-              <span className={styles.x}><b>{p.name}</b><span>{p.deviceLabel}</span></span>
+              <span className={styles.x}><b>{p.name}</b><span>{p.repo}</span></span>
             </label>
           ))}
         </div>
       )}
-      {found?.unreachable.map((d) => <p key={d} className={styles.note}>{d}에 못 붙었어요</p>)}
 
       <h2 className={styles.lab}>먼저 물어볼 동작</h2>
       <div className={`${styles.card} ${styles.list}`}>
