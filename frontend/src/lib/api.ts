@@ -160,7 +160,7 @@ export async function killAgentSession(id: string): Promise<void> {
 
 // ── 나: the assistant's name and color, and the home conversation ─────────────
 export type CharacterColor = 'butter' | 'sky' | 'mint' | 'peach' | 'lilac';
-export interface MeSettings { name: string; color: CharacterColor }
+export interface MeSettings { name: string; color: CharacterColor; homeSessionId?: string | null }
 
 export async function getMe(): Promise<MeSettings> {
   const res = await apiFetch('/api/me');

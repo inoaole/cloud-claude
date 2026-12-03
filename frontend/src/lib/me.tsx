@@ -17,7 +17,10 @@ export function MeProvider({ children }: { children: ReactNode }) {
     getMe().then((m) => { if (alive) setMe(m); }).catch(() => { /* keep defaults */ });
     return () => { alive = false; };
   }, []);
-  const save = useCallback(async (patch: Partial<MeSettings>) => { setMe(await updateMe(patch)); }, []);
+  const save = useCallback(async (patch: Partial<MeSettings>) => {
+    const next = await updateMe(patch);
+    setMe((prev) => ({ ...prev, ...next }));
+  }, []);
   return <Ctx.Provider value={{ ...me, save }}>{children}</Ctx.Provider>;
 }
 

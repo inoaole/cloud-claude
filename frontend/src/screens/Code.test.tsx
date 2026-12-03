@@ -3,9 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ listAllSessions: vi.fn() }));
+const api = vi.hoisted(() => ({ listAllSessions: vi.fn(), getMe: vi.fn(), updateMe: vi.fn() }));
 vi.mock('../lib/api', () => api);
 import { Code } from './Code';
+import { MeProvider } from '../lib/me';
 
 const NOW = new Date('2026-12-03T10:00:00+09:00').getTime();
 const s = (over: Record<string, unknown>) => ({
@@ -15,13 +16,14 @@ const s = (over: Record<string, unknown>) => ({
 const Where = () => <div>AT {useLocation().pathname}{useLocation().search}</div>;
 const show = () => render(
   <MemoryRouter initialEntries={['/code']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <Routes><Route path="/code" element={<Code />} /><Route path="*" element={<Where />} /></Routes>
+    <MeProvider><Routes><Route path="/code" element={<Code />} /><Route path="*" element={<Where />} /></Routes></MeProvider>
   </MemoryRouter>,
 );
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(NOW);
+  api.getMe.mockResolvedValue({ name: '자비스', color: 'butter', homeSessionId: 'home0001' });
   api.listAllSessions.mockResolvedValue([
     s({ id: 'run00001', title: 'add dark toggle', status: 'running', turnStartedAt: NOW - 22 * 60_000 }),
     s({ id: 'ok000001', title: 'bump deps', cwd: '/w/dotfiles', turnStartedAt: NOW - 30 * 60_000 }),
@@ -72,5 +74,12 @@ describe('Code', () => {
     api.listAllSessions.mockResolvedValue([]);
     show();
     expect(await screen.findByText('맡긴 일이 아직 없어요.')).toBeInTheDocument();
+  });
+
+  it('the home conversation is not a task and is not listed', async () => {
+    api.listAllSessions.mockResolvedValue([s({ id: 'home0001', title: '홈', deviceId: 'hub', cwd: null }), s({ id: 'ok000001', title: 'bump deps' })]);
+    show();
+    expect(await screen.findByText('bump deps')).toBeInTheDocument();
+    expect(screen.queryByText('홈')).not.toBeInTheDocument();
   });
 });

@@ -286,8 +286,8 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
 // — not the cookie — authorizes the socket, alongside an Origin check (codex hardening).
 // ── 나: the assistant's name and color, and the home conversation ─────────────
 app.get('/api/me', requireAuth, (_req, res) => {
-  const { name, color } = me.get();
-  res.json({ name, color });
+  const { name, color, homeSessionId } = me.get();
+  res.json({ name, color, homeSessionId }); // the code tab leaves the home conversation out
 });
 app.put('/api/me', requireAuth, (req, res) => {
   try {

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { IconAlert, IconCheck, IconChev, IconPlus, IconTerm } from '../components/icons';
 import { TopBar } from '../components/TopBar';
 import { listAllSessions, type AgentSession } from '../lib/api';
+import { useMe } from '../lib/me';
 import styles from './Code.module.css';
 
 const where = (s: AgentSession) => [s.cwd?.split('/').filter(Boolean).pop(), s.deviceId].filter(Boolean).join(' · ');
@@ -21,12 +22,15 @@ function when(ms: number, now: number): string {
 /** 코드: every task handed to any device (mockup "CODE"). Running ones are cards; the rest are
     rows. A failed last result never looks done. Approvals and terminal previews come in stage 4. */
 export function Code() {
-  const [sessions, setSessions] = useState<AgentSession[] | null>(null);
+  const { homeSessionId } = useMe();
+  const [all, setAll] = useState<AgentSession[] | null>(null);
+  // The home conversation is the assistant itself, not a handed-over task.
+  const sessions = all && all.filter((s) => s.id !== homeSessionId);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let alive = true;
-    listAllSessions().then((l) => { if (alive) setSessions(l); }).catch(() => { if (alive) setSessions([]); });
+    listAllSessions().then((l) => { if (alive) setAll(l); }).catch(() => { if (alive) setAll([]); });
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => { alive = false; clearInterval(t); };
   }, []);
