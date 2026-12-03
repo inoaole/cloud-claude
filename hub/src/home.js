@@ -41,11 +41,16 @@ export function homePrepare({ me, store, tz, now, post = () => {} }) {
       }
       me.setSetting('homeDay', today);
       me.clearSetting('homeFresh');
+      // Kept until the fresh conversation really exists: a first turn that fails to start must
+      // not lose the assistant's own compact.
+      if (summary) me.setSetting('homeSummary', summary); else me.clearSetting('homeSummary');
       fresh = true;
     }
+    if (!fresh) me.clearSetting('homeSummary');
+    const carried = me.getSetting('homeSummary');
     me.setSetting('homeTurns', fresh ? 1 : turns + 1);
     let prefix = fresh ? HOME_PREAMBLE(me.get().name) : '';
-    if (fresh && summary) prefix += `[지난 대화 요약]\n${summary}\n\n`;
+    if (fresh && carried) prefix += `[지난 대화 요약]\n${carried}\n\n`;
     // agy has seen the morning message once a turn after it ended well; until then, pass it on.
     const events = store.read(session.id);
     const at = events.findLastIndex((e) => e.type === 'morning');

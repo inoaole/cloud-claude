@@ -118,3 +118,14 @@ test('six idle hours start fresh; five do not; a first turn is not idle', () => 
   g.prepare(g.store.get(g.s.id), 'first');
   assert.equal(g.posted.length, 0); // the very first conversation gets no "새 대화" line
 });
+
+test('Final: a summary survives a fresh turn that never got a conversation, and goes once one exists', () => {
+  const h = setup();
+  ongoing(h);
+  requestFresh(h.me, '요약 한 줄');
+  assert.ok(h.prepare(h.store.get(h.s.id), 'a').includes('[지난 대화 요약]\n요약 한 줄'));
+  // The turn failed to start: still no conversation id. The next turn carries the summary again.
+  assert.ok(h.prepare(h.store.get(h.s.id), 'b').includes('[지난 대화 요약]\n요약 한 줄'));
+  h.store.update(h.s.id, { conversationId: CID }); // that one started
+  assert.equal(h.prepare(h.store.get(h.s.id), 'c'), 'c');
+});
