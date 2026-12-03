@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { IconAlert, IconCheck, IconChev, IconPlus, IconTerm } from '../components/icons';
 import { TopBar } from '../components/TopBar';
-import { listAllSessions, type AgentSession } from '../lib/api';
-import { useMe } from '../lib/me';
+import { getMe, listAllSessions, type AgentSession } from '../lib/api';
 import styles from './Code.module.css';
 
 const where = (s: AgentSession) => [s.cwd?.split('/').filter(Boolean).pop(), s.deviceId].filter(Boolean).join(' · ');
@@ -22,17 +21,27 @@ function when(ms: number, now: number): string {
 /** 코드: every task handed to any device (mockup "CODE"). Running ones are cards; the rest are
     rows. A failed last result never looks done. Approvals and terminal previews come in stage 4. */
 export function Code() {
-  const { homeSessionId } = useMe();
   const [all, setAll] = useState<AgentSession[] | null>(null);
-  // The home conversation is the assistant itself, not a handed-over task.
-  const sessions = all && all.filter((s) => s.id !== homeSessionId);
+  const [homeId, setHomeId] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // The home conversation is the assistant itself, not a handed-over task. Its id is fetched
+  // with the list: it may have been created after the app loaded.
+  const sessions = all && all.filter((s) => s.id !== homeId);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let alive = true;
-    listAllSessions().then((l) => { if (alive) setAll(l); }).catch(() => { if (alive) setAll([]); });
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => { alive = false; clearInterval(t); };
+    const load = () => {
+      getMe().then((m) => { if (alive) setHomeId(m.homeSessionId ?? null); }).catch(() => {});
+      listAllSessions()
+        .then((l) => { if (alive) { setAll(l); setFailed(false); } })
+        .catch(() => { if (alive) setFailed(true); });
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+    load();
+    const t = setInterval(() => { setNow(Date.now()); load(); }, 30_000);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
 
   const running = (sessions ?? []).filter((s) => s.status === 'running');
@@ -41,7 +50,9 @@ export function Code() {
   return (
     <>
       <TopBar title="코드" right={<Link to="/machines" className={styles.add} aria-label="새 작업"><IconPlus /></Link>} />
-      {sessions?.length === 0 && <p className={styles.empty}>맡긴 일이 아직 없어요.</p>}
+      {failed && !sessions && <p className={styles.empty}>목록을 받지 못했어요.</p>}
+      {failed && sessions && <p className={styles.empty}>목록을 새로 받지 못했어요. 아래는 마지막으로 받은 것이에요.</p>}
+      {!failed && sessions?.length === 0 && <p className={styles.empty}>맡긴 일이 아직 없어요.</p>}
 
       {running.length > 0 && (
         <section aria-label="하는 중">

@@ -78,3 +78,15 @@ describe('Home', () => {
     expect(screen.getByRole('link', { name: '알림' })).toHaveAttribute('href', '/me#notifications');
   });
 });
+
+describe('Home — final review fixes', () => {
+  it('I3: a connection that fails says so and offers to reconnect', async () => {
+    show();
+    await screen.findByText(/chat for/);
+    act(() => { (chat.props!.onStatus as (c: string) => void)('error'); });
+    expect(screen.getByText('허브에 연결하지 못했어요.')).toBeInTheDocument();
+    const before = chat.props;
+    act(() => { screen.getByRole('button', { name: '다시 연결' }).click(); });
+    expect(chat.props).not.toBe(before);
+  });
+});

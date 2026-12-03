@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { IconAlert } from '../components/icons';
 import { Group } from '../components/Group';
 import { Cell } from '../components/Cell';
 import { getMarketLatest, type Briefing, type MarketLatest, type WatchlistCheck } from '../lib/api';
@@ -88,7 +89,7 @@ function Triggered({ checks }: { checks: WatchlistCheck[] }) {
     <div className={styles.alert} data-testid="triggered">
       {hit.map((w, i) => (
         <div key={`${w.ticker}-${w.rule}-${i}`} className={styles.alertRow}>
-          <span className={styles.alertHead}>⚠ {w.ticker} {money(w.price)} · {w.rule}</span>
+          <span className={styles.alertHead}><IconAlert width={12} height={12} /> {w.ticker} {money(w.price)} · {w.rule}</span>
           {w.action && <span className={styles.alertAction}>{w.action}</span>}
         </div>
       ))}

@@ -25,3 +25,4 @@
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
 .error { margin: 16px 4px 0; font-size: 14px; font-weight: 500; color: var(--t2); text-align: center; }
+.retry { font: inherit; font-weight: 700; color: var(--blue); background: none; border: 0; padding: 0; cursor: pointer; }

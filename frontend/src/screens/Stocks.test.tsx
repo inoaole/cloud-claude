@@ -99,3 +99,21 @@ describe('Stocks', () => {
     expect(screen.getByText('BRIEFING SCREEN')).toBeInTheDocument();
   });
 });
+
+describe('Stocks — final review fixes', () => {
+  it('C2: a failed briefing today says so and shows the last good one with its age', async () => {
+    api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { status: 'failed', date: '2026-12-03' }, last: briefing('2026-12-01', CHECKS) });
+    show();
+    expect(await screen.findByText('오늘 브리핑이 실패했어요')).toBeInTheDocument();
+    expect(screen.getByText('2일 전 종가')).toBeInTheDocument();
+    expect(screen.getByTestId('total')).toHaveTextContent('~$180');
+    expect(screen.queryByText(/^오늘은/)).not.toBeInTheDocument();
+  });
+
+  it('C2: a bare failed record with nothing older does not crash the app', async () => {
+    api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { status: 'failed', date: '2026-12-03' } });
+    show();
+    expect(await screen.findByText('오늘 브리핑이 실패했어요')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '오늘 브리핑' })).toBeInTheDocument();
+  });
+});

@@ -206,7 +206,7 @@
   color: var(--t3);
   text-align: center;
 }
-.bad { color: var(--danger); }
+.bad { color: var(--dn); } /* losses: Korean down color, as on 주식 */
 .sub {
   font-family: var(--ui);
   font-size: 13px;

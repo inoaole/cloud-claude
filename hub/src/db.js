@@ -170,9 +170,12 @@ export function latestBriefingsByDate(db, limit) {
     .map(({ date, payload }) => ({ date, payload }));
 }
 
-/** The newest briefing of any date (same tie-break as latestBriefing), or null. */
+/** The newest non-failed briefing of any date, or null. */
 export function lastBriefing(db) {
-  const row = db.prepare('SELECT date FROM briefings ORDER BY date DESC LIMIT 1').get();
-  return row ? latestBriefing(db, row.date) : null;
+  // A failed record is news about a run, not data to show: the last GOOD one.
+  return db.prepare(`
+    SELECT run_id, date, status, payload, audio_path, created_at FROM briefings
+    WHERE status != 'failed' ORDER BY date DESC, created_at DESC, run_id DESC LIMIT 1
+  `).get() ?? null;
 }
 

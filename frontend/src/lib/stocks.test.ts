@@ -46,3 +46,11 @@ describe('stocks', () => {
     expect(closeLabel('2026-12-01', '2026-12-03')).toBe('2일 전 종가');
   });
 });
+
+describe('stocks — final review fixes', () => {
+  it('I1: a stale briefing never speaks as today', () => {
+    expect(remark([chk('AAA')], 1)).toBe('1일 전 브리핑에서는 정해둔 선에 닿은 종목이 없었어요.');
+    expect(remark([chk('AAA', { triggered: true })], 2)).toBe('2일 전 브리핑에서 정해둔 선에 닿은 종목: AAA.');
+    expect(remark([chk('AAA')], 0)).toBe('오늘은 정해둔 선에 닿은 종목이 없어요.');
+  });
+});

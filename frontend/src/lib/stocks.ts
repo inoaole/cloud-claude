@@ -13,8 +13,8 @@ export interface Holding {
 
 export interface Trend { dates: string[]; prices: Record<string, (number | null)[]> }
 
-export function holdings(checks: WatchlistCheck[]): Holding[] {
-  return checks.filter((c) => c.position).map((c) => ({
+export function holdings(checks: WatchlistCheck[] | undefined): Holding[] {
+  return (checks ?? []).filter((c) => c.position).map((c) => ({
     ticker: c.ticker,
     quantity: c.position!.quantity,
     avgCost: c.position!.avg_cost,
@@ -64,12 +64,25 @@ export function totalsByDay(trend: Trend, hs: Holding[]): (number | null)[] {
 }
 
 /** The assistant's fixed remark under the total (stage 2: code-made, no model). */
-export function remark(checks: WatchlistCheck[]): string {
-  const hit = checks.filter((c) => c.triggered === true).map((c) => c.ticker);
+export function remark(checks: WatchlistCheck[] | undefined, staleDays = 0): string {
+  const list = checks ?? [];
+  const hit = list.filter((c) => c.triggered === true).map((c) => c.ticker);
+  const unknown = list.filter((c) => c.triggered === null).length;
+  if (staleDays > 0) {
+    // An old briefing never speaks as today's.
+    const when = `${staleDays}일 전 브리핑`;
+    if (hit.length) return `${when}에서 정해둔 선에 닿은 종목: ${hit.join(', ')}.`;
+    if (unknown) return `${when}에서는 가격을 못 받은 종목이 ${unknown}개 있었어요.`;
+    return `${when}에서는 정해둔 선에 닿은 종목이 없었어요.`;
+  }
   if (hit.length) return `정해둔 선에 닿은 종목이 있어요: ${hit.join(', ')}.`;
-  const unknown = checks.filter((c) => c.triggered === null).length;
   if (unknown) return `가격을 못 받은 종목이 ${unknown}개 있어요. 정해둔 선은 확인하지 못했어요.`;
   return '오늘은 정해둔 선에 닿은 종목이 없어요.';
+}
+
+/** Whole days between two YYYY-MM-DD dates (b − a). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((utc(b) - utc(a)) / 86_400_000);
 }
 
 const DAY = ['일', '월', '화', '수', '목', '금', '토'];

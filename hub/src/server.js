@@ -121,7 +121,8 @@ const worker = createAgentWorker({
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
-  notify: pusher.notify,
+  // The home chat answers while you look at it: no push for it (only background tasks).
+  notify: (p) => (p.sessionId && p.sessionId === me.get().homeSessionId ? undefined : pusher.notify(p)),
   commandOpts: { hubKeyPath: config.hubKeyPath },
 });
 

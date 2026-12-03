@@ -77,7 +77,10 @@ export function latestFor(getFn, now = Date.now(), getLastFn = () => null) {
   const { date, minutes } = kstParts(now);
   const row = getFn(date);
   if (row) {
-    return { state: 'ready', briefing: JSON.parse(row.payload), run_id: row.run_id };
+    const briefing = JSON.parse(row.payload);
+    // Today's run failed: also hand back the last good one, shown with its age.
+    const lastRow = row.status === 'failed' ? getLastFn() : null;
+    return { state: 'ready', briefing, run_id: row.run_id, ...(lastRow ? { last: JSON.parse(lastRow.payload) } : {}) };
   }
   const deadline = EXPECTED_HOUR_KST * 60 + EXPECTED_MINUTE_KST;
   // Nothing for today: the last one we have, so the phone can show it with its age

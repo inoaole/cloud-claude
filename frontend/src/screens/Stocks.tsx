@@ -5,7 +5,7 @@ import { Sparkline } from '../components/Sparkline';
 import { TopBar } from '../components/TopBar';
 import { getMarketLatest, getMarketTrend, type Briefing, type MarketLatest } from '../lib/api';
 import { useMe } from '../lib/me';
-import { closeLabel, dayChange, holdings, remark, total, totalsByDay, type Trend } from '../lib/stocks';
+import { closeLabel, dayChange, daysBetween, holdings, remark, total, totalsByDay, type Trend } from '../lib/stocks';
 import styles from './Stocks.module.css';
 
 const usd = (n: number, digits = 2) => n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -29,16 +29,19 @@ export function Stocks() {
     return () => { alive = false; };
   }, []);
 
-  const shown: Briefing | undefined = latest?.briefing ?? latest?.last;
+  // A failed run is news about the generator, not prices: show the last good briefing instead.
+  const todayFailed = latest?.briefing?.status === 'failed';
+  const shown: Briefing | undefined = todayFailed ? latest?.last : latest?.briefing ?? latest?.last;
   const hs = shown ? holdings(shown.watchlist_checks) : [];
   const sum = total(hs);
   // A partial total cannot be compared with a complete one: no change pill while any price is missing.
-  const change = latest?.briefing && sum.missing === 0 ? dayChange(trend, hs) : null;
+  const change = latest?.briefing && !todayFailed && sum.missing === 0 ? dayChange(trend, hs) : null;
   const status = failed ? '허브에 못 붙었어요'
     : !latest ? '…'
     : shown ? closeLabel(shown.date, localDate())
+    : todayFailed ? '브리핑 실패'
     : latest.state === 'pending' ? '브리핑 기다리는 중' : '브리핑 안 옴';
-  const notice = latest?.state === 'pending' ? '06:30에 와요' : latest?.state === 'missing' ? '오늘 브리핑이 안 왔어요' : '';
+  const notice = todayFailed ? '오늘 브리핑이 실패했어요' : latest?.state === 'pending' ? '06:30에 와요' : latest?.state === 'missing' ? '오늘 브리핑이 안 왔어요' : '';
 
   return (
     <>
@@ -65,7 +68,7 @@ export function Stocks() {
       {shown && (
         <div className={styles.say}>
           <Character color={color} size={30} />
-          <p className={styles.bubble}>{remark(shown.watchlist_checks)}</p>
+          <p className={styles.bubble}>{remark(shown.watchlist_checks, Math.max(0, daysBetween(shown.date, localDate())))}</p>
         </div>
       )}
 

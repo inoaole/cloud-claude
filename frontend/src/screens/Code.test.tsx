@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,6 +79,35 @@ describe('Code', () => {
   it('the home conversation is not a task and is not listed', async () => {
     api.listAllSessions.mockResolvedValue([s({ id: 'home0001', title: '홈', deviceId: 'hub', cwd: null }), s({ id: 'ok000001', title: 'bump deps' })]);
     show();
+    expect(await screen.findByText('bump deps')).toBeInTheDocument();
+    expect(screen.queryByText('홈')).not.toBeInTheDocument();
+  });
+});
+
+describe('Code — final review fixes', () => {
+  it('I4: a failed list says so instead of "nothing yet"', async () => {
+    api.listAllSessions.mockRejectedValue(new Error('down'));
+    show();
+    expect(await screen.findByText('목록을 받지 못했어요.')).toBeInTheDocument();
+    expect(screen.queryByText('맡긴 일이 아직 없어요.')).not.toBeInTheDocument();
+  });
+
+  it('I4: the list refreshes on its own', async () => {
+    show();
+    await screen.findByText('bump deps');
+    const calls = api.listAllSessions.mock.calls.length;
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(api.listAllSessions.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it('I5: the home session is left out even when the app-wide settings were loaded before it existed', async () => {
+    // No MeProvider: the code tab must learn the home id itself (the app-wide copy may be stale).
+    api.listAllSessions.mockResolvedValue([s({ id: 'home0001', title: '홈' }), s({ id: 'ok000001', title: 'bump deps' })]);
+    render(
+      <MemoryRouter initialEntries={['/code']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes><Route path="/code" element={<Code />} /></Routes>
+      </MemoryRouter>,
+    );
     expect(await screen.findByText('bump deps')).toBeInTheDocument();
     expect(screen.queryByText('홈')).not.toBeInTheDocument();
   });

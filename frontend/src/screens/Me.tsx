@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Character, CHARACTER_COLORS, type CharacterColor } from '../components/Character';
 import { IconChart, IconMac, IconPlus, IconTerm } from '../components/icons';
 import { getDevices, getHealth, logout, type Device } from '../lib/api';
@@ -29,6 +29,12 @@ export function Me() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { hash } = useLocation();
+  // The home bell links to #notifications; it sits below the fold, so bring it into view once the
+  // device list (which pushes it down) has loaded.
+  useEffect(() => {
+    if (hash === '#notifications' && devices) document.getElementById('notifications')?.scrollIntoView({ block: 'start' });
+  }, [hash, devices]);
 
   useEffect(() => {
     let alive = true;

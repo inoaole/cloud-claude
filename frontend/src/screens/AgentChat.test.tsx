@@ -410,3 +410,13 @@ describe('AgentChat — home variant', () => {
   });
 });
 
+describe('AgentChat — final review fixes', () => {
+  it('C1: a parent re-render with a new onStatus does not reopen the socket', async () => {
+    const { rerender } = render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    const first = lastWs;
+    rerender(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await act(async () => {});
+    expect(lastWs).toBe(first);
+  });
+});

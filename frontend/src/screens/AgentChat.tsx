@@ -231,6 +231,9 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
   const wsRef = useRef<WebSocket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const connectRef = useRef<() => void>(() => {});
+  // A parent may pass a new onStatus on every render; reconnecting for that would replay history.
+  const onStatusRef = useRef(onStatus);
+  onStatusRef.current = onStatus;
 
   useEffect(() => {
     let disposed = false;
@@ -239,14 +242,14 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
     const connect = async () => {
       if (connecting) return;
       connecting = true;
-      onStatus('connecting'); setReady(false); setClosedText('');
+      onStatusRef.current('connecting'); setReady(false); setClosedText('');
       try {
         const token = await getPtyToken();
         if (disposed) return;
         const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
         const ws = new WebSocket(`${scheme}://${window.location.host}/agent?device=${encodeURIComponent(id)}&session=${sessionId}&token=${token}`);
         wsRef.current = ws;
-        ws.onopen = () => { onStatus('connected'); setReady(true); };
+        ws.onopen = () => { onStatusRef.current('connected'); setReady(true); };
         let ended = ''; // why the Agent itself stopped, if it said so before the socket closed
         const finalizeActive = (text: string) => {
           dispatch({ type: 'CLOSE', ok: false, ms: null, text, now: Date.now() });
@@ -282,7 +285,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
               break;
             }
             case 'exit': ended = 'The Agent process exited.'; finalizeActive(ended); break;
-            case 'error': onStatus('error'); break;
+            case 'error': onStatusRef.current('error'); break;
             default: break;
           }
         };
@@ -292,12 +295,12 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
             const text = ended || CLOSE_TEXT[ev.code] || DEFAULT_CLOSE_TEXT;
             setClosedText(text);
             finalizeActive(text);
-            onStatus('closed');
+            onStatusRef.current('closed');
           }
         };
-        ws.onerror = () => { if (!disposed) onStatus('error'); };
+        ws.onerror = () => { if (!disposed) onStatusRef.current('error'); };
       } catch {
-        if (!disposed) onStatus('error');
+        if (!disposed) onStatusRef.current('error');
       } finally {
         connecting = false;
       }
@@ -322,7 +325,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
       document.removeEventListener('visibilitychange', onVisible);
       try { wsRef.current?.close(); } catch { /* noop */ }
     };
-  }, [id, sessionId, onStatus]);
+  }, [id, sessionId]);
 
   useEffect(() => { scrollRef.current?.scrollTo?.({ top: scrollRef.current.scrollHeight }); }, [turns]);
 
@@ -339,7 +342,7 @@ export function AgentChat({ id, sessionId, label, onStatus, variant = 'console',
   const stop = () => { wsRef.current?.send(JSON.stringify({ type: 'stop' })); dispatch({ type: 'STOP' }); setBusy(false); };
 
   return (
-    <div className={styles.chat}>
+    <div className={`${styles.chat} ${variant === 'console' ? styles.console : ''}`}>
       <div className={variant === 'home' ? styles.homeList : styles.transcript} ref={scrollRef}>
         {variant === 'home' ? <HomeTranscript turns={turns} closedText={closedText} /> : <>
         {turns.length === 0 && (

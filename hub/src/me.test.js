@@ -61,3 +61,11 @@ test('ensureHomeSession with no hub device in devices.json → { error: "no_hub_
   const { me, store } = fresh();
   assert.deepEqual(ensureHomeSession({ me, store, devices: [{ id: 'mac' }, { ...hub, enabled: false }], config }), { error: 'no_hub_device' });
 });
+
+test('I3: a remembered home session on a device that is no longer the hub is replaced', () => {
+  const { me, store } = fresh();
+  const old = ensureHomeSession({ me, store, devices: [{ id: 'oldhub', role: 'hub' }], config }).session;
+  const now = ensureHomeSession({ me, store, devices: [{ id: 'oldhub' }, hub], config }).session;
+  assert.notEqual(now.id, old.id);
+  assert.equal(now.deviceId, 'hub');
+});

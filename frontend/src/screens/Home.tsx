@@ -6,6 +6,7 @@ import { IconBell, IconMenu } from '../components/icons';
 import { ApiError, getHomeSession, type AgentSession } from '../lib/api';
 import { useMe } from '../lib/me';
 import { AgentChat } from './AgentChat';
+import type { Conn } from './DeviceConsole';
 import styles from './Home.module.css';
 
 const isNight = (d: Date) => d.getHours() >= 22 || d.getHours() < 6;
@@ -20,6 +21,8 @@ export function Home() {
   const [busy, setBusy] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [conn, setConn] = useState<Conn>('connecting');
+  const [attempt, setAttempt] = useState(0); // bumping it remounts the chat = a fresh connection
 
   useEffect(() => {
     let alive = true;
@@ -63,12 +66,19 @@ export function Home() {
         {doing}
       </div>
       {error && <p className={styles.error}>{error}</p>}
+      {(conn === 'error' || conn === 'closed') && !error && (
+        <p className={styles.error}>
+          {conn === 'error' ? '허브에 연결하지 못했어요.' : '연결이 끊겼어요.'}{' '}
+          <button type="button" className={styles.retry} onClick={() => { setConn('connecting'); setAttempt((n) => n + 1); }}>다시 연결</button>
+        </p>
+      )}
       {session && (
         <AgentChat
+          key={attempt}
           id={session.deviceId}
           sessionId={session.id}
           label={name}
-          onStatus={() => {}}
+          onStatus={setConn}
           variant="home"
           onBusy={onBusy}
         />

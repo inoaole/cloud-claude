@@ -101,3 +101,6 @@
 .toolLine { align-self: flex-start; display: flex; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--t2); padding: 0 6px; }
 .toolLineTarget { font-family: var(--mono); font-size: 12px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70vw; }
 .note { align-self: flex-start; font-size: 12.5px; font-weight: 500; color: var(--t2); padding: 0 6px; }
+
+/* The device console has no tab dock below it: clear the home indicator itself. */
+.console { padding: 0 var(--gutter) calc(var(--safe-bottom) + 8px); }

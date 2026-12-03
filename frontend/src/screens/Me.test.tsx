@@ -156,3 +156,17 @@ describe('나', () => {
   });
 });
 
+describe('나 — final review fixes', () => {
+  it('I6: arriving at #notifications scrolls the 알림 section into view', async () => {
+    const spy = vi.fn();
+    Element.prototype.scrollIntoView = spy;
+    render(
+      <MemoryRouter initialEntries={['/me#notifications']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MeProvider><Routes><Route path="/me" element={<Me />} /></Routes></MeProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByText('Ubuntu hub');
+    expect(spy).toHaveBeenCalled();
+    expect(spy.mock.contexts.some((el) => (el as Element).id === 'notifications')).toBe(true);
+  });
+});
