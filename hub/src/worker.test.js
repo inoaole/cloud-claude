@@ -55,7 +55,7 @@ class FakeChild extends EventEmitter {
   feed(s) { this.stdout.emit('data', Buffer.from(s)); }
 }
 
-function harness({ runResult = () => ({ code: 0, stdout: '' }), notify } = {}) {
+function harness({ runResult = () => ({ code: 0, stdout: '' }), notify, ...extra } = {}) {
   const clock = new FakeClock();
   const store = createSessionStore(openDb(':memory:'));
   const runs = [];
@@ -70,6 +70,7 @@ function harness({ runResult = () => ({ code: 0, stdout: '' }), notify } = {}) {
     timers: clock,
     livenessMs: 60_000,
     goneGraceMs: 5_000,
+    ...extra,
   });
   const device = { id: 'hub', role: 'hub' };
   const session = store.create({ deviceId: 'hub', title: 'fix it', provider: 'gemini', model: 'gemini-4-neon-high' });
@@ -100,7 +101,7 @@ test('a message starts a turn on the device with the prompt on stdin', async () 
   assert.equal(h.runs[0].stdin, wrapUserMessage('go', 'gemini'));
   assert.deepEqual(h.tail.cmd, tailCommand(h.device, h.session.id, 0, {}));
   assert.equal(h.store.get(h.session.id).status, 'running');
-  assert.deepEqual(h.store.read(h.session.id), [{ type: 'user', text: 'go' }]);
+  assert.deepEqual(h.store.read(h.session.id), [{ type: 'user', text: 'go', at: 1000 }]);
 });
 
 test('log lines become chat events, the transcript, and the stored offset', async () => {
@@ -395,4 +396,35 @@ test('I2: the push names its session so the hub can stay quiet for the home chat
   await started(h);
   h.tail.feed(result('hi') + EXIT(0));
   assert.equal(h.pushes[0].sessionId, h.session.id);
+});
+
+test('startTurn stores at and sends the prepared input', async () => {
+  const seen = [];
+  const h = harness({ prepare: (s, text) => { seen.push({ events: h.store.read(s.id).length, text }); return `PRE ${text}`; } });
+  await started(h, 'go');
+  assert.deepEqual(seen, [{ events: 1, text: 'go' }]); // prepared after the user event is stored
+  assert.equal(h.runs[0].stdin, wrapUserMessage('PRE go', 'gemini'));
+  assert.deepEqual(h.store.read(h.session.id), [{ type: 'user', text: 'go', at: 1000 }]); // the chat keeps what was typed
+});
+
+test('prepare may drop the conversation before the turn starts', async () => {
+  const h = harness({ prepare: (s, text) => { h.store.update(s.id, { conversationId: null }); return text; } });
+  h.store.update(h.session.id, { conversationId: CID });
+  await started(h, 'go');
+  assert.doesNotMatch(h.runs[0].cmd.args.at(-1), /--conversation/);
+});
+
+test('settingsFor picks the settings per session', async () => {
+  const h = harness({ settingsFor: (s) => (s.id === 'nobody' ? 'X' : '{"permissions":{"allow":["mcp(hub/*)"]}}') });
+  await started(h, 'go');
+  assert.match(h.runs[0].cmd.args.at(-1), /mcp\(hub\/\*\)/);
+});
+
+test('post stores and broadcasts', async () => {
+  const h = harness();
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  h.worker.post(h.session.id, { type: 'morning', text: '좋은 아침이에요.', at: 5 });
+  assert.deepEqual(h.store.read(h.session.id), [{ type: 'morning', text: '좋은 아침이에요.', at: 5 }]);
+  assert.deepEqual(ws.sent.at(-1), { type: 'morning', text: '좋은 아침이에요.', at: 5 });
 });

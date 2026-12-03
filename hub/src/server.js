@@ -33,6 +33,9 @@ import { handleSaveNote, getNote } from './notes.js';
 import { handleMcp } from './mcp.js';
 import { createHubTools } from './hub-tools.js';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import { homePrepare } from './home.js';
+import { WORKER_SETTINGS, homeSettings } from './worker-commands.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -121,7 +124,12 @@ function runOnDevice({ file, args }, stdin) {
 const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audit });
 
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
+// The home session is the assistant: hub MCP tools only, a fresh agy conversation each day.
+const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
+const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now });
 const worker = createAgentWorker({
+  settingsFor: (s) => (isHome(s) ? homeSettings(os.homedir()) : WORKER_SETTINGS),
+  prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : text),
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),

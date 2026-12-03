@@ -19,10 +19,13 @@ function killChild(child) {
  * @param spawn        ({file,args}) → child with stdout 'data' and 'exit' — the log follower
  * @param notify       ({title, body, url}) → void — a push; failures are swallowed
  * @param commandOpts  passed to every command builder ({ hubKeyPath })
+ * @param settingsFor  (session) → agy --settings JSON for its turns (undefined = the worker's own)
+ * @param prepare      (session, text) → the text agy gets; called after the user event is stored
  */
 export function createAgentWorker({
   store, run, spawn, notify = () => {}, now = Date.now, timers = globalThis,
   livenessMs = 60_000, goneGraceMs = 5_000, commandOpts = {},
+  settingsFor = () => undefined, prepare = (_session, text) => text,
 }) {
   const subs = new Map(); // sessionId → Set<ws>
   const live = new Map(); // sessionId → { device, mapper, offset, emitAfter, buf, sawResult, lastResult, child, tick, gone }
@@ -173,10 +176,14 @@ export function createAgentWorker({
 
   async function startTurn(device, id, text) {
     if (!store.get(id)) return;
-    store.append(id, { type: 'user', text });
+    store.append(id, { type: 'user', text, at: now() });
+    let input = text;
+    try { input = prepare(store.get(id), text); } catch { /* send what was typed */ }
     const s = store.update(id, { status: 'running', turnOffset: store.get(id).logOffset, turnStartedAt: now() });
     let r;
-    try { r = await run(startTurnCommand(device, s, commandOpts), wrapUserMessage(text, 'gemini')); } catch { r = { code: -1 }; }
+    try {
+      r = await run(startTurnCommand(device, s, { ...commandOpts, settings: settingsFor(s) }), wrapUserMessage(input, 'gemini'));
+    } catch { r = { code: -1 }; }
     if (store.get(id)?.status !== 'running') {
       // Stopped or removed while the start was in flight: the turn may exist on the device now.
       if (r.code === 0) await killTurn(device, id);
@@ -228,6 +235,12 @@ export function createAgentWorker({
 
   return {
     attach,
+    /** Add an event to a session's chat from outside a turn (the morning message) and show it live. */
+    post(id, evt) {
+      const stored = store.append(id, evt);
+      if (stored) broadcast(id, evt);
+      return stored;
+    },
     /** After a hub restart: re-read the running turn from its start, emitting only what is new. */
     resume(device, session) {
       follow(device, session, session.turnOffset, session.logOffset);

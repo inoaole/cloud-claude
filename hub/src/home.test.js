@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from './db.js';
+import { createSessionStore } from './sessions.js';
+import { createMe } from './me.js';
+import { homePrepare } from './home.js';
+
+const CID = '09b81b83-45af-40de-b4fc-7de66a735b57';
+const DAY1 = Date.parse('2026-12-03T01:00:00Z'); // 10:00 KST
+const DAY2 = Date.parse('2026-12-04T00:30:00Z'); // 09:30 KST next day
+
+function setup() {
+  const db = openDb(':memory:');
+  const store = createSessionStore(db);
+  const me = createMe(db);
+  me.update({ name: '모모' });
+  const s = store.create({ deviceId: 'hub', title: '홈', provider: 'gemini', model: 'm' });
+  let now = DAY1;
+  const prepare = homePrepare({ me, store, tz: 'Asia/Seoul', now: () => now });
+  return { store, me, s, prepare, at: (t) => { now = t; } };
+}
+
+test('first turn of a new day drops the conversation and adds the preamble', () => {
+  const { store, me, s, prepare, at } = setup();
+  me.setSetting('homeDay', '2026-12-03');
+  store.update(s.id, { conversationId: CID });
+  at(DAY2);
+  const input = prepare(store.get(s.id), '오늘 뭐 있어?');
+  assert.equal(store.get(s.id).conversationId, null);
+  assert.equal(me.getSetting('homeDay'), '2026-12-04');
+  assert.ok(input.startsWith('너는 "모모", 이 사람의 개인 비서다.'));
+  assert.ok(input.endsWith('\n\n오늘 뭐 있어?'));
+});
+
+test('same day keeps the conversation and adds nothing', () => {
+  const { store, me, s, prepare } = setup();
+  me.setSetting('homeDay', '2026-12-03');
+  store.update(s.id, { conversationId: CID });
+  assert.equal(prepare(store.get(s.id), 'hi'), 'hi');
+  assert.equal(store.get(s.id).conversationId, CID);
+});
+
+test('an unseen morning message is prefixed once', () => {
+  const { store, me, s, prepare } = setup();
+  me.setSetting('homeDay', '2026-12-03');
+  store.update(s.id, { conversationId: CID });
+  store.append(s.id, { type: 'morning', text: '좋은 아침이에요. 주식 브리핑은 아직 못 받았어요.', at: DAY1 - 1000 });
+  const first = prepare(store.get(s.id), '왜?');
+  assert.equal(first, '[오늘 아침 네가 먼저 보낸 말]\n좋은 아침이에요. 주식 브리핑은 아직 못 받았어요.\n\n왜?');
+  assert.equal(prepare(store.get(s.id), '그렇구나'), '그렇구나');
+});

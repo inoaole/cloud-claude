@@ -21,7 +21,23 @@ export const READ_ONLY_COMMANDS = [
   'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg',
   'git status', 'git log', 'git diff', 'git show', 'git branch --show-current',
 ];
-const SETTINGS = JSON.stringify({ permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`) } });
+// Workers never get the hub's MCP tools (spec §7): only the home assistant may call them.
+export const WORKER_SETTINGS = JSON.stringify({
+  permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`), deny: ['mcp(*)'] },
+});
+
+/** The home assistant: hub MCP tools only. agy reads a tool's schema file before calling it, so that
+    folder is readable. Other reads have no rule, and are refused without asking. There is no
+    `read_file(*)` deny, because deny beats allow (tested 2026-12-03, agy 1.5.22). Commands, writes
+    and URLs are denied by rule, so agy can say it could not, instead of ending the turn empty. */
+export function homeSettings(homeDir) {
+  return JSON.stringify({
+    permissions: {
+      allow: ['mcp(hub/*)', `read_file(${homeDir}/.gemini/antigravity-cli/mcp/hub/*)`],
+      deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
+    },
+  });
+}
 
 const PATH_EXPORT = 'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"';
 
@@ -33,14 +49,14 @@ const dir = (sessionId) => `"$HOME/.cloud-claude/agent/${id(sessionId)}"`;
 const tmuxName = (sessionId) => `cc-${id(sessionId)}`;
 
 /** The command tmux runs for one turn. Exported for the test that executes it. */
-export function turnScript(session) {
+export function turnScript(session, settings = WORKER_SETTINGS) {
   const model = session.model || 'gemini-4-neon-high';
   if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
   const cid = session.conversationId;
   if (cid != null && !/^[0-9a-f-]{36}$/.test(cid)) throw new Error('unsafe conversation id');
   const cd = session.cwd != null ? `cd ${sq(assertCwd(session.cwd))} && ` : '';
   const agy = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
-    '--model', model, '--mode', 'accept-edits', '--settings', sq(SETTINGS),
+    '--model', model, '--mode', 'accept-edits', '--settings', sq(settings),
     ...(cid ? ['--conversation', cid] : [])].join(' ');
   return `${PATH_EXPORT}; d=${dir(session.id)}; ${cd}${agy} < "$d/turn.in" >> "$d/log.ndjson" 2>> "$d/err.log"; `
     + `echo "{\\"${WORKER_EXIT_KEY}\\":$?}" >> "$d/log.ndjson"`;
@@ -49,7 +65,7 @@ export function turnScript(session) {
 /** Write stdin to turn.in, print the log's current size in bytes (where this turn's output will
     begin), then start the turn detached in tmux. */
 export function startTurnCommand(device, session, opts = {}) {
-  const script = turnScript(session);
+  const script = turnScript(session, opts.settings);
   return deviceCommand(device,
     `${PATH_EXPORT}; d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && { wc -c < "$d/log.ndjson" 2>/dev/null || echo 0; } && tmux new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
     opts);

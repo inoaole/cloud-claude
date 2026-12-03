@@ -9,7 +9,7 @@ import { createMe, ensureHomeSession } from './me.js';
 
 const fresh = () => { const db = openDb(':memory:'); return { db, me: createMe(db), store: createSessionStore(db) }; };
 const hub = { id: 'hub', role: 'hub', enabled: true };
-const config = { agentModel: 'gemini-4-neon-high' };
+const config = { agentModel: 'gemini-4-neon-high', homeModel: 'gemini-4-hydrogen-low' };
 
 test('me: defaults to 자비스 and butter', () => {
   assert.deepEqual(fresh().me.get(), { name: '자비스', color: 'butter', homeSessionId: null });
@@ -43,7 +43,7 @@ test('Review Focus 3: ensureHomeSession creates a Gemini session on the hub devi
   const r = ensureHomeSession({ me, store, devices: [{ id: 'mac' }, hub], config });
   assert.equal(r.session.deviceId, 'hub');
   assert.equal(r.session.provider, 'gemini');
-  assert.equal(r.session.model, 'gemini-4-neon-high');
+  assert.equal(r.session.model, 'gemini-4-hydrogen-low');
   assert.equal(me.get().homeSessionId, r.session.id);
 });
 
@@ -68,4 +68,21 @@ test('I3: a remembered home session on a device that is no longer the hub is rep
   const now = ensureHomeSession({ me, store, devices: [{ id: 'oldhub' }, hub], config }).session;
   assert.notEqual(now.id, old.id);
   assert.equal(now.deviceId, 'hub');
+});
+
+test('ensureHomeSession moves the home session to the home model', () => {
+  const { me, store } = fresh();
+  const old = store.create({ deviceId: 'hub', title: '홈', provider: 'gemini', model: 'gemini-4-neon-high' });
+  me.setHomeSessionId(old.id);
+  const r = ensureHomeSession({ me, store, devices: [hub], config });
+  assert.equal(r.session.id, old.id);
+  assert.equal(r.session.model, 'gemini-4-hydrogen-low');
+  assert.equal(store.get(old.id).model, 'gemini-4-hydrogen-low');
+});
+
+test('settings survive and are per key', () => {
+  const { me } = fresh();
+  assert.equal(me.getSetting('homeDay'), null);
+  me.setSetting('homeDay', '2026-12-03');
+  assert.equal(me.getSetting('homeDay'), '2026-12-03');
 });
