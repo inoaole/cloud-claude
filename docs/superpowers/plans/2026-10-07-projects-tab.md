@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Growth 탭을 Projects 탭으로 바꾸고, mabc(Unikey) 팀의 사람별 진도(주간 판정 + 이번 주 PR)와 지정 Discord 채널 메시지를 한 화면에 보여준다.
+**Goal:** Growth 탭을 Projects 탭으로 바꾸고, mabc(TeamApp) 팀의 사람별 진도(주간 판정 + 이번 주 PR)와 지정 Discord 채널 메시지를 한 화면에 보여준다.
 
 **Architecture:** 허브가 요청이 올 때 직접 모은다. penalty-bot의 `config.json`/`ledger.json`은 같은 서버 디스크에서 읽고, GitHub·Discord는 REST로 호출한다. 결과는 프로젝트별로 60초 메모리 캐시한다. 순수 로직은 `hub/src/projects.js` 한 파일에 두고 `fetchFn`/`readFn`을 주입받아 HTTP 없이 테스트한다(`market.js` 패턴). 프론트는 목록과 상세 화면 두 개를 `Projects.tsx` 한 파일에 둔다.
 
@@ -95,8 +95,8 @@ test('weekStart: 일 23:59 KST 까지는 같은 주, 월 00:00 KST 부터 새 �
 // ── 모드: penalty-bot selftest 표를 그대로 ─────────────────────────────────────
 
 test('modeFor 는 penalty-bot mode_for 와 같은 표를 낸다', () => {
-  const sy = { name: '서윤', rest: ['2026-10-13', '2026-10-28'] };
-  const jh = { name: '종현', rest: ['2026-10-20', '2026-10-28'] };
+  const sy = { name: '팀원B', rest: ['2026-10-13', '2026-10-28'] };
+  const jh = { name: '팀원A', rest: ['2026-10-20', '2026-10-28'] };
   const table = {
     '2026-09-28': ['plan', 'plan'], '2026-10-05': ['dev', 'dev'],
     '2026-10-12': ['exempt', 'dev'], '2026-10-19': ['exempt', 'exempt'],
@@ -111,24 +111,24 @@ test('modeFor 는 penalty-bot mode_for 와 같은 표를 낸다', () => {
 // ── on track ──────────────────────────────────────────────────────────────────
 
 const weeks = {
-  '2026-09-21': { 종현: { status: 'fail', reason: 'a' } },
-  '2026-09-28': { 종현: { status: 'pass', reason: 'b' }, 서윤: { status: 'fail', reason: 'c' } },
-  '2026-10-05': { 종현: { status: 'exempt' }, 서윤: { status: 'hold', reason: 'd' } },
+  '2026-09-21': { 팀원A: { status: 'fail', reason: 'a' } },
+  '2026-09-28': { 팀원A: { status: 'pass', reason: 'b' }, 팀원B: { status: 'fail', reason: 'c' } },
+  '2026-10-05': { 팀원A: { status: 'exempt' }, 팀원B: { status: 'hold', reason: 'd' } },
 };
 
 test('summarizePerson: 가장 늦은 주로 판정하고 이력은 오래된 순 최대 4주', () => {
-  const jh = summarizePerson(weeks, '종현');
+  const jh = summarizePerson(weeks, '팀원A');
   assert.equal(jh.onTrack, true); // exempt
   assert.deepEqual(jh.history.map((h) => h.week), ['2026-09-21', '2026-09-28', '2026-10-05']);
   assert.equal(jh.history[2].reason, ''); // exempt 에는 reason 이 없다
-  assert.equal(summarizePerson(weeks, '서윤').onTrack, true); // hold
+  assert.equal(summarizePerson(weeks, '팀원B').onTrack, true); // hold
   assert.equal(summarizePerson({ '2026-10-05': { a: { status: 'fail' } } }, 'a').onTrack, false);
   const many = Object.fromEntries(['01', '02', '03', '04', '05'].map((d) => [`2026-10-${d}`, { a: { status: 'pass' } }]));
   assert.equal(summarizePerson(many, 'a').history.length, 4);
 });
 
 test('ledger 에 없는 새 팀원은 null 이고 팀 분모에서 빠진다', () => {
-  const nw = summarizePerson(weeks, '찬웅');
+  const nw = summarizePerson(weeks, '팀원C');
   assert.deepEqual(nw, { history: [], onTrack: null });
   assert.deepEqual(teamSummary([{ onTrack: true }, { onTrack: false }, { onTrack: null }]), { onTrack: 1, judged: 2 });
   assert.equal(teamSummary([{ onTrack: null }]), null);
@@ -144,10 +144,10 @@ const pr = (over) => ({
 
 test('filterPrs: 작성자 대소문자 무시, 주 경계, merged 판정, 라벨', () => {
   const pulls = [
-    { repo: 'uni-keyyy/uni-keyyy_web', pr: pr({ number: 30, user: { login: 'InoAole' }, merged_at: '2026-10-06T00:00:00Z', state: 'closed' }) },
-    { repo: 'uni-keyyy/uni-keyyy_api', pr: pr({ number: 2, updated_at: '2026-10-04T23:59:59+09:00' }) }, // 지난주
-    { repo: 'uni-keyyy/uni-keyyy_api', pr: pr({ number: 3, user: { login: 'banunas' } }) }, // 남의 PR
-    { repo: 'uni-keyyy/uni-keyyy_api', pr: pr({ number: 4 }) }, // 월 00:00 정각
+    { repo: 'example-team/example-team_web', pr: pr({ number: 30, user: { login: 'InoAole' }, merged_at: '2026-10-06T00:00:00Z', state: 'closed' }) },
+    { repo: 'example-team/example-team_api', pr: pr({ number: 2, updated_at: '2026-10-04T23:59:59+09:00' }) }, // 지난주
+    { repo: 'example-team/example-team_api', pr: pr({ number: 3, user: { login: 'member-b' } }) }, // 남의 PR
+    { repo: 'example-team/example-team_api', pr: pr({ number: 4 }) }, // 월 00:00 정각
   ];
   assert.deepEqual(filterPrs(pulls, 'inoaole', start), [
     { label: 'web#30', title: 't', url: 'u', state: 'merged' },
@@ -163,8 +163,8 @@ test('github 가 비어 있는 팀원은 터지지 않고 빈 목록', () => {
 
 test('mapMessage: global_name 우선, 빈 content 와 첨부 수', () => {
   assert.deepEqual(
-    mapMessage({ id: '1', author: { username: 'u', global_name: '찬웅' }, content: '', timestamp: 'T', attachments: [{}, {}] }),
-    { id: '1', author: '찬웅', content: '', ts: 'T', attachments: 2 },
+    mapMessage({ id: '1', author: { username: 'u', global_name: '팀원C' }, content: '', timestamp: 'T', attachments: [{}, {}] }),
+    { id: '1', author: '팀원C', content: '', ts: 'T', attachments: 2 },
   );
   assert.equal(mapMessage({ id: '2', author: { username: 'u', global_name: null }, timestamp: 'T' }).author, 'u');
 });
@@ -328,17 +328,17 @@ import { getProject, listItem } from './projects.js';
 
 const NOW = kst('2026-10-07T09:00:00');
 const project = {
-  id: 'mabc', name: 'Unikey', penaltyBotDir: '/pb',
+  id: 'mabc', name: 'TeamApp', penaltyBotDir: '/pb',
   discordChannels: [{ id: '1', name: 'a' }, { id: '2', name: 'b' }],
 };
 const cfg = {
   repos: ['o/r_web'], plan_until: '2026-10-05',
   people: [
-    { name: '종현', github: 'inoaole', rest: ['2026-10-20', '2026-10-28'] },
-    { name: '서윤', github: 'banunas', rest: ['2026-10-13', '2026-10-28'] },
+    { name: '팀원A', github: 'inoaole', rest: ['2026-10-20', '2026-10-28'] },
+    { name: '팀원B', github: 'member-b', rest: ['2026-10-13', '2026-10-28'] },
   ],
 };
-const ledger = { weeks: { '2026-09-28': { 종현: { status: 'pass', reason: 'x' }, 서윤: { status: 'fail', reason: 'y' } } } };
+const ledger = { weeks: { '2026-09-28': { 팀원A: { status: 'pass', reason: 'x' }, 팀원B: { status: 'fail', reason: 'y' } } } };
 const enoent = () => Promise.reject(Object.assign(new Error('nope'), { code: 'ENOENT' }));
 const files = (map) => (f) => (f in map ? Promise.resolve(map[f]) : enoent());
 const okFiles = files({ '/pb/config.json': JSON.stringify(cfg), '/pb/ledger.json': JSON.stringify(ledger) });
@@ -372,7 +372,7 @@ test('정상: 팀 요약, 사람별 모드·PR·이력, 채널별 메시지', as
   assert.equal(sy.onTrack, false);
   assert.deepEqual([d.ledger.state, d.github.state, d.discord.state], ['ok', 'ok', 'ok']);
   assert.deepEqual(d.discord.channels.map((c) => c.messages[0].id), ['m2', 'm1']);
-  assert.deepEqual(listItem(d), { id: 'mabc', name: 'Unikey', summary: { onTrack: 1, judged: 2 }, lastMessageAt: '2026-10-07T00:00:00.000000+00:00' });
+  assert.deepEqual(listItem(d), { id: 'mabc', name: 'TeamApp', summary: { onTrack: 1, judged: 2 }, lastMessageAt: '2026-10-07T00:00:00.000000+00:00' });
 });
 
 test('GitHub 실패(레포 하나 404 포함)는 error + prs null — "PR 없음" 으로 위장하지 않는다', async () => {
@@ -637,7 +637,7 @@ app.get('/api/projects/:id', requireAuth, async (req, res) => {
 [
   {
     "id": "mabc",
-    "name": "Unikey",
+    "name": "TeamApp",
     "penaltyBotDir": "/home/ubuntu/penalty-bot",
     "discordChannels": [
       { "id": "1482547310591348769", "name": "벌금bot" }
@@ -757,16 +757,16 @@ const renderDetail = () => render(
 );
 
 const detail = (over: Partial<ProjectDetailData> = {}): ProjectDetailData => ({
-  id: 'mabc', name: 'Unikey', weekStart: '2026-10-05',
+  id: 'mabc', name: 'TeamApp', weekStart: '2026-10-05',
   team: {
     state: 'ok', summary: { onTrack: 1, judged: 2 },
     people: [
-      { name: '종현', github: 'inoaole', mode: 'dev', onTrack: true,
+      { name: '팀원A', github: 'inoaole', mode: 'dev', onTrack: true,
         history: [{ week: '2026-09-28', status: 'pass', reason: 'ok' }],
         prs: [{ label: 'web#30', title: 't', url: 'https://x/30', state: 'merged' }] },
-      { name: '서윤', github: 'banunas', mode: 'dev', onTrack: false,
+      { name: '팀원B', github: 'member-b', mode: 'dev', onTrack: false,
         history: [{ week: '2026-09-28', status: 'fail', reason: '지난주 PR 없음' }], prs: [] },
-      { name: '찬웅', github: null, mode: 'exempt', onTrack: null, history: [], prs: [] },
+      { name: '팀원C', github: null, mode: 'exempt', onTrack: null, history: [], prs: [] },
     ],
   },
   ledger: { state: 'ok' },
@@ -775,8 +775,8 @@ const detail = (over: Partial<ProjectDetailData> = {}): ProjectDetailData => ({
     state: 'ok',
     channels: [
       { id: '1', name: 'general', state: 'ok', messages: [
-        { id: 'm1', author: '찬웅', content: '<b>x</b>', ts: '2026-10-07T00:00:00+00:00', attachments: 0 },
-        { id: 'm2', author: '서윤', content: '', ts: '2026-10-06T00:00:00+00:00', attachments: 2 },
+        { id: 'm1', author: '팀원C', content: '<b>x</b>', ts: '2026-10-07T00:00:00+00:00', attachments: 0 },
+        { id: 'm2', author: '팀원B', content: '', ts: '2026-10-06T00:00:00+00:00', attachments: 2 },
       ] },
       { id: '2', name: '벌금bot', state: 'error', messages: [] },
     ],
@@ -789,7 +789,7 @@ describe('ProjectList', () => {
 
   it('요약을 보여주고, 판정이 없으면 "판정 없음"', async () => {
     mockList.mockResolvedValue([
-      { id: 'mabc', name: 'Unikey', summary: { onTrack: 2, judged: 3 }, lastMessageAt: null },
+      { id: 'mabc', name: 'TeamApp', summary: { onTrack: 2, judged: 3 }, lastMessageAt: null },
       { id: 'swyp', name: 'SWYP 7기', summary: null, lastMessageAt: null },
     ]);
     renderList();
@@ -823,7 +823,7 @@ describe('ProjectDetail', () => {
     d.team.people = d.team.people.map((p) => ({ ...p, prs: null }));
     mockDetail.mockResolvedValue(d);
     renderDetail();
-    expect(await screen.findAllByText('PR 확인 불가')).toHaveLength(2); // 휴식 중인 찬웅은 제외
+    expect(await screen.findAllByText('PR 확인 불가')).toHaveLength(2); // 휴식 중인 팀원C은 제외
     expect(screen.queryByText('이번 주 PR 없음')).not.toBeInTheDocument();
   });
 
@@ -1174,4 +1174,4 @@ git commit -m "feat(ui): Growth 탭을 Projects 탭으로 교체"
 - [ ] 서버 `~/cloud-claude/.env`에 `DISCORD_BOT_TOKEN`, `GITHUB_TOKEN` 추가 (`~/penalty-bot/.env`와 같은 값)
 - [ ] `ls -l ~/penalty-bot/config.json ~/penalty-bot/ledger.json`로 `ubuntu`가 읽을 수 있는지 확인
 - [ ] `frontend/dist` + `hub/` 배포 → `sudo systemctl restart cloud-claude-hub` → `curl -s localhost:8787/healthz`
-- [ ] 폰에서 Projects → Unikey 확인
+- [ ] 폰에서 Projects → TeamApp 확인

@@ -121,9 +121,9 @@ One-time:
 # hub .env — same value as ~/penalty-bot/.env
 CLAUDE_CODE_OAUTH_TOKEN=...
 # projects.json — mabc entry
-"schedule": { "repo": "uni-keyyy/Unikey-outline", "path": "기획/schedule.json" }
+"schedule": { "repo": "example-team/team-outline", "path": "기획/schedule.json" }
 ```
-The bot token (`claude-bot-jh`) needs **Read** on `uni-keyyy/Unikey-outline`.
+The bot token (`<bot account>`) needs **Read** on `example-team/team-outline`.
 
 Versions come from **GitHub milestones** on the penalty-bot `repos` (title `0.1.0 — MVP` → version
 `0.1.0`, due date required). Issues attached to a milestone are its features; owner = assignee,

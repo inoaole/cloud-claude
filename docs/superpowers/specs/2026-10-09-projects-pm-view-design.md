@@ -26,7 +26,7 @@ Projects 탭은 연결은 되지만 한눈에 안 들어온다. Discord 원문 �
 
 | 사실 | 출처 | 갱신 |
 |---|---|---|
-| 계획 (기간·버전·기능·오너) | **`schedule.json`** — 팀 레포 `uni-keyyy/Unikey-outline`의 `기획/schedule.json`, GitHub contents API로 읽음 | 요청 시 (60초 캐시) |
+| 계획 (기간·버전·기능·오너) | **`schedule.json`** — 팀 레포 `example-team/team-outline`의 `기획/schedule.json`, GitHub contents API로 읽음 | 요청 시 (60초 캐시) |
 | 기능이 끝났는가 | 기능에 연결된 **GitHub 이슈** 상태 + 그 이슈를 `#N`으로 언급하는 PR | 요청 시 |
 | 팀원·주간 판정·이번 주 PR | 기존 그대로 (penalty-bot `config.json`/`ledger.json`, GitHub pulls) | 요청 시 |
 | Discord 요약, PR 판정 | **배치 러너**가 `claude -p`로 만든 `data/briefs/<project>.json` | cron 2시간마다 |
@@ -50,8 +50,8 @@ v6 일정(`mabc_final/docs/개발_일정_v6.md`)을 옮긴 것. 사람이 손으
   ],
   "versions": [
     { "id": "0.0.3", "due": "2026-10-12", "goal": "한 줄 관통", "features": [
-      { "name": "기획 CRUD · 배포", "owner": "종현", "issues": ["uni-keyyy/uni-keyyy_api#4"] },
-      { "name": "PRD 슬라이스", "owner": "서윤", "issues": [] }
+      { "name": "기획 CRUD · 배포", "owner": "팀원A", "issues": ["example-team/example-team_api#4"] },
+      { "name": "PRD 슬라이스", "owner": "팀원B", "issues": [] }
     ] }
   ]
 }
@@ -66,10 +66,10 @@ v6 일정(`mabc_final/docs/개발_일정_v6.md`)을 옮긴 것. 사람이 손으
 
 ```json
 { "id": "mabc", "...": "기존 필드",
-  "schedule": { "repo": "uni-keyyy/Unikey-outline", "path": "기획/schedule.json" } }
+  "schedule": { "repo": "example-team/team-outline", "path": "기획/schedule.json" } }
 ```
 
-`schedule`이 없으면 계획 섹션은 `unconfigured`. 봇 토큰(`claude-bot-jh`)에 Unikey-outline **Read** 권한을 추가해야 한다(사용자 작업). 권한이 없으면 404 → `plan.state = error`.
+`schedule`이 없으면 계획 섹션은 `unconfigured`. 봇 토큰(`<bot account>`)에 TeamApp-outline **Read** 권한을 추가해야 한다(사용자 작업). 권한이 없으면 404 → `plan.state = error`.
 
 ## 3. 판정 규칙 (허브, 결정적 — LLM 없음)
 
@@ -123,7 +123,7 @@ v6 일정(`mabc_final/docs/개발_일정_v6.md`)을 옮긴 것. 사람이 손으
 ```json
 { "generatedAt": "2026-10-09T08:00:00Z",
   "tldr": [ { "day": "2026-10-09", "count": 47, "items": [ { "kind": "결정", "text": "…" } ] } ],
-  "reviews": { "uni-keyyy/uni-keyyy_web#12@<sha>": { "label": "web#12", "author": "chanwoongYoon", "title": "…", "url": "…",
+  "reviews": { "example-team/example-team_web#12@<sha>": { "label": "web#12", "author": "chanwoongYoon", "title": "…", "url": "…",
                "verdict": "suspect", "signals": [ … ], "question": "…" } } }
 ```
 
@@ -140,9 +140,9 @@ v6 일정(`mabc_final/docs/개발_일정_v6.md`)을 옮긴 것. 사람이 손으
   "plan": { "state": "ok", "today": "2026-10-09",
     "phases": [ … ], "milestones": [ { "id": "0.0.3", "due": "2026-10-12", "done": false } ],
     "current": { "id": "0.0.3", "due": "2026-10-12", "goal": "한 줄 관통", "daysLeft": 3,
-      "features": [ { "name": "PRD 슬라이스", "owner": "서윤", "status": "todo", "pr": null } ] } },
+      "features": [ { "name": "PRD 슬라이스", "owner": "팀원B", "status": "todo", "pr": null } ] } },
   "health": { "level": "risk", "why": "0.0.3까지 3일, PRD 슬라이스 시작 전" },
-  "exceptions": [ { "kind": "stalled", "who": "서윤", "text": "…" },
+  "exceptions": [ { "kind": "stalled", "who": "팀원B", "text": "…" },
                   { "kind": "review", "label": "web#12", "verdict": "suspect", "text": "…", "question": "…" } ],
   "brief": { "state": "ok", "generatedAt": "…", "tldr": [ … ], "reviews": [ … ] }
 }
@@ -201,7 +201,7 @@ v6 일정(`mabc_final/docs/개발_일정_v6.md`)을 옮긴 것. 사람이 손으
 
 ## 10. 배포·운영
 
-1. 사용자: 봇 토큰에 Unikey-outline Read 권한 추가, `기획/schedule.json` 커밋(플랜에서 v6 문서로 초안 생성), 볼 Discord 채널 ID 추가.
+1. 사용자: 봇 토큰에 TeamApp-outline Read 권한 추가, `기획/schedule.json` 커밋(플랜에서 v6 문서로 초안 생성), 볼 Discord 채널 ID 추가.
 2. 허브 `.env`에 `CLAUDE_CODE_OAUTH_TOKEN` 추가.
 3. 서버 crontab: `0 */2 * * * cd ~/cloud-claude && /usr/bin/node hub/src/brief.js >> brief.log 2>&1`.
 4. 허브 파일 + `frontend/dist` 배포(기존 절차) → 러너 1회 수동 실행 → 폰 확인.
