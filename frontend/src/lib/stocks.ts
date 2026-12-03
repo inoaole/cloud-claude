@@ -2,66 +2,19 @@
 // watchlist_checks and the hub's price trend; nothing is guessed. Unknown stays unknown.
 import type { WatchlistCheck } from './api';
 
-export interface Holding {
-  ticker: string;
-  quantity: number;
-  avgCost: number;
-  price: number | null;
-  /** vs. average cost, as a ratio (0.2 = +20%). null when the price is unknown. */
-  changeRate: number | null;
-}
+export type Cur = 'krw' | 'usd';
 
-export interface Trend { dates: string[]; prices: Record<string, (number | null)[]> }
-
-export function holdings(checks: WatchlistCheck[] | undefined): Holding[] {
-  return (checks ?? []).filter((c) => c.position).map((c) => ({
-    ticker: c.ticker,
-    quantity: c.position!.quantity,
-    avgCost: c.position!.avg_cost,
-    price: c.price,
-    changeRate: c.position!.pnl_rate,
-  }));
+/** ₩16,420,000 · $12,430 · $126.65. Dollars keep cents under $1,000 unless `digits` says (totals pass 0). */
+export function money(v: number, cur: Cur, digits?: number): string {
+  if (cur === 'krw') return `₩${Math.round(Math.abs(v)).toLocaleString('en-US')}`;
+  digits ??= Math.abs(v) >= 1000 ? 0 : 2;
+  return `$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
-
-/** Sum of price × quantity over priced holdings. value is null when none is priced. */
-export function total(hs: Holding[]): { value: number | null; missing: number } {
-  const priced = hs.filter((h) => h.price != null);
-  return {
-    value: priced.length ? priced.reduce((s, h) => s + h.price! * h.quantity, 0) : null,
-    missing: hs.length - priced.length,
-  };
-}
-
-/** Change between the last two trend days, only when every holding is priced on both. */
-export function dayChange(trend: Trend, hs: Holding[]): { amount: number; rate: number } | null {
-  const n = trend.dates.length;
-  if (n < 2 || hs.length === 0) return null;
-  let prev = 0;
-  let last = 0;
-  for (const h of hs) {
-    const p = trend.prices[h.ticker];
-    const a = p?.[n - 2];
-    const b = p?.[n - 1];
-    if (a == null || b == null) return null;
-    prev += a * h.quantity;
-    last += b * h.quantity;
-  }
-  return prev > 0 ? { amount: last - prev, rate: (last - prev) / prev } : null;
-}
-
-/** Per-day portfolio value for the hero line: null on a day any holding is unpriced. */
-export function totalsByDay(trend: Trend, hs: Holding[]): (number | null)[] {
-  return trend.dates.map((_, i) => {
-    if (hs.length === 0) return null;
-    let sum = 0;
-    for (const h of hs) {
-      const p = trend.prices[h.ticker]?.[i];
-      if (p == null) return null;
-      sum += p * h.quantity;
-    }
-    return sum;
-  });
-}
+const sign = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '');
+/** +₩1,230,000 · −$25 */
+export const signedMoney = (v: number, cur: Cur, digits?: number) => `${sign(v)}${money(v, cur, digits)}`;
+/** +8.1% · −0.2% (rates are ratios) */
+export const pct = (r: number) => `${sign(r)}${Math.abs(r * 100).toFixed(1)}%`;
 
 /** The assistant's fixed remark under the total (stage 2: code-made, no model). */
 export function remark(checks: WatchlistCheck[] | undefined, staleDays = 0): string {

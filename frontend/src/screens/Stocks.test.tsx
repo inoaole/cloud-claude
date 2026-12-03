@@ -1,119 +1,115 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ getMarketLatest: vi.fn(), getMarketTrend: vi.fn(), getMe: vi.fn(), updateMe: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getStocksOverview: vi.fn(), getStockChart: vi.fn(), searchStocks: vi.fn(), getMarketLatest: vi.fn(), getMe: vi.fn(), updateMe: vi.fn(),
+}));
 vi.mock('../lib/api', () => api);
 import { Stocks } from './Stocks';
 
-// Made-up tickers and numbers (the repo is public).
-const pos = (quantity: number, avg_cost: number, pnl_rate: number | null) => ({ quantity, avg_cost, pnl_rate });
-const briefing = (date: string, checks: unknown[]) => ({
-  run_id: 'r', date, status: 'ok', dropped: [], script_ko: [], candidates: [], watchlist_checks: checks,
-});
-const CHECKS = [
-  { ticker: 'AAA', price: 12, rule: 'r', action: null, triggered: false, position: pos(10, 10, 0.2) },
-  { ticker: 'BBB', price: 30, rule: 'r', action: null, triggered: true, position: pos(2, 40, -0.25) },
-];
-const TREND = { dates: ['2026-12-02', '2026-12-03'], prices: { AAA: [11, 12], BBB: [31, 30] } };
-
+// Invented numbers (the repo is public).
+const OVERVIEW = {
+  source: 'toss', asOf: '2026-12-04T00:10:00Z', fx: { usdKrw: 1321 },
+  total: {
+    value: { krw: 16420000, usd: 12430 }, cost: { krw: 15190000, usd: 11500 },
+    pnl: { krw: 1230000, usd: 930, rate: 0.081 }, today: { krw: -33000, usd: -25, rate: -0.002 },
+  },
+  holdings: [{ symbol: 'NVDA', name: '엔비디아', quantity: 12, avgCost: 122.4, price: { usd: 126.65, krw: 167305 }, today: { rate: -0.031 }, total: { rate: 0.036 } }],
+};
+const Where = () => <div>AT {useLocation().pathname}{useLocation().search}</div>;
 const show = () => render(
   <MemoryRouter initialEntries={['/stocks']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-    <Routes>
-      <Route path="/stocks" element={<Stocks />} />
-      <Route path="/stocks/briefing" element={<div>BRIEFING SCREEN</div>} />
-    </Routes>
+    <Routes><Route path="/stocks" element={<Stocks />} /><Route path="*" element={<Where />} /></Routes>
   </MemoryRouter>,
 );
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.setSystemTime(new Date('2026-12-03T08:00:00+09:00'));
+  localStorage.clear();
+  for (const f of Object.values(api)) f.mockReset();
+  api.getStocksOverview.mockResolvedValue(OVERVIEW);
+  api.getStockChart.mockResolvedValue({ points: [{ t: '2026-12-02', close: 12000 }, { t: '2026-12-03', close: 12430 }], base: 11500 });
+  api.searchStocks.mockResolvedValue([]);
+  api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { date: '2026-12-04', status: 'ok', watchlist_checks: [] } });
   api.getMe.mockResolvedValue({ name: '자비스', color: 'butter' });
-  api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: briefing('2026-12-03', CHECKS) });
-  api.getMarketTrend.mockResolvedValue(TREND);
 });
 afterEach(() => vi.useRealTimers());
 
 describe('Stocks', () => {
-  it('the total carries a leading ~ and the change pill says ~추정', async () => {
+  it('in 원: the value, then 총 손익 and 오늘 named, with their rates; no estimate mark', async () => {
     show();
-    expect(await screen.findByText('180')).toBeInTheDocument(); // 12×10 + 30×2
-    expect(screen.getByTestId('total')).toHaveTextContent('~$180');
-    expect(screen.getByTestId('change')).toHaveTextContent('+$8 (4.7%)~추정'); // 170 → 180
-    expect(screen.getByText('수 종가')).toBeInTheDocument();
+    expect(await screen.findByText('₩16,420,000')).toBeInTheDocument();
+    expect(screen.getByText('내 주식 평가금액')).toBeInTheDocument();
+    expect(screen.getByText('총 손익')).toBeInTheDocument();
+    expect(screen.getByText('원금 대비')).toBeInTheDocument();
+    expect(screen.getByText('+₩1,230,000')).toHaveClass(/up/);
+    expect(screen.getByText('+8.1%')).toBeInTheDocument();
+    expect(screen.getByText('오늘')).toBeInTheDocument();
+    expect(screen.getByText('−₩33,000')).toHaveClass(/dn/);
+    expect(screen.getByText('−0.2%')).toBeInTheDocument();
+    expect(screen.queryByText(/추정/)).toBeNull();
   });
 
-  it('rows show holdings, average cost, price and change vs average cost', async () => {
+  it('$ shows the dollar values and is remembered', async () => {
+    const user = userEvent.setup();
+    const { unmount } = show();
+    await user.click(await screen.findByRole('button', { name: '$' }));
+    expect(screen.getByText('$12,430')).toBeInTheDocument();
+    expect(screen.getByText('+$930')).toBeInTheDocument();
+    unmount();
     show();
-    expect(await screen.findByText('10주 · 평단 $10.00')).toBeInTheDocument();
-    expect(screen.getByText('$12.00')).toBeInTheDocument();
-    expect(screen.getByText('+20.0%')).toBeInTheDocument();
-    expect(screen.getByText('−25.0%')).toBeInTheDocument();
+    expect(await screen.findByText('$12,430')).toBeInTheDocument();
   });
 
-  it('the assistant names what crossed its line', async () => {
+  it('a holding row: price, today badge, total return, and it opens the stock', async () => {
+    const user = userEvent.setup();
     show();
-    expect(await screen.findByText('정해둔 선에 닿은 종목이 있어요: BBB.')).toBeInTheDocument();
+    expect(await screen.findByText('12주 · 평단 $122.40')).toBeInTheDocument();
+    expect(screen.getByText('₩167,305')).toBeInTheDocument();
+    expect(screen.getByText('−3.1%')).toBeInTheDocument();
+    expect(screen.getByText('총 +3.6%')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: /NVDA/ }));
+    expect(screen.getByText('AT /stocks/NVDA')).toBeInTheDocument();
   });
 
-  it('Review Focus 1: a holding with no price shows — and 못 받음, and the total says 1개 못 받음', async () => {
-    api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: briefing('2026-12-03', [
-      CHECKS[0], { ...CHECKS[1], price: null, triggered: null, position: pos(2, 40, null) },
-    ]) });
+  it('a period pill fetches that period of the portfolio line', async () => {
+    const user = userEvent.setup();
     show();
-    expect(await screen.findByText('못 받음')).toBeInTheDocument();
-    expect(screen.getByText('—')).toBeInTheDocument();
-    expect(screen.getByTestId('total')).toHaveTextContent('~$120');
-    expect(screen.getByText('1개 못 받음')).toBeInTheDocument();
-    expect(screen.queryByTestId('change')).not.toBeInTheDocument(); // not every holding priced
+    await screen.findByText('₩16,420,000');
+    expect(api.getStockChart).toHaveBeenCalledWith('portfolio', '1m');
+    await user.click(screen.getByRole('button', { name: '3달' }));
+    expect(api.getStockChart).toHaveBeenLastCalledWith('portfolio', '3m');
+    expect(screen.getByText(/지금 수량 기준/)).toBeInTheDocument();
   });
 
-  it('Review Focus 1: a missing briefing says so and shows the last known close with its age', async () => {
-    api.getMarketLatest.mockResolvedValue({ state: 'missing', last: briefing('2026-12-01', CHECKS) });
+  it('search lists a match; with none it offers asking the AI to find it', async () => {
+    const user = userEvent.setup();
+    api.searchStocks.mockImplementation(async (q: string) => (q === '엔비' ? [{ symbol: 'NVDA', name: '엔비디아', held: true }] : []));
     show();
-    expect(await screen.findByText('오늘 브리핑이 안 왔어요')).toBeInTheDocument();
-    expect(screen.getByText('2일 전 종가')).toBeInTheDocument();
-    expect(screen.getByTestId('total')).toHaveTextContent('~$180');
+    const box = await screen.findByRole('searchbox', { name: '종목 검색' });
+    await user.type(box, '엔비');
+    expect(await screen.findByRole('link', { name: /엔비디아/ })).toHaveAttribute('href', '/stocks/NVDA');
+    await user.clear(box);
+    await user.type(box, '어떤회사');
+    const ai = await screen.findByRole('link', { name: 'AI에게 "어떤회사" 찾아 달라고 하기' });
+    expect(ai.getAttribute('href')).toBe(`/stocks/find/ask?q=${encodeURIComponent('어떤회사')}`);
   });
 
-  it('Review Focus 1: before 06:30 with nothing yet, it says when to expect it and shows no 0', async () => {
-    api.getMarketLatest.mockResolvedValue({ state: 'pending' });
+  it('Toss unreachable: says so and shows the briefing holdings with their date', async () => {
+    api.getStocksOverview.mockResolvedValue({ source: 'briefing', error: 'toss_unreachable', date: '2026-12-03', holdings: [
+      { symbol: 'NVDA', name: null, quantity: 12, avgCost: 122.4, price: { usd: 126, krw: null }, today: { rate: null }, total: { rate: 0.03 } },
+    ] });
     show();
-    expect(await screen.findByText('06:30에 와요')).toBeInTheDocument();
-    expect(screen.queryByText(/\$0/)).not.toBeInTheDocument();
+    expect(await screen.findByText('토스에 연결하지 못했어요')).toBeInTheDocument();
+    expect(screen.getByText(/2026-12-03 브리핑/)).toBeInTheDocument();
+    expect(screen.getByText('$126.00')).toBeInTheDocument(); // no rate to show 원: the briefing's dollars
   });
 
-  it('Review Focus 2: one day of trend draws no line but still shows the numbers', async () => {
-    api.getMarketTrend.mockResolvedValue({ dates: ['2026-12-03'], prices: { AAA: [12], BBB: [30] } });
-    const { container } = show();
-    expect(await screen.findByText('180')).toBeInTheDocument();
-    expect(container.querySelector('svg[data-trend]')).toBeNull();
-  });
-
-  it('오늘 브리핑 opens the briefing screen', async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  it('a briefing remark still speaks under the numbers', async () => {
+    api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { date: new Date().toLocaleDateString('sv-SE'), status: 'ok', watchlist_checks: [{ ticker: 'NVDA', triggered: true }] } });
     show();
-    await user.click(await screen.findByRole('link', { name: '오늘 브리핑' }));
-    expect(screen.getByText('BRIEFING SCREEN')).toBeInTheDocument();
-  });
-});
-
-describe('Stocks — final review fixes', () => {
-  it('C2: a failed briefing today says so and shows the last good one with its age', async () => {
-    api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { status: 'failed', date: '2026-12-03' }, last: briefing('2026-12-01', CHECKS) });
-    show();
-    expect(await screen.findByText('오늘 브리핑이 실패했어요')).toBeInTheDocument();
-    expect(screen.getByText('2일 전 종가')).toBeInTheDocument();
-    expect(screen.getByTestId('total')).toHaveTextContent('~$180');
-    expect(screen.queryByText(/^오늘은/)).not.toBeInTheDocument();
-  });
-
-  it('C2: a bare failed record with nothing older does not crash the app', async () => {
-    api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { status: 'failed', date: '2026-12-03' } });
-    show();
-    expect(await screen.findByText('오늘 브리핑이 실패했어요')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '오늘 브리핑' })).toBeInTheDocument();
+    expect(await screen.findByText(/정해둔 선에 닿은 종목이 있어요: NVDA/)).toBeInTheDocument();
+    await act(async () => {});
   });
 });
