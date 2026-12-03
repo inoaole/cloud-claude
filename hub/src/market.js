@@ -85,3 +85,21 @@ export function latestFor(getFn, now = Date.now()) {
     expected_at: `${date}T06:30:00+09:00`,
   };
 }
+
+/** Prices by date for the trend lines: { dates, prices: { TICKER: [price | null, …] } }.
+    A ticker missing from a day's briefing, or with no price, is null on that day. */
+export function trendFrom(rows) {
+  const dates = rows.map((r) => r.date);
+  const prices = {};
+  rows.forEach((r, i) => {
+    let checks = [];
+    try { checks = JSON.parse(r.payload)?.watchlist_checks ?? []; } catch { /* a broken row is a gap */ }
+    for (const c of Array.isArray(checks) ? checks : []) {
+      if (typeof c?.ticker !== 'string') continue;
+      prices[c.ticker] ??= Array(dates.length).fill(null);
+      prices[c.ticker][i] = Number.isFinite(c.price) ? c.price : null;
+    }
+  });
+  return { dates, prices };
+}
+

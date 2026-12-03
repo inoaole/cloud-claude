@@ -28,6 +28,10 @@ function bound(evt) {
   return out;
 }
 
+// The `ok` of the session's newest `result` event (null when it has none yet), for the code tab.
+const LAST_OK = `(SELECT json_extract(event, '$.ok') FROM transcript_events t
+  WHERE t.session_id = s.id AND json_extract(t.event, '$.type') = 'result' ORDER BY seq DESC LIMIT 1) AS last_ok`;
+
 const toSession = (r) => r && ({
   id: r.id,
   deviceId: r.device_id,
@@ -42,6 +46,7 @@ const toSession = (r) => r && ({
   turnOffset: r.turn_offset,
   turnStartedAt: r.turn_started_at,
   createdAt: r.created_at,
+  ...(r.last_ok !== undefined ? { lastResultOk: r.last_ok == null ? null : Boolean(r.last_ok) } : {}),
 });
 
 /** The session store over an opened db (see openDb). */
@@ -50,8 +55,8 @@ export function createSessionStore(db) {
     insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at)
       VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt)`),
     get: db.prepare('SELECT * FROM agent_sessions WHERE id = ?'),
-    all: db.prepare('SELECT * FROM agent_sessions ORDER BY created_at DESC, rowid DESC'),
-    byDevice: db.prepare('SELECT * FROM agent_sessions WHERE device_id = ? ORDER BY created_at DESC, rowid DESC'),
+    all: db.prepare(`SELECT s.*, ${LAST_OK} FROM agent_sessions s ORDER BY created_at DESC, rowid DESC`),
+    byDevice: db.prepare(`SELECT s.*, ${LAST_OK} FROM agent_sessions s WHERE device_id = ? ORDER BY created_at DESC, rowid DESC`),
     running: db.prepare("SELECT * FROM agent_sessions WHERE status = 'running' ORDER BY created_at"),
     delSession: db.prepare('DELETE FROM agent_sessions WHERE id = ?'),
     delEvents: db.prepare('DELETE FROM transcript_events WHERE session_id = ?'),

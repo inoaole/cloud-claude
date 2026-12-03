@@ -23,11 +23,12 @@ import { buildShellCommand, createShellBridge } from './shell.js';
 import { createSessionStore } from './sessions.js';
 import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
+import { createMe, ensureHomeSession } from './me.js';
 import webpush from 'web-push';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
-import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
+import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing, latestBriefingsByDate } from './db.js';
 import { handleIngest } from './ingest.js';
-import { handleBriefing, latestFor } from './market.js';
+import { handleBriefing, latestFor, trendFrom } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
 import { loadProjects, getProject, listItem } from './projects.js';
@@ -35,6 +36,7 @@ import { loadProjects, getProject, listItem } from './projects.js';
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
 const store = createSessionStore(db);
+const me = createMe(db);
 // A Claude child dies with the hub; only Gemini turns (in device tmux) outlive a restart.
 for (const s of store.list()) {
   if (s.provider !== 'gemini' && ['starting', 'running', 'idle'].includes(s.status)) store.setStatus(s.id, 'exited');
@@ -309,6 +311,27 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
 // A short-lived, single-use WS token is minted here (authenticated, same-origin cookie)
 // and then presented on the WS query string. WS cookies are CSRF-hijackable, so the token
 // — not the cookie — authorizes the socket, alongside an Origin check (codex hardening).
+// ── 나: the assistant's name and color, and the home conversation ─────────────
+app.get('/api/me', requireAuth, (_req, res) => {
+  const { name, color } = me.get();
+  res.json({ name, color });
+});
+app.put('/api/me', requireAuth, (req, res) => {
+  try {
+    me.update({ name: req.body?.name, color: req.body?.color });
+  } catch (err) {
+    return res.status(400).json({ error: err.message === 'bad_color' ? 'bad_color' : 'bad_name' });
+  }
+  const { name, color } = me.get();
+  res.json({ name, color });
+});
+app.post('/api/home', requireAuth, async (_req, res) => {
+  const devices = await loadDevices(config.devicesFile).catch(() => []);
+  const r = ensureHomeSession({ me, store, devices, config });
+  if (r.error) return res.status(503).json({ error: r.error });
+  res.json({ session: r.session });
+});
+
 // ── Push ─────────────────────────────────────────────────────────────────────
 app.get('/api/push/key', requireAuth, (_req, res) => res.json({ key: config.vapid.publicKey || null }));
 app.post('/api/push/subscribe', requireAuth, (req, res) => {
@@ -349,6 +372,17 @@ app.post('/api/market/briefing', async (req, res) => {
 // Always 200 with an explicit state (ready | pending | missing) — never 404. "Nothing yet"
 // and "the generator never reported" must not render the same, and a 404 is also
 // indistinguishable from a routing mistake on the client.
+// Prices by date for the stock trend lines. days: 2–90, default 30.
+app.get('/api/market/trend', requireAuth, (req, res) => {
+  const days = Math.min(90, Math.max(2, Number.parseInt(req.query.days, 10) || 30));
+  try {
+    res.json(trendFrom(latestBriefingsByDate(db, days)));
+  } catch (err) {
+    audit('trend_read_error', { msg: String(err?.message || err) });
+    res.status(500).json({ error: 'read_failed' });
+  }
+});
+
 app.get('/api/market/latest', requireAuth, (_req, res) => {
   try {
     res.json(latestFor((date) => latestBriefing(db, date)));
