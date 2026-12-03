@@ -176,7 +176,8 @@ test('a mac start really exits 3 and writes nothing when the keep session is mis
   writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\nexit 1\n');
   chmodSync(path.join(bin, 'tmux'), 0o755);
   const inner = startTurnCommand({ id: 'mac', os: 'macos', role: 'hub' }, session, {}).args.at(-1);
-  const r = spawnSync('bash', ['-c', inner], { env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, input: 'PROMPT', encoding: 'utf8' });
+  // TMUX_TMPDIR: a real tmux (PATH_EXPORT puts Homebrew first) must not find this machine's own cc server.
+  const r = spawnSync('bash', ['-c', inner], { env: { HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMUX_TMPDIR: home }, input: 'PROMPT', encoding: 'utf8' });
   assert.equal(r.status, 3);
   assert.match(r.stderr, /login session/);
   assert.throws(() => readFileSync(path.join(home, '.cloud-claude', 'agent', session.id, 'turn.in')));
