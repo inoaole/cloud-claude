@@ -1,0 +1,224 @@
+// Background Gemini turns (stage 1). A turn runs in tmux on the device (worker-commands.js); the
+// hub follows its log, records the chat and where it stopped reading in SQLite, and relays events
+// to whoever is watching. Closing the app or restarting the hub does not touch the turn.
+import { agentPromptFits, createEventMapper, wrapUserMessage } from './agent.js';
+import {
+  WORKER_EXIT_KEY, aliveCommand, removeCommand, startTurnCommand, stopCommand, tailCommand,
+} from './worker-commands.js';
+
+const SLOW_SOCKET_BYTES = 1024 * 1024;
+const GONE_TEXT = 'The task stopped without finishing. The device may have restarted.';
+
+function killChild(child) {
+  try { process.kill(-child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* gone */ } }
+}
+
+/**
+ * @param store        createSessionStore(db)
+ * @param run          ({file,args}, stdin?) → Promise<{code, stdout}> — short device commands
+ * @param spawn        ({file,args}) → child with stdout 'data' and 'exit' — the log follower
+ * @param notify       ({title, body, url}) → void — a push; failures are swallowed
+ * @param commandOpts  passed to every command builder ({ hubKeyPath })
+ */
+export function createAgentWorker({
+  store, run, spawn, notify = () => {}, now = Date.now, timers = globalThis,
+  livenessMs = 60_000, goneGraceMs = 5_000, commandOpts = {},
+}) {
+  const subs = new Map(); // sessionId → Set<ws>
+  const live = new Map(); // sessionId → { device, mapper, offset, emitAfter, buf, sawResult, lastResult, child, tick, gone }
+
+  const schedule = (fn, ms) => { const h = timers.setTimeout(fn, ms); h?.unref?.(); return h; };
+
+  function send(ws, msg) {
+    try { ws.send(JSON.stringify(msg)); } catch { /* socket gone; its close handler unsubscribes */ }
+  }
+
+  function broadcast(id, msg) {
+    for (const ws of subs.get(id) ?? []) {
+      if (ws.readyState !== (ws.OPEN ?? 1)) continue;
+      if ((Number(ws.bufferedAmount) || 0) > SLOW_SOCKET_BYTES) {
+        // Drop only this watcher; it catches up from `history` when it comes back.
+        subs.get(id).delete(ws);
+        try { ws.close(4005, 'client_too_slow'); } catch { /* gone */ }
+        continue;
+      }
+      send(ws, msg);
+    }
+  }
+
+  function safeNotify(payload) {
+    try { Promise.resolve(notify(payload)).catch(() => {}); } catch { /* push is best-effort */ }
+  }
+
+  function stopReading(id) {
+    const st = live.get(id);
+    if (!st) return;
+    live.delete(id);
+    if (st.child) killChild(st.child);
+    if (st.tick != null) timers.clearTimeout(st.tick);
+    if (st.gone != null) timers.clearTimeout(st.gone);
+  }
+
+  /** Close the current turn. Adds a failed result when agy never sent one. */
+  function endTurn(id, { text, push = true }) {
+    const st = live.get(id);
+    const s = store.get(id);
+    if (!s || s.status !== 'running') { stopReading(id); return; }
+    let final = st?.sawResult ? st.lastResult : null;
+    if (!final) {
+      final = { type: 'result', ok: false, ms: now() - (s.turnStartedAt ?? now()), text };
+      store.append(id, final);
+      broadcast(id, final);
+    }
+    store.update(id, { status: 'idle' });
+    stopReading(id);
+    if (push) {
+      safeNotify({
+        title: s.title,
+        body: final.ok ? '작업이 끝났어요.' : `작업이 실패했어요: ${String(final.text ?? '').slice(0, 80)}`,
+        url: `/machines/${encodeURIComponent(s.deviceId)}?session=${id}`,
+      });
+    }
+  }
+
+  function handleLine(id, st, line, end) {
+    const emit = end > st.emitAfter;
+    let evt = null;
+    if (line.trim()) { try { evt = JSON.parse(line); } catch { evt = null; } }
+    if (evt && typeof evt === 'object' && WORKER_EXIT_KEY in evt) {
+      if (!emit) return;
+      store.update(id, { logOffset: end });
+      endTurn(id, { text: `The task exited with code ${evt[WORKER_EXIT_KEY]} before finishing.` });
+      return;
+    }
+    if (evt && typeof evt === 'object') {
+      // The mapper keeps per-turn state, so it is fed from the turn's start even when replaying.
+      const s = store.get(id);
+      for (let msg of st.mapper(evt)) {
+        if (msg.type === 'result') {
+          // duration_seconds is cumulative over the conversation; time the turn here.
+          msg = { ...msg, ms: now() - (s.turnStartedAt ?? now()) };
+          st.sawResult = true;
+          st.lastResult = msg;
+        }
+        if (emit) { store.append(id, msg); broadcast(id, msg); }
+      }
+      const cid = evt.event === 'result' ? evt.result?.conversation_id : null;
+      if (emit && typeof cid === 'string') store.update(id, { conversationId: cid });
+    }
+    if (emit) store.update(id, { logOffset: end });
+  }
+
+  function onData(id, st, chunk) {
+    if (live.get(id) !== st) return;
+    st.buf = st.buf.length ? Buffer.concat([st.buf, chunk]) : Buffer.from(chunk);
+    let nl;
+    while (live.get(id) === st && (nl = st.buf.indexOf(0x0a)) >= 0) {
+      const line = st.buf.subarray(0, nl).toString('utf8');
+      st.buf = st.buf.subarray(nl + 1);
+      st.offset += nl + 1;
+      handleLine(id, st, line, st.offset);
+    }
+  }
+
+  function startTail(id, st) {
+    const child = spawn(tailCommand(st.device, id, st.offset, commandOpts));
+    st.child = child;
+    st.tailExited = false;
+    st.buf = Buffer.alloc(0);
+    const exited = () => { if (st.child === child) st.tailExited = true; };
+    child.stdout?.on('data', (c) => onData(id, st, c));
+    child.on('exit', exited);
+    child.on('error', exited);
+  }
+
+  async function checkAlive(id) {
+    const st = live.get(id);
+    if (!st) return;
+    st.tick = schedule(() => { st.tick = null; checkAlive(id); }, livenessMs);
+    let r;
+    try { r = await run(aliveCommand(st.device, id, commandOpts)); } catch { return; }
+    if (live.get(id) !== st || r.code !== 0) return; // cannot reach the device: try again later
+    const answer = String(r.stdout).trim();
+    if (answer === 'alive') {
+      // ponytail: an ssh drop kills the follower; it is restarted here, so up to livenessMs of lag.
+      if (st.tailExited) startTail(id, st);
+    } else if (answer === 'gone' && st.gone == null) {
+      // Give the follower time to read a cc_exit that was written just before tmux exited.
+      st.gone = schedule(() => {
+        st.gone = null;
+        if (live.get(id) === st) endTurn(id, { text: GONE_TEXT });
+      }, goneGraceMs);
+    }
+  }
+
+  /** Begin following a running turn. `from` = where the turn began, `emitAfter` = already stored. */
+  function follow(device, session, from, emitAfter) {
+    stopReading(session.id);
+    const st = {
+      device, mapper: createEventMapper('gemini'), offset: from, emitAfter,
+      buf: Buffer.alloc(0), sawResult: false, lastResult: null, child: null, tick: null, gone: null,
+    };
+    live.set(session.id, st);
+    startTail(session.id, st);
+    return st;
+  }
+
+  async function startTurn(device, id, text) {
+    store.append(id, { type: 'user', text });
+    const before = store.get(id);
+    const s = store.update(id, { status: 'running', turnOffset: before.logOffset, turnStartedAt: now() });
+    let r;
+    try { r = await run(startTurnCommand(device, s, commandOpts), wrapUserMessage(text, 'gemini')); } catch { r = { code: -1 }; }
+    if (store.get(id)?.status !== 'running') return; // stopped or removed meanwhile
+    if (r.code !== 0) { endTurn(id, { text: 'The task could not start on the device.' }); return; }
+    const st = follow(device, s, s.logOffset, s.logOffset);
+    st.tick = schedule(() => { st.tick = null; checkAlive(id); }, livenessMs);
+  }
+
+  async function stop(device, id) {
+    try { await run(stopCommand(device, id, commandOpts)); } catch { /* best effort */ }
+    endTurn(id, { text: 'Stopped.', push: false });
+  }
+
+  function attach(ws, device, session) {
+    const id = session.id;
+    if (!subs.has(id)) subs.set(id, new Set());
+    subs.get(id).add(ws);
+    const current = store.get(id) ?? session;
+    send(ws, { type: 'history', events: store.read(id), running: current.status === 'running' });
+
+    ws.on('message', (raw) => {
+      let m;
+      try { m = JSON.parse(String(raw)); } catch { return; }
+      if (m?.type === 'user' && typeof m.text === 'string') {
+        if (!agentPromptFits(m.text)) { try { ws.close(1009, 'input_too_large'); } catch { /* gone */ } return; }
+        if (store.get(id)?.status === 'running') { send(ws, { type: 'status', state: 'busy' }); return; }
+        startTurn(device, id, m.text);
+      } else if (m?.type === 'stop') {
+        stop(device, id);
+      }
+    });
+    const leave = () => subs.get(id)?.delete(ws);
+    ws.on('close', leave);
+    ws.on('error', leave);
+  }
+
+  return {
+    attach,
+    /** After a hub restart: re-read the running turn from its start, emitting only what is new. */
+    resume(device, session) {
+      follow(device, session, session.turnOffset, session.logOffset);
+      checkAlive(session.id);
+    },
+    stop,
+    async remove(device, id) {
+      stopReading(id);
+      try { await run(removeCommand(device, id, commandOpts)); } catch { /* the store entry goes anyway */ }
+      for (const ws of subs.get(id) ?? []) { try { ws.close(1000, 'session_deleted'); } catch { /* gone */ } }
+      subs.delete(id);
+    },
+    /** Stop following (hub shutdown). The turns keep running on their devices. */
+    closeAll() { for (const id of [...live.keys()]) stopReading(id); },
+  };
+}

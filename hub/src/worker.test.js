@@ -1,0 +1,293 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { openDb } from './db.js';
+import { createSessionStore } from './sessions.js';
+import { createAgentWorker } from './worker.js';
+import { startTurnCommand, tailCommand, aliveCommand, stopCommand } from './worker-commands.js';
+import { wrapUserMessage } from './agent.js';
+
+const CID = '09b81b83-45af-40de-b4fc-7de66a735b57';
+const flush = () => new Promise((r) => setImmediate(r));
+const L = (o) => `${JSON.stringify(o)}\n`;
+const step = (i, state, delta) => L({ event: 'step_update', step_update: { step_index: i, step_type: 'agent_response', state, text_delta: delta } });
+const result = (response, status = 'SUCCESS') => L({ event: 'result', result: { status, response, conversation_id: CID, duration_seconds: 16.4 } });
+const EXIT = (n) => L({ cc_exit: n });
+
+class FakeClock {
+  nowMs = 1000;
+  nextId = 1;
+  tasks = new Map();
+  setTimeout = (fn, delay = 0) => {
+    const handle = { id: this.nextId++, unref() { return this; } };
+    this.tasks.set(handle.id, { at: this.nowMs + delay, fn, handle });
+    return handle;
+  };
+  clearTimeout = (h) => this.tasks.delete(h?.id ?? h);
+  advance(ms) {
+    const target = this.nowMs + ms;
+    for (;;) {
+      const next = [...this.tasks.values()].filter(({ at }) => at <= target).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      this.tasks.delete(next.handle.id);
+      this.nowMs = next.at;
+      next.fn();
+    }
+    this.nowMs = target;
+  }
+}
+
+class FakeWs extends EventEmitter {
+  OPEN = 1;
+  readyState = 1;
+  bufferedAmount = 0;
+  sent = [];
+  closes = [];
+  send(d) { this.sent.push(JSON.parse(d)); }
+  close(code, reason) { this.closes.push({ code, reason }); this.readyState = 3; this.emit('close'); }
+  say(o) { this.emit('message', Buffer.from(JSON.stringify(o))); }
+}
+
+class FakeChild extends EventEmitter {
+  stdout = new EventEmitter();
+  killed = false;
+  kill() { this.killed = true; }
+  feed(s) { this.stdout.emit('data', Buffer.from(s)); }
+}
+
+function harness({ runResult = () => ({ code: 0, stdout: '' }), notify } = {}) {
+  const clock = new FakeClock();
+  const store = createSessionStore(openDb(':memory:'));
+  const runs = [];
+  const tails = [];
+  const pushes = [];
+  const worker = createAgentWorker({
+    store,
+    run: async (cmd, stdin) => { runs.push({ cmd, stdin }); return runResult(cmd); },
+    spawn: (cmd) => { const c = new FakeChild(); c.cmd = cmd; tails.push(c); return c; },
+    notify: notify ?? ((p) => pushes.push(p)),
+    now: () => clock.nowMs,
+    timers: clock,
+    livenessMs: 60_000,
+    goneGraceMs: 5_000,
+  });
+  const device = { id: 'hub', role: 'hub' };
+  const session = store.create({ deviceId: 'hub', title: 'fix it', provider: 'gemini', model: 'gemini-4-neon-high' });
+  return { clock, store, runs, tails, pushes, worker, device, session, get tail() { return tails.at(-1); } };
+}
+
+async function started(h, text = 'go') {
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  ws.say({ type: 'user', text });
+  await flush();
+  return ws;
+}
+
+test('attach sends the stored history first, with the running flag', () => {
+  const h = harness();
+  h.store.append(h.session.id, { type: 'user', text: 'earlier' });
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  assert.deepEqual(ws.sent, [{ type: 'history', events: [{ type: 'user', text: 'earlier' }], running: false }]);
+});
+
+test('a message starts a turn on the device with the prompt on stdin', async () => {
+  const h = harness();
+  await started(h, 'go');
+  assert.equal(h.runs.length, 1);
+  assert.deepEqual(h.runs[0].cmd, startTurnCommand(h.device, h.store.get(h.session.id), {}));
+  assert.equal(h.runs[0].stdin, wrapUserMessage('go', 'gemini'));
+  assert.deepEqual(h.tail.cmd, tailCommand(h.device, h.session.id, 0, {}));
+  assert.equal(h.store.get(h.session.id).status, 'running');
+  assert.deepEqual(h.store.read(h.session.id), [{ type: 'user', text: 'go' }]);
+});
+
+test('log lines become chat events, the transcript, and the stored offset', async () => {
+  const h = harness();
+  const ws = await started(h);
+  const a = step(0, 'DONE', 'hi');
+  const b = result('hi');
+  h.tail.feed(a + b);
+  assert.deepEqual(ws.sent.slice(1).map((m) => m.type), ['assistant', 'result']);
+  assert.deepEqual(h.store.read(h.session.id).map((e) => e.type), ['user', 'assistant', 'result']);
+  assert.equal(h.store.get(h.session.id).logOffset, Buffer.byteLength(a + b));
+});
+
+test('a result line saves the conversation id for the next turn', async () => {
+  const h = harness();
+  await started(h);
+  h.tail.feed(result('hi'));
+  assert.equal(h.store.get(h.session.id).conversationId, CID);
+});
+
+test('result.ms is measured by the hub, not taken from duration_seconds', async () => {
+  const h = harness();
+  const ws = await started(h);
+  h.clock.nowMs += 3000;
+  h.tail.feed(result('hi'));
+  assert.equal(ws.sent.find((m) => m.type === 'result').ms, 3000);
+});
+
+test('cc_exit ends the turn: idle, tail killed, one push with the session title', async () => {
+  const h = harness();
+  await started(h);
+  const tail = h.tail;
+  tail.feed(result('hi') + EXIT(0));
+  assert.equal(h.store.get(h.session.id).status, 'idle');
+  assert.equal(tail.killed, true);
+  assert.deepEqual(h.pushes, [{ title: 'fix it', body: '작업이 끝났어요.', url: `/machines/hub?session=${h.session.id}` }]);
+});
+
+test('cc_exit with no result records a failed turn and pushes the failure', async () => {
+  const h = harness();
+  const ws = await started(h);
+  h.tail.feed(EXIT(2));
+  const last = ws.sent.at(-1);
+  assert.equal(last.type, 'result');
+  assert.equal(last.ok, false);
+  assert.equal(last.text, 'The task exited with code 2 before finishing.');
+  assert.equal(h.store.read(h.session.id).at(-1).text, last.text);
+  assert.equal(h.pushes[0].body, '작업이 실패했어요: The task exited with code 2 before finishing.');
+});
+
+test('a second message while a turn runs is refused with status busy', async () => {
+  const h = harness();
+  const ws = await started(h);
+  ws.say({ type: 'user', text: 'again' });
+  await flush();
+  assert.equal(h.runs.length, 1);
+  assert.deepEqual(ws.sent.at(-1), { type: 'status', state: 'busy' });
+  assert.equal(h.store.read(h.session.id).length, 1);
+});
+
+test('an oversized prompt closes the socket with 1009 and starts nothing', async () => {
+  const h = harness();
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  ws.say({ type: 'user', text: 'x'.repeat(70_000) });
+  await flush();
+  assert.equal(h.runs.length, 0);
+  assert.equal(ws.closes[0].code, 1009);
+});
+
+test('a line split across two chunks, with multibyte text, is read once and counted in bytes', async () => {
+  const h = harness();
+  const ws = await started(h);
+  const line = step(0, 'DONE', '안녕하세요');
+  const bytes = Buffer.from(line);
+  h.tail.stdout.emit('data', bytes.subarray(0, 40));
+  h.tail.stdout.emit('data', bytes.subarray(40));
+  assert.deepEqual(ws.sent.slice(1), [{ type: 'assistant', text: '안녕하세요' }]);
+  assert.equal(h.store.get(h.session.id).logOffset, bytes.length);
+});
+
+test('Review Focus 1: resume after a restart replays nothing already stored and loses nothing after it', async () => {
+  const h = harness();
+  const line1 = step(0, 'ACTIVE', 'he');
+  const line2 = step(0, 'DONE', 'llo');
+  h.store.append(h.session.id, { type: 'user', text: 'go' });
+  h.store.update(h.session.id, { status: 'running', turnOffset: 0, logOffset: Buffer.byteLength(line1), turnStartedAt: 1000 });
+  h.worker.resume(h.device, h.store.get(h.session.id));
+  assert.deepEqual(h.tail.cmd, tailCommand(h.device, h.session.id, 0, {}));
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(h.session.id));
+  h.tail.feed(line1 + line2 + result('hello'));
+  assert.deepEqual(ws.sent.slice(1).map((m) => [m.type, m.text]), [['assistant_delta', 'llo'], ['assistant', 'hello'], ['result', 'hello']]);
+  assert.deepEqual(h.store.read(h.session.id).map((e) => [e.type, e.text]), [['user', 'go'], ['assistant', 'hello'], ['result', 'hello']]);
+  assert.equal(h.store.get(h.session.id).logOffset, Buffer.byteLength(line1 + line2 + result('hello')));
+});
+
+test('resume checks liveness at once', async () => {
+  const h = harness({ runResult: () => ({ code: 0, stdout: 'alive\n' }) });
+  h.store.update(h.session.id, { status: 'running', turnStartedAt: 1000 });
+  h.worker.resume(h.device, h.store.get(h.session.id));
+  await flush();
+  assert.deepEqual(h.runs.map((r) => r.cmd), [aliveCommand(h.device, h.session.id, {})]);
+});
+
+test('Review Focus 2: device gone and no cc_exit → failed turn and a push after the grace', async () => {
+  let alive = 'alive\n';
+  const h = harness({ runResult: (cmd) => (cmd.args.at(-1).includes('has-session') ? { code: 0, stdout: alive } : { code: 0, stdout: '' }) });
+  await started(h);
+  alive = 'gone\n';
+  h.clock.advance(60_000);
+  await flush();
+  assert.equal(h.store.get(h.session.id).status, 'running', 'waits for a late cc_exit');
+  h.clock.advance(5_000);
+  assert.equal(h.store.get(h.session.id).status, 'idle');
+  assert.equal(h.store.read(h.session.id).at(-1).text, 'The task stopped without finishing. The device may have restarted.');
+  assert.equal(h.pushes.length, 1);
+});
+
+test('Review Focus 2: a liveness check that cannot reach the device changes nothing', async () => {
+  const h = harness({ runResult: (cmd) => (cmd.args.at(-1).includes('has-session') ? { code: 255, stdout: '' } : { code: 0, stdout: '' }) });
+  await started(h);
+  h.clock.advance(60_000);
+  await flush();
+  h.clock.advance(5_000);
+  assert.equal(h.store.get(h.session.id).status, 'running');
+  assert.equal(h.pushes.length, 0);
+});
+
+test('a tail that dies mid-turn is restarted from the current offset by the liveness tick', async () => {
+  const h = harness({ runResult: () => ({ code: 0, stdout: 'alive\n' }) });
+  await started(h);
+  const a = step(0, 'DONE', 'hi');
+  h.tail.feed(a);
+  h.tail.emit('exit', 255);
+  h.clock.advance(60_000);
+  await flush();
+  assert.equal(h.tails.length, 2);
+  assert.deepEqual(h.tail.cmd, tailCommand(h.device, h.session.id, Buffer.byteLength(a), {}));
+});
+
+test('Review Focus 4: a slow subscriber is dropped with 4005, the other keeps receiving', async () => {
+  const h = harness();
+  const fast = await started(h);
+  const slow = new FakeWs();
+  h.worker.attach(slow, h.device, h.store.get(h.session.id));
+  slow.bufferedAmount = 2 * 1024 * 1024;
+  h.tail.feed(step(0, 'DONE', 'hi'));
+  assert.deepEqual(slow.closes, [{ code: 4005, reason: 'client_too_slow' }]);
+  assert.equal(fast.sent.at(-1).text, 'hi');
+  h.tail.feed(result('hi'));
+  assert.equal(fast.sent.at(-1).type, 'result');
+});
+
+test('stop kills the tmux session, ends the turn as Stopped, and does not push', async () => {
+  const h = harness();
+  const ws = await started(h);
+  ws.say({ type: 'stop' });
+  await flush();
+  assert.deepEqual(h.runs.at(-1).cmd, stopCommand(h.device, h.session.id, {}));
+  assert.equal(h.store.get(h.session.id).status, 'idle');
+  assert.equal(ws.sent.at(-1).text, 'Stopped.');
+  assert.equal(h.pushes.length, 0);
+});
+
+test('a failed start (run exits non-zero) ends the turn as failed and pushes', async () => {
+  const h = harness({ runResult: () => ({ code: 1, stdout: '' }) });
+  const ws = await started(h);
+  assert.equal(h.tails.length, 0);
+  assert.equal(h.store.get(h.session.id).status, 'idle');
+  assert.equal(ws.sent.at(-1).text, 'The task could not start on the device.');
+  assert.equal(h.pushes.length, 1);
+});
+
+test('notify throwing does not stop the worker', async () => {
+  const h = harness({ notify: () => { throw new Error('push down'); } });
+  await started(h);
+  h.tail.feed(result('hi') + EXIT(0));
+  assert.equal(h.store.get(h.session.id).status, 'idle');
+});
+
+test('remove stops reading, cleans the device and closes open sockets', async () => {
+  const h = harness();
+  const ws = await started(h);
+  const tail = h.tail;
+  await h.worker.remove(h.device, h.session.id);
+  assert.equal(tail.killed, true);
+  assert.match(h.runs.at(-1).cmd.args.at(-1), /rm -rf/);
+  assert.equal(ws.closes.at(-1).code, 1000);
+});
