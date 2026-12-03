@@ -179,6 +179,11 @@ Once, on the hub as `ubuntu`, after deploying 0.15.0 (the script arrives with it
 5. Restart the hub (`sudo systemctl restart cloud-claude-hub`) for the new `.env` value. 새 작업 then
    lists the repos the token may push to; the hub also refuses any other repo.
 
+Commands (0.15.2): a workspace task may run any command, read and write any file it can reach and use
+URLs; `git push`, `rm`, installs and the hub MCP are denied (agy says it could not and goes on). Every
+action kind needs a rule: headless agy ends the whole turn on an action that matches none. A Mac task
+keeps the narrow read-only-plus-commit list.
+
 Limits:
 - A task starts from what is on GitHub. Uncommitted work on a Mac is not there.
 - No `node_modules` and no installs, so a task usually cannot run tests yet.
