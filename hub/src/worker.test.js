@@ -480,3 +480,10 @@ test('send starts a turn without a socket; refuses while running or busy', async
   const b = harness({ busy: () => true });
   assert.equal(b.worker.send(b.device, b.session.id, 'go'), false);
 });
+
+test('Final: settingsFor gets the device the turn runs on', async () => {
+  const seen = [];
+  const h = harness({ settingsFor: (s, device) => { seen.push(device?.id); return undefined; } });
+  await started(h);
+  assert.deepEqual(seen, ['hub']);
+});

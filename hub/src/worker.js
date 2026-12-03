@@ -19,7 +19,7 @@ function killChild(child) {
  * @param spawn        ({file,args}) → child with stdout 'data' and 'exit' — the log follower
  * @param notify       ({title, body, url}) → void — a push; failures are swallowed
  * @param commandOpts  passed to every command builder ({ hubKeyPath })
- * @param settingsFor  (session) → agy --settings JSON for its turns (undefined = the worker's own)
+ * @param settingsFor  (session, device) → agy --settings JSON for its turns (undefined = the worker's own)
  * @param prepare      (session, text) → the text agy gets; called after the user event is stored
  * @param afterTurn    (session, final) → Promise<boolean>; after a turn that ends with a push. true = it
  *                     already told the phone (an approval), so the "작업이 끝났어요" push is skipped
@@ -190,7 +190,7 @@ export function createAgentWorker({
     const s = store.update(id, { status: 'running', turnOffset: store.get(id).logOffset, turnStartedAt: now() });
     let r;
     try {
-      r = await run(startTurnCommand(device, s, { ...commandOpts, settings: settingsFor(s) }), wrapUserMessage(input, 'gemini'));
+      r = await run(startTurnCommand(device, s, { ...commandOpts, settings: settingsFor(s, device) }), wrapUserMessage(input, 'gemini'));
     } catch { r = { code: -1 }; }
     if (store.get(id)?.status !== 'running') {
       // Stopped or removed while the start was in flight: the turn may exist on the device now.

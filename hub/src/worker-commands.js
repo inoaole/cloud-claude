@@ -49,11 +49,12 @@ export const WORKSPACE_SETTINGS = JSON.stringify({
   },
 });
 
-/** The agy settings for a session's turns: the home assistant's, a workspace task's (it has a repo),
-    or the narrow worker list (a task on a device such as a Mac). */
-export function settingsForSession(session, homeDir, isHome) {
+/** The agy settings for a session's turns: the home assistant's; a workspace task's, only when it has a
+    repo AND its device runs as the worker user (never "any command" as the hub's own user, say if
+    runAs were removed from devices.json); else the narrow worker list (a task on a device such as a Mac). */
+export function settingsForSession(session, homeDir, isHome, device) {
   if (isHome) return homeSettings(homeDir);
-  return session?.repo ? WORKSPACE_SETTINGS : WORKER_SETTINGS;
+  return session?.repo && device?.runAs ? WORKSPACE_SETTINGS : WORKER_SETTINGS;
 }
 
 // Every turn runs without git credentials: the credential helpers (keychain, gh) are reset, ssh remotes

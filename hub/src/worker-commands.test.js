@@ -162,6 +162,13 @@ test('workspace settings give every known action kind a rule; push, rm, installs
 
 test('settingsForSession: home, workspace task, other worker', () => {
   assert.equal(settingsForSession({ id: 'h' }, '/home/u', true), homeSettings('/home/u'));
-  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false), WORKSPACE_SETTINGS);
-  assert.equal(settingsForSession({ id: 'm', repo: null }, '/home/u', false), WORKER_SETTINGS);
+  const ws = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
+  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, ws), WORKSPACE_SETTINGS);
+  assert.equal(settingsForSession({ id: 'm', repo: null }, '/home/u', false, { id: 'mac' }), WORKER_SETTINGS);
+});
+
+test('Final: a repo task on a device that does not run as the worker user gets the narrow list', () => {
+  // runAs removed from devices.json: never "any command" as the hub's own user.
+  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, { id: 'workspace', role: 'hub' }), WORKER_SETTINGS);
+  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, undefined), WORKER_SETTINGS);
 });

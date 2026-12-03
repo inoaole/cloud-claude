@@ -132,7 +132,7 @@ const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audi
 const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
 const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now });
 const worker = createAgentWorker({
-  settingsFor: (s) => settingsForSession(s, os.homedir(), isHome(s)),
+  settingsFor: (s, device) => settingsForSession(s, os.homedir(), isHome(s), device),
   prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : taskPrepare(s, text)),
   // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
   afterTurn: (s, final) => approvals.afterTurn(s, final),
