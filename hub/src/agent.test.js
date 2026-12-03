@@ -1140,3 +1140,31 @@ test('A backed-up socket that drops hands the paused child back to the transcrip
   assert.equal(h.child.killCalls.length, 0, 'no blocked-deadline kill while detached');
 });
 
+test('A socket that stops draining is dropped while the Agent keeps working', () => {
+  const h = transcriptHarness({ highWaterBytes: 4, lowWaterBytes: 2, blockedMs: 100 });
+  const ws = h.connect();
+  ws.bufferedAmount = 10; // half-open phone: OPEN, but nothing drains
+  h.child.stdout.emit('data', claudeText('one'));
+  assert.equal(h.child.stdout.paused, true);
+  h.clock.advance(100);
+  assert.equal(h.child.killCalls.length, 0, 'the socket is the problem, not the Agent');
+  assert.deepEqual(ws.closes, [{ code: 4005, reason: 'client_too_slow' }]);
+  assert.equal(h.child.stdout.paused, false);
+  h.child.stdout.emit('data', claudeText('two'));
+  const ws2 = h.connect();
+  assert.deepEqual(ws2.sent[0].events.map((e) => e.text), ['one', 'two']);
+  assert.equal(h.spawned.length, 1);
+});
+
+test('A history replay that cannot drain drops the socket, not the returning Agent', () => {
+  const h = transcriptHarness({ highWaterBytes: 4, lowWaterBytes: 2, blockedMs: 100 });
+  h.connect().closeFromClient();
+  const slow = new FakeWs();
+  slow.bufferedAmount = 10; // the replay frame is still sitting in the socket buffer
+  h.connect(slow);
+  h.clock.advance(100);
+  assert.equal(h.child.killCalls.length, 0);
+  assert.deepEqual(slow.closes, [{ code: 4005, reason: 'client_too_slow' }]);
+  assert.deepEqual(h.limiter.counts().agent, 1, 'still alive, still holding its lease');
+});
+

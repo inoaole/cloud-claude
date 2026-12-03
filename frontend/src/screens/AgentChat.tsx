@@ -46,7 +46,9 @@ function reducer(turns: Turn[], a: Action): Turn[] {
   // Every non-START action targets the LAST turn. With no turns yet, `map` over an
   // empty array quietly discarded the event — so replayed and buffered output
   // vanished instead of rendering.
-  const base = turns.length === 0 && a.type !== 'START' && a.type !== 'HYDRATE' && a.type !== 'TOGGLE'
+  // CLOSE and STOP end a turn; with no turn there is nothing to end, and inventing one
+  // just to mark it failed put a phantom "(earlier) · Failed" in every empty chat that closed.
+  const base = turns.length === 0 && !['START', 'HYDRATE', 'TOGGLE', 'CLOSE', 'STOP'].includes(a.type)
     ? [orphanTurn(Date.now())]
     : turns;
   const lastIdx = base.length - 1;
@@ -172,6 +174,11 @@ const TERMINAL_STATUS_TEXT: Record<string, string> = {
   client_too_slow: 'This Agent session stopped because the connection could not keep up.',
   idle_timeout: 'This Agent session closed after 30 minutes of inactivity.',
 };
+// A closed socket no longer means a dead Agent: the hub keeps it working and replays the chat.
+const DEFAULT_CLOSE_TEXT = 'Connection closed. The Agent may still be working. Reopen this chat to catch up.';
+const CLOSE_TEXT: Record<number, string> = {
+  4006: 'The hub is at its Agent session limit. End a session you no longer need, then reopen this chat.',
+};
 
 /** Agent mode body — chat with claude on the device over /agent, in a specific session. */
 export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sessionId: string; label: string; onStatus: (c: Conn) => void }) {
@@ -179,6 +186,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const [closedText, setClosedText] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const connectRef = useRef<() => void>(() => {});
@@ -187,7 +195,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
     let disposed = false;
 
     const connect = async () => {
-      onStatus('connecting'); setReady(false);
+      onStatus('connecting'); setReady(false); setClosedText('');
       try {
         const token = await getPtyToken();
         if (disposed) return;
@@ -195,6 +203,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
         const ws = new WebSocket(`${scheme}://${window.location.host}/agent?device=${encodeURIComponent(id)}&session=${sessionId}&token=${token}`);
         wsRef.current = ws;
         ws.onopen = () => { onStatus('connected'); setReady(true); };
+        let ended = ''; // why the Agent itself stopped, if it said so before the socket closed
         const finalizeActive = (text: string) => {
           dispatch({ type: 'CLOSE', ok: false, ms: null, text, now: Date.now() });
           setBusy(false);
@@ -219,18 +228,20 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
             case 'result': dispatch({ type: 'CLOSE', ok: Boolean(m.ok), ms: (m.ms as number) ?? null, text: m.ok ? null : String(m.text ?? ''), now: Date.now() }); setBusy(false); break;
             case 'status': {
               const text = TERMINAL_STATUS_TEXT[String(m.state ?? '')];
-              if (text) finalizeActive(text);
+              if (text) { ended = text; finalizeActive(text); }
               break;
             }
-            case 'exit': finalizeActive('The Agent process exited.'); break;
+            case 'exit': ended = 'The Agent process exited.'; finalizeActive(ended); break;
             case 'error': onStatus('error'); break;
             default: break;
           }
         };
-        ws.onclose = () => {
+        ws.onclose = (ev) => {
           if (!disposed) {
             wsRef.current = null;
-            finalizeActive('The Agent connection closed.');
+            const text = ended || CLOSE_TEXT[ev.code] || DEFAULT_CLOSE_TEXT;
+            setClosedText(text);
+            finalizeActive(text);
             onStatus('closed');
           }
         };
@@ -262,7 +273,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
     <div className={styles.chat}>
       <div className={styles.transcript} ref={scrollRef}>
         {turns.length === 0 && (
-          <p className={styles.empty}>Chatting with your AI on {label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.</p>
+          <p className={styles.empty}>{closedText || `Chatting with your AI on ${label}. Ask it to explain, edit, run, or fix — you'll see every tool it uses.`}</p>
         )}
         {turns.map((t) => (
           <section key={t.id} className={styles.turn}>
@@ -304,7 +315,7 @@ export function AgentChat({ id, sessionId, label, onStatus }: { id: string; sess
       <Composer
         value={input} onChange={setInput} onSubmit={onSend}
         ready={ready} busy={busy} onStop={stop}
-        placeholder={ready ? 'Message AI…' : 'Connecting…'} ariaLabel="Message"
+        placeholder={ready ? 'Message AI…' : closedText ? 'Connection closed' : 'Connecting…'} ariaLabel="Message"
       />
     </div>
   );

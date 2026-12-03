@@ -198,6 +198,14 @@ export function createAgentBridge({
       } else if (resume(b)) {
         return;
       }
+      if (transcript && !b.terminal && b.socketBinding) {
+        // The socket is too slow, not the Agent: drop the socket and let the transcript
+        // take the output, exactly as if the phone had hung up.
+        const { ws, onClose } = b.socketBinding;
+        onClose();
+        retireSocket(ws, 4005, 'client_too_slow');
+        return;
+      }
       terminateWithStatus(b, 'client_too_slow', 4005);
     }, limits.blockedMs);
   }
