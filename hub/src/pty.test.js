@@ -7,6 +7,7 @@ import {
   buildCaptureCommand,
   buildPtyCommands,
   originAllowed,
+  terminalTaskFor,
 } from './pty.js';
 
 test('WS token is single-use and session-bound', () => {
@@ -207,4 +208,11 @@ test('buildPtyCommands with a task uses its own tmux session and folder', () => 
   assert.deepEqual(c.live.args, ['new', '-A', '-s', 'cct-abcdefgh', '-c', '/r/app']);
   assert.ok(c.capture.args.includes('cct-abcdefgh'));
   assert.throws(() => buildPtyCommands({ id: 'hub', role: 'hub' }, cfg, { id: 'bad id!', cwd: '/r/app' }));
+});
+
+test('Final I2: a session without a folder opens the device terminal, not a broken task one', () => {
+  assert.equal(terminalTaskFor({ id: 'abcdefgh', deviceId: 'mac', cwd: null }, 'mac'), null);
+  assert.deepEqual(terminalTaskFor({ id: 'abcdefgh', deviceId: 'mac', cwd: '/r/app' }, 'mac'), { id: 'abcdefgh', cwd: '/r/app' });
+  assert.equal(terminalTaskFor({ id: 'abcdefgh', deviceId: 'other', cwd: '/r/app' }, 'mac'), undefined);
+  assert.equal(terminalTaskFor(null, 'mac'), undefined);
 });

@@ -227,3 +227,42 @@ test('afterTurnCommand really prints the five lines parseAfterTurn reads', async
   // Not a repo: non-zero, so afterTurn skips it.
   assert.notEqual(spawnSync('bash', ['-c', afterTurnCommand({ id: 'h', role: 'hub' }, dir, null).args.at(-1)]).status, 0);
 });
+
+test('Final I1: expiring an older approval tells its cards', async () => {
+  let after = AFTER(H);
+  const { a, s, posted } = setup({ after: { get code() { return 0; }, get stdout() { return after; } } });
+  await a.afterTurn(s, { ok: true });
+  const old = a.list('pending')[0].id;
+  after = AFTER('d'.repeat(40));
+  await a.afterTurn(s, { ok: true });
+  const ups = posted.filter((e) => e.evt.type === 'approval_update' && e.evt.id === old);
+  assert.equal(ups.length, 2); // task chat and home
+  assert.equal(ups[0].evt.status, 'expired');
+});
+
+test('Final I1: recover tells the cards of a push the restart cut off', () => {
+  const { a, db, posted, s } = setup();
+  db.prepare(`INSERT INTO approvals (id, session_id, device_id, cwd, action, branch, sha, status, created_at)
+    VALUES ('x', ?, 'mac', '/r', 'push', 'b', ?, 'running', 1)`).run(s.id, H);
+  a.recover();
+  const ups = posted.filter((e) => e.evt.type === 'approval_update' && e.evt.id === 'x');
+  assert.ok(ups.length >= 1);
+  assert.deepEqual(ups[0].evt, { type: 'approval_update', id: 'x', status: 'failed', output: '허브가 다시 시작돼서 결과를 몰라요.' });
+});
+
+test('Final I3: a denied or pushed commit is not asked about again; a failed one is', async () => {
+  for (const [allow, push, again] of [[false, { code: 0, stdout: '' }, false], [true, { code: 0, stdout: '' }, false], [true, { code: 1, stdout: 'rejected' }, true]]) {
+    const { a, s, pushes } = setup({ push });
+    await a.afterTurn(s, { ok: true });
+    await a.decide(a.list('pending')[0].id, allow);
+    const before = pushes.length;
+    assert.equal(await a.afterTurn(s, { ok: true }), again, `${allow}/${push.code}`);
+    assert.equal(a.list('pending').length, again ? 1 : 0);
+    assert.equal(pushes.length, before + (again ? 1 : 0));
+  }
+});
+
+test('Final: parseAfterTurn skips anything a login shell printed before the marker', () => {
+  assert.equal(parseAfterTurn(`Welcome!\nmotd line\n@@cc-after\n${AFTER()}`).head, H);
+  assert.match(afterTurnCommand(DEVICE, '/r/x', B).args.at(-1), /echo @@cc-after/);
+});

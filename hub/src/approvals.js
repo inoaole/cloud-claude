@@ -10,6 +10,8 @@ const SHA = /^[0-9a-f]{40}$/;
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
 const OUTPUT_CHARS = 2000;
 const RESTARTED = '허브가 다시 시작돼서 결과를 몰라요.';
+// A login shell may print before the command runs (motd, profile echoes): read after this line.
+const MARK = '@@cc-after';
 
 const assertSha = (s) => { if (typeof s !== 'string' || !SHA.test(s)) throw new Error('bad sha'); return s; };
 const branchOk = (b) => typeof b === 'string' && BRANCH.test(b) && !b.endsWith('/');
@@ -25,6 +27,7 @@ export function headCommand(device, cwd, opts = {}) {
 export function afterTurnCommand(device, cwd, baseSha, opts = {}) {
   const diff = baseSha == null ? 'echo' : `git diff --shortstat ${sq(assertSha(baseSha))} 2>/dev/null || echo`;
   return deviceCommand(device, [
+    `echo ${MARK}`,
     `cd ${sq(assertCwd(cwd))} && git rev-parse HEAD || exit 1`,
     'b=$(git symbolic-ref -q --short HEAD); echo "$b"',
     'if [ -n "$b" ]; then git rev-parse -q --verify "refs/remotes/origin/$b" || echo; else echo; fi',
@@ -34,7 +37,8 @@ export function afterTurnCommand(device, cwd, baseSha, opts = {}) {
 }
 
 export function parseAfterTurn(stdout) {
-  const [head = '', branch = '', remoteHead = '', origin = '', stat = ''] = String(stdout).split('\n').map((l) => l.trim());
+  const lines = String(stdout).split('\n').map((l) => l.trim());
+  const [head = '', branch = '', remoteHead = '', origin = '', stat = ''] = lines.slice(lines.lastIndexOf(MARK) + 1);
   const n = (re) => Number(re.exec(stat)?.[1] ?? 0);
   return {
     head, branch, remoteHead, hasOrigin: origin === 'origin',
@@ -60,8 +64,11 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     insert: db.prepare(`INSERT INTO approvals (id, session_id, device_id, cwd, action, branch, sha, status, created_at)
       VALUES (@id, @sessionId, @deviceId, @cwd, 'push', @branch, @sha, 'pending', @createdAt)`),
     get: db.prepare('SELECT * FROM approvals WHERE id = ?'),
-    samePending: db.prepare("SELECT id FROM approvals WHERE session_id = ? AND sha = ? AND status = 'pending'"),
+    // A commit already asked about stays answered: only a failed push may be asked again.
+    sameSha: db.prepare("SELECT * FROM approvals WHERE session_id = ? AND sha = ? AND status IN ('pending', 'running', 'done', 'denied') LIMIT 1"),
+    pendingOf: db.prepare("SELECT * FROM approvals WHERE session_id = ? AND status = 'pending'"),
     expire: db.prepare("UPDATE approvals SET status = 'expired', decided_at = ? WHERE session_id = ? AND status = 'pending'"),
+    running: db.prepare("SELECT * FROM approvals WHERE status = 'running'"),
     claim: db.prepare("UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'"),
     finish: db.prepare('UPDATE approvals SET status = ?, output = ? WHERE id = ?'),
     all: db.prepare('SELECT * FROM approvals ORDER BY created_at DESC, rowid DESC LIMIT 100'),
@@ -83,14 +90,15 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
   }
   const update = (row, status, output = null) => tell(row, { type: 'approval_update', id: row.id, status, output });
 
-  /** Open (or reuse) the session's approval for `sha`. Returns {row, fresh}. */
+  /** Open the session's approval for `sha`. {row, fresh, expired}; row null = already answered. */
   const open = db.transaction((session, branch, sha) => {
-    const same = q.samePending.get(session.id, sha);
-    if (same) return { row: q.get.get(same.id), fresh: false };
+    const same = q.sameSha.get(session.id, sha);
+    if (same) return { row: same.status === 'pending' ? same : null, fresh: false, expired: [] };
+    const expired = q.pendingOf.all(session.id);
     q.expire.run(now(), session.id);
     const id = crypto.randomBytes(6).toString('base64url');
     q.insert.run({ id, sessionId: session.id, deviceId: session.deviceId, cwd: session.cwd, branch, sha, createdAt: now() });
-    return { row: q.get.get(id), fresh: true };
+    return { row: q.get.get(id), fresh: true, expired };
   });
 
   async function decide(id, allow) {
@@ -131,8 +139,10 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     if (session.baseSha) store.update(session.id, { diff: info.diff });
     const { head, branch } = info;
     if (!SHA.test(head) || !branchOk(branch) || !info.hasOrigin || head === info.remoteHead || head === session.baseSha) return false;
-    const { row, fresh } = open(session, branch, head);
-    if (!fresh) return true; // already asked about this commit
+    const { row, fresh, expired } = open(session, branch, head);
+    for (const old of expired) update(old, 'expired');
+    if (!row) return false; // denied or pushed already: do not ask again
+    if (!fresh) return true; // still waiting on the phone
     tell(row, {
       type: 'approval', id: row.id, repo: repoOf(row.cwd), branch, device: label(device, session.deviceId),
       command: `git push origin ${branch}`, at: now(),
@@ -154,6 +164,10 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     decide,
     list: (status) => (status ? q.byStatus.all(status) : q.all.all()).map(view),
     /** A push in flight when the hub stopped has an unknown result: say so instead of "running" forever. */
-    recover: () => q.recover.run(RESTARTED),
+    recover: () => {
+      const cut = q.running.all();
+      q.recover.run(RESTARTED);
+      for (const row of cut) update(row, 'failed', RESTARTED);
+    },
   };
 }

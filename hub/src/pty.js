@@ -145,3 +145,10 @@ export function originAllowed(origin, host) {
     return false;
   }
 }
+
+/** For `/pty?task=<id>`: undefined = refuse (unknown, or another device's task); null = a session
+    with no folder, which gets the device's own terminal; else that task's terminal. */
+export function terminalTaskFor(session, deviceId) {
+  if (!session || session.deviceId !== deviceId) return undefined;
+  return session.cwd ? { id: session.id, cwd: session.cwd } : null;
+}

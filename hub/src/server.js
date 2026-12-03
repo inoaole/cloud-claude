@@ -15,7 +15,7 @@ import {
   createSession, sessionValid, revokeSession, signSid, unsignSid,
 } from './auth.js';
 import { loadDevices, readTailnetStatus, probeAll } from './devices.js';
-import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed } from './pty.js';
+import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed, terminalTaskFor } from './pty.js';
 import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler, jsonErrorHandler } from './server-lifecycle.js';
@@ -578,9 +578,8 @@ server.on('upgrade', async (req, socket, head) => {
     let task = null;
     const taskId = url.searchParams.get('task');
     if (taskId) {
-      const s = store.get(taskId);
-      if (!s || s.deviceId !== deviceId || !s.cwd) return reject('404 Not Found', 'ws_bad_task');
-      task = { id: s.id, cwd: s.cwd };
+      task = terminalTaskFor(store.get(taskId), deviceId);
+      if (task === undefined) return reject('404 Not Found', 'ws_bad_task');
     }
     wss.handleUpgrade(req, socket, head, (ws) => bridgePty(ws, device, task));
   } catch (err) {
