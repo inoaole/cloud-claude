@@ -146,6 +146,14 @@ export async function listAgentSessions(device: string): Promise<AgentSession[]>
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
 }
 
+/** Every device's sessions, newest first (the code tab). */
+export async function listAllSessions(): Promise<AgentSession[]> {
+  const res = await apiFetch('/sessions');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
+}
+
 export async function killAgentSession(id: string): Promise<void> {
   await apiFetch(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
