@@ -164,17 +164,18 @@ token. The hub never runs git as itself inside a task's clone, so the worker can
 config. The worker cannot push: it has no token, cannot read `.env`, and installs and `git push` are
 denied.
 
-Once, on the hub as `ubuntu`:
+Once, on the hub as `ubuntu`, after deploying 0.15.0 (the script arrives with it):
 1. Make a **fine-grained** GitHub token for the repos tasks may touch: Contents read/write,
    Metadata read. Put it in `~/cloud-claude/.env` as `HUB_GH_TOKEN=…` (never commit it).
-2. `CC_GIT_NAME=… CC_GIT_EMAIL=…@users.noreply.github.com ./deploy/hub-workspace.sh`. This creates the
-   user, the folders and the worker's git identity, copies agy, and checks that the worker can see
-   neither `.env` nor the hub's environment.
-3. Log agy in once as the worker: `sudo -u ccworker -H /home/ccworker/.local/bin/agy`. Open the URL and
-   paste the code back.
+2. `cd ~/cloud-claude && CC_GIT_NAME=… CC_GIT_EMAIL=…@users.noreply.github.com ./deploy/hub-workspace.sh`.
+   This creates the user, the folders, the worker's git identity and its file-based agy login
+   setting, copies agy, and checks that the worker can see neither `.env` nor the hub's environment.
+3. Log agy in once as the worker: `sudo -u ccworker -H bash -lc agy`. Open the URL and paste the code
+   back. Check with `sudo -n -u ccworker -H bash -lc 'agy usage'`.
 4. Add the device to `devices.json`:
    `{ "id": "workspace", "label": "작업 공간", "role": "hub", "runAs": "ccworker", "os": "linux", "agentProvider": "gemini" }`
-5. Deploy. 새 작업 now lists the repos the token can see.
+5. Restart the hub (`sudo systemctl restart cloud-claude-hub`) for the new `.env` value. 새 작업 then
+   lists the repos the token can see.
 
 Limits:
 - A task starts from what is on GitHub. Uncommitted work on a Mac is not there.

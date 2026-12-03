@@ -168,3 +168,12 @@ describe('Code — stage 4', () => {
     expect(api.listAllSessions.mock.calls.length).toBe(calls);
   });
 });
+
+describe('Code — workspace', () => {
+  it('Final: a workspace task shows its repo name, not its clone folder', async () => {
+    api.listAllSessions.mockResolvedValue([s({ id: 'ok000001', title: 'readme', deviceId: 'workspace', cwd: '/home/ccworker/work/cloud-claude-Ab3_x9Qz', repo: 'o/cloud-claude' })]);
+    show();
+    expect(await screen.findByText(/cloud-claude · workspace/)).toBeInTheDocument();
+    expect(screen.queryByText(/Ab3_x9Qz/)).not.toBeInTheDocument();
+  });
+});

@@ -15,6 +15,9 @@ sudo install -o "$W" -g "$W" -m 755 "$HOME/.local/bin/agy" "/home/$W/.local/bin/
 sudo -n -u "$W" -H git config --global safe.directory '*'
 sudo -n -u "$W" -H git config --global user.name "${CC_GIT_NAME:-cloud-claude}"
 sudo -n -u "$W" -H git config --global user.email "${CC_GIT_EMAIL:-cloud-claude@users.noreply.github.com}"
+# This headless host keeps agy's login in a file (no keyring). The hub's own agy gets this from .env;
+# sudo resets the environment, so the worker gets it from its login profile (turns run `bash -lc`).
+sudo -n -u "$W" -H bash -c 'grep -qx "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true" ~/.profile 2>/dev/null || echo "export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true" >> ~/.profile'
 
 # The worker must not reach the hub's secrets: not its files, not its environment.
 chmod 750 "$HOME"
@@ -24,5 +27,9 @@ if [ "$(HUB_GH_TOKEN=probe sudo -n -u "$W" -H env | grep -c HUB_GH_TOKEN || true
   echo "FAIL: sudo passes the hub's environment to the worker (env_reset off?)" >&2; exit 1
 fi
 
+if [ "$(sudo -n -u "$W" -H bash -lc 'echo $AGY_CLI_FORCE_FILE_TOKEN_STORAGE')" != true ]; then
+  echo "FAIL: the worker's login shell does not set AGY_CLI_FORCE_FILE_TOKEN_STORAGE" >&2; exit 1
+fi
+
 echo "workspace ready: user $W, mirrors $MIRRORS, work $WORK"
-echo "next: log agy in once as the worker:  sudo -u $W -H /home/$W/.local/bin/agy"
+echo "next: log agy in once as the worker:  sudo -u $W -H bash -lc agy"

@@ -80,8 +80,10 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     byStatus: db.prepare('SELECT * FROM approvals WHERE status = ? ORDER BY created_at DESC, rowid DESC LIMIT 100'),
     recover: db.prepare("UPDATE approvals SET status = 'failed', output = ? WHERE status = 'running'"),
   };
+  // A workspace task's folder is <repo>-<random>: name it by its repo (0.15.0).
+  const nameOf = (sessionId, cwd) => store.get(sessionId)?.repo?.split('/')[1] ?? repoOf(cwd);
   const view = (r) => r && ({
-    id: r.id, sessionId: r.session_id, deviceId: r.device_id, repo: repoOf(r.cwd), branch: r.branch,
+    id: r.id, sessionId: r.session_id, deviceId: r.device_id, repo: nameOf(r.session_id, r.cwd), branch: r.branch,
     command: `git push origin ${r.branch}`, status: r.status, output: r.output ?? null, createdAt: r.created_at,
   });
 
@@ -163,13 +165,13 @@ export function createApprovals({ db, store, run, loadDevices, post, notify, hom
     if (!row) return false; // denied or pushed already: do not ask again
     if (!fresh) return true; // still waiting on the phone
     tell(row, {
-      type: 'approval', id: row.id, repo: repoOf(row.cwd), branch, device: label(device, session.deviceId),
+      type: 'approval', id: row.id, repo: nameOf(session.id, row.cwd), branch, device: label(device, session.deviceId),
       command: `git push origin ${branch}`, at: now(),
     });
     if (!session.askPush) { await decide(row.id, true); return false; }
     try {
       await notify({
-        title: `${repoOf(row.cwd)}에 올려도 될까요`,
+        title: `${nameOf(session.id, row.cwd)}에 올려도 될까요`,
         body: `${branch} · ${label(device, session.deviceId)}`,
         url: `/machines/${encodeURIComponent(session.deviceId)}?session=${session.id}`,
         sessionId: session.id,

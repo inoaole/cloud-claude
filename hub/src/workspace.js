@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { assertCwd, deviceCommand, sq } from './agent.js';
 import { assertSha, branchOk } from './approvals.js';
 
-const NAME = /^(?!-)(?!\.\.?$)[A-Za-z0-9_.-]{1,100}$/;
+const NAME = /^(?!-)(?!.*\.\.)(?!\.$)[A-Za-z0-9_.-]{1,100}$/;
 const ID = /^[A-Za-z0-9_-]{8}$/;
 const GONE = '그 커밋이 작업 폴더에 없어요.';
 // The token is read by the credential helper from the environment: never in argv, a URL or a config file.
@@ -85,7 +85,8 @@ export async function listRepos({ token, fetch = globalThis.fetch }) {
   return (await res.json()).filter((r) => repoOk(r?.full_name)).map((r) => ({ fullName: r.full_name, name: r.name }));
 }
 
-/** The hub has room for one task agy at a time (1 GB): a second workspace turn waits. */
-export function oneTurnPerWorkspace(running, session, device) {
-  return Boolean(device?.runAs) && running.some((s) => s.deviceId === session.deviceId && s.id !== session.id);
+/** The hub has room for one task agy at a time (1 GB): a second workspace turn waits. A workspace task
+    is one with a repo; `session.id` null = a task about to be created. */
+export function workspaceBusy(running, session) {
+  return Boolean(session?.repo) && running.some((s) => s.repo && s.id !== session.id);
 }

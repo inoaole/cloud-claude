@@ -301,3 +301,12 @@ test('allowing after the task was deleted fails without pushing', async () => {
   assert.equal(r.approval.output, '작업이 지워져서 올릴 수 없어요.');
   assert.equal(pushed, 0);
 });
+
+test('Final: a workspace task is named by its repo, not its clone folder', async () => {
+  const workspace = { mirrorRoot: '/srv/m', pushFromMirror: async () => ({ code: 0, output: '' }) };
+  const { a, s, pushes, posted } = setup({ devices: [WS], workspace, session: { repo: 'o/cloud-claude', cwd: '/home/ccworker/work/cloud-claude-Ab3_x9Qz' } });
+  await a.afterTurn(s, { ok: true });
+  assert.equal(pushes[0].title, 'cloud-claude에 올려도 될까요');
+  assert.equal(a.list()[0].repo, 'cloud-claude');
+  assert.equal(posted.find((e) => e.evt.type === 'approval').evt.repo, 'cloud-claude');
+});

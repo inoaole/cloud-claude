@@ -137,6 +137,8 @@ export interface AgentSession {
   diff?: { files: number; ins: number; del: number } | null;
   /** Stage 4: a running task's last few steps, one line each (list only). */
   preview?: string[];
+  /** 0.15.0: owner/name of a hub-workspace task (its folder is <name>-<random>). */
+  repo?: string | null;
 }
 
 // ── Code tab (stage 4): tasks, projects, approvals ───────────────────────────

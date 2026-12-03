@@ -5,14 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, oneTurnPerWorkspace,
+  repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy,
 } from './workspace.js';
 
 const git = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8' }).trim();
 
 test('repoOk refuses traversal, extra slashes, spaces and option-looking names', () => {
   for (const ok of ['inoaole/cloud-claude', 'a/b.c_d-1']) assert.equal(repoOk(ok), true, ok);
-  for (const bad of ['../x', 'a/../b', 'a/..', 'a/b/c', 'a b/c', '-x/y', 'a/-y', 'a/', '/b', '', null, 42]) {
+  for (const bad of ['../x', 'a/../b', 'a/..', 'o/a..b', 'o/..x', 'a/b/c', 'a b/c', '-x/y', 'a/-y', 'a/', '/b', '', null, 42]) {
     assert.equal(repoOk(bad), false, String(bad));
   }
 });
@@ -100,11 +100,11 @@ test('listRepos maps full_name and name, and throws on a non-200', async () => {
   await assert.rejects(listRepos({ token: 'T', fetch: async () => ({ ok: false, status: 401 }) }), /401/);
 });
 
-test('oneTurnPerWorkspace: a second turn on the workspace is busy; other devices and the same session are not', () => {
-  const ws = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
-  const running = [{ id: 'a', deviceId: 'workspace' }, { id: 'h', deviceId: 'hub' }];
-  assert.equal(oneTurnPerWorkspace(running, { id: 'b', deviceId: 'workspace' }, ws), true);
-  assert.equal(oneTurnPerWorkspace(running, { id: 'a', deviceId: 'workspace' }, ws), false);
-  assert.equal(oneTurnPerWorkspace(running, { id: 'c', deviceId: 'hub' }, { id: 'hub', role: 'hub' }), false);
-  assert.equal(oneTurnPerWorkspace([], { id: 'b', deviceId: 'workspace' }, ws), false);
+test('Final: workspaceBusy — a second workspace turn waits; the same task and non-workspace sessions do not', () => {
+  const running = [{ id: 'a', repo: 'o/r' }, { id: 'h', repo: null }];
+  assert.equal(workspaceBusy(running, { id: 'b', repo: 'o/x' }), true);
+  assert.equal(workspaceBusy(running, { id: null, repo: 'o/x' }), true); // a task about to be created
+  assert.equal(workspaceBusy(running, { id: 'a', repo: 'o/r' }), false);
+  assert.equal(workspaceBusy(running, { id: 'c', repo: null }), false);
+  assert.equal(workspaceBusy([{ id: 'h', repo: null }], { id: 'b', repo: 'o/x' }), false);
 });

@@ -95,3 +95,31 @@ describe('NewTask', () => {
     expect(await screen.findByText('프로젝트를 찾지 못했어요.')).toBeInTheDocument();
   });
 });
+
+describe('NewTask — reasons', () => {
+  it('Final: no workspace on the hub says so', async () => {
+    api.listProjects.mockImplementation(async () => { throw new api.ApiError(503, { error: 'no_workspace' }); });
+    show();
+    expect(await screen.findByText('허브에 작업 공간이 없어요.')).toBeInTheDocument();
+  });
+
+  const submit = async () => {
+    const user = userEvent.setup();
+    show();
+    await user.type(screen.getByRole('textbox', { name: '할 말' }), '고쳐줘');
+    await user.click(await screen.findByRole('radio', { name: /api-server/ }));
+    await user.click(screen.getByRole('button', { name: '맡기기' }));
+  };
+
+  it('Final: a busy workspace says another task is running', async () => {
+    api.createTask.mockImplementation(async () => { throw new api.ApiError(409, { error: 'busy' }); });
+    await submit();
+    expect(await screen.findByText('작업 공간에서 다른 작업이 돌고 있어요. 끝나면 다시 맡겨 주세요.')).toBeInTheDocument();
+  });
+
+  it('Final: a failed GitHub sync shows its first line', async () => {
+    api.createTask.mockImplementation(async () => { throw new api.ApiError(502, { error: 'sync_failed', output: 'remote: Repository not found.\nfatal: …' }); });
+    await submit();
+    expect(await screen.findByText('허브가 GitHub에서 repo를 받지 못했어요: remote: Repository not found.')).toBeInTheDocument();
+  });
+});

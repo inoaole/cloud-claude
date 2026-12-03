@@ -27,7 +27,7 @@ import webpush from 'web-push';
 import crypto from 'node:crypto';
 import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge, runGemini, agyUsage, agentPromptFits, deviceCommand, sq } from './agent.js';
 import { createApprovals, headCommand } from './approvals.js';
-import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, oneTurnPerWorkspace } from './workspace.js';
+import { repoOk, mirrorPath, workPath, syncMirror, cloneCommand, pushFromMirror, listRepos, runLocal, workspaceBusy } from './workspace.js';
 import { openDb, insertEvents, insertBriefing, latestBriefing, latestBriefingsByDate, lastBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
@@ -127,10 +127,6 @@ function runOnDevice({ file, args }, stdin, timeoutMs = config.ptyLimits.connect
 
 const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audit });
 
-// The last devices.json read, for synchronous checks (which device is the workspace).
-let knownDevices = [];
-loadDevices(config.devicesFile).then((d) => { knownDevices = d; }).catch(() => {});
-
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
 // The home session is the assistant: hub MCP tools only, a fresh agy conversation each day.
 const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
@@ -142,7 +138,7 @@ const worker = createAgentWorker({
   afterTurn: (s, final) => approvals.afterTurn(s, final),
   // The morning call is the hub's other agy: the home chat waits while it runs.
   // One agy for the home chat (not during the morning call), one for a workspace task (1 GB hub).
-  busy: (s) => (isHome(s) ? morning.running() : oneTurnPerWorkspace(store.running(), s, knownDevices.find((d) => d.id === s.deviceId))),
+  busy: (s) => (isHome(s) ? morning.running() : workspaceBusy(store.running(), s)),
   store,
   run: runOnDevice,
   spawn: ({ file, args }) => spawn(file, args, { env: process.env, detached: true }),
@@ -336,7 +332,6 @@ app.post('/sessions', requireAuth, async (req, res) => {
   const provider = device.agentProvider || config.agentProvider;
   try { assertAgentProvider(provider); } catch { return res.status(503).json({ error: 'bad_agent_provider' }); }
   if (text != null && provider !== 'gemini') return res.status(400).json({ error: 'bad_agent_provider' });
-  knownDevices = devices;
   if (device.runAs) return createWorkspaceTask(req, res, device, { text, askPush, title });
   let baseSha = null;
   if (cwd != null && provider === 'gemini') {
@@ -361,6 +356,8 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
   if (!config.githubToken) return res.status(503).json({ error: 'no_github_token' });
   if (!repoOk(repo)) return res.status(400).json({ error: 'bad_repo' });
   if (typeof text !== 'string') return res.status(400).json({ error: 'bad_text' });
+  // One workspace turn at a time: say so now, before a sync and a clone that would be thrown away.
+  if (workspaceBusy(store.running(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
   const sync = await syncMirror({ fullName: repo, root: config.mirrorRoot, token: config.githubToken, run: runLocal });
   if (!sync.ok) {
     audit('workspace_sync_failed', { repo });
@@ -375,8 +372,13 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
     title: title || text.trim().split('\n')[0].slice(0, 40),
     model: device.agentModel || config.agentModel,
   });
+  if (!worker.send(device, session.id, text)) {
+    // Another workspace task started meanwhile: undo, rather than leave a task whose message was dropped.
+    store.remove(session.id);
+    await runOnDevice(deviceCommand(device, `rm -rf ${sq(dir)}`));
+    return res.status(409).json({ error: 'busy' });
+  }
   audit('task_create', { id: session.id, device: device.id, repo });
-  worker.send(device, session.id, text);
   return res.status(201).json({ session: store.get(session.id) });
 }
 
