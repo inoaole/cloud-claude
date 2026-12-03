@@ -9,8 +9,9 @@ interface Block {
   id: string;
   cmd: string;
   out: string;
-  status: 'running' | 'done';
+  status: 'running' | 'done' | 'rejected';
   exit?: number;
+  error?: string;
   started: number;
   ended?: number;
 }
@@ -49,12 +50,18 @@ export function CommandChat({ id, label, onStatus }: { id: string; label: string
       wsRef.current = ws;
       ws.onopen = () => { onStatus('connected'); setReady(true); };
       ws.onmessage = (ev) => {
-        let m: { type: string; id: string; data?: string; exit?: number };
+        let m: { type: string; id: string; data?: string; exit?: number; reason?: string };
         try { m = JSON.parse(ev.data); } catch { return; }
         setBlocks((prev) => prev.map((b) => {
           if (b.id !== m.id) return b;
           if (m.type === 'out') return { ...b, out: b.out + stripAnsi(m.data ?? '') };
           if (m.type === 'done') return { ...b, status: 'done', exit: m.exit, ended: Date.now() };
+          if (m.type === 'error') {
+            const error = m.reason === 'command_running'
+              ? 'Another command is already running.'
+              : 'Command could not start.';
+            return { ...b, status: 'rejected', error, ended: Date.now() };
+          }
           return b;
         }));
       };
@@ -96,14 +103,14 @@ export function CommandChat({ id, label, onStatus }: { id: string; label: string
             </button>
             {b.out && <pre className={styles.out}>{b.out.replace(/\n$/, '')}</pre>}
             <div className={styles.meta}>
-              {b.status === 'running'
-                ? <span className={styles.running}>running…</span>
-                : (
+              {b.status === 'running' && <span className={styles.running}>running…</span>}
+              {b.status === 'rejected' && <span className={styles.fail}>{b.error}</span>}
+              {b.status === 'done' && (
                   <>
                     <span className={b.exit ? styles.fail : styles.ok}>{b.exit ? `✗ ${b.exit}` : '✓'}</span>
                     {b.ended && <span className={styles.dur}>~{((b.ended - b.started) / 1000).toFixed(1)}s</span>}
                   </>
-                )}
+              )}
             </div>
           </div>
         ))}

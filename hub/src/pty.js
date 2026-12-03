@@ -42,6 +42,15 @@ export function assertSafeArg(value, field) {
   return value;
 }
 
+const tmuxCaptureArgs = (session, lines) => [
+  'capture-pane',
+  '-p',
+  '-S',
+  `-${Math.min(Math.max(Number(lines) || 300, 1), 2000)}`,
+  '-t',
+  session,
+];
+
 export function buildCommand(device, opts = {}) {
   const session = opts.session || 'phone';
   const tmuxArgs = ['new', '-A', '-s', session];
@@ -54,7 +63,7 @@ export function buildCommand(device, opts = {}) {
   if (device.connect === 'tailscale-ssh') {
     const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');
     const host = assertSafeArg(device.tailnet || device.sshHost, 'tailnet');
-    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, '--', 'tmux', ...tmuxArgs] };
+    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, 'tmux', ...tmuxArgs] };
   }
 
   // Mac / classic SSH over the tailnet. Non-login ssh lacks Homebrew's PATH, so tmux is
@@ -70,10 +79,55 @@ export function buildCommand(device, opts = {}) {
       '-tt',
       '-o', 'StrictHostKeyChecking=accept-new',
       '-o', 'BatchMode=yes',
+      '-o', `ConnectTimeout=${opts.connectTimeoutSec || 15}`,
       '-o', 'ServerAliveInterval=20',
       target,
       tmux, ...tmuxArgs,
     ],
+  };
+}
+
+export function buildCaptureCommand(device, opts = {}) {
+  const session = opts.session || 'phone';
+  const args = tmuxCaptureArgs(session, opts.lines);
+
+  if (device.role === 'hub') return { file: 'tmux', args };
+
+  if (device.connect === 'tailscale-ssh') {
+    const user = assertSafeArg(device.sshUser || 'ubuntu', 'sshUser');
+    const host = assertSafeArg(device.tailnet || device.sshHost, 'tailnet');
+    return { file: 'tailscale', args: ['ssh', `${user}@${host}`, 'tmux', ...args] };
+  }
+
+  const user = assertSafeArg(device.sshUser, 'sshUser');
+  const host = assertSafeArg(device.sshHost || device.tailnet, 'sshHost');
+  return {
+    file: 'ssh',
+    args: [
+      '-i', opts.hubKeyPath,
+      '-o', 'StrictHostKeyChecking=accept-new',
+      '-o', 'BatchMode=yes',
+      '-o', `ConnectTimeout=${opts.connectTimeoutSec || 15}`,
+      `${user}@${host}`,
+      opts.macTmuxPath || '/opt/homebrew/bin/tmux',
+      ...args,
+    ],
+  };
+}
+
+export function buildPtyCommands(device, config) {
+  const shared = {
+    hubKeyPath: config.hubKeyPath,
+    macTmuxPath: config.macTmuxPath,
+    session: config.ptySession,
+    connectTimeoutSec: Math.ceil(config.ptyLimits.connectMs / 1000),
+  };
+  return {
+    live: buildCommand(device, shared),
+    capture: buildCaptureCommand(device, {
+      ...shared,
+      lines: config.ptyLimits.scrollbackLines,
+    }),
   };
 }
 

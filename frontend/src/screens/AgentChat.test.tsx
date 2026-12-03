@@ -13,13 +13,17 @@ class FakeWS {
   readyState = 1;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   sent: string[] = [];
   constructor() { setTimeout(() => this.onopen?.(), 0); }
   send(d: string) { this.sent.push(d); }
   close() {}
   emit(o: unknown) { this.onmessage?.({ data: JSON.stringify(o) }); }
+  emitClose(code = 1006) {
+    this.readyState = 3;
+    this.onclose?.({ code });
+  }
 }
 let lastWs: FakeWS | null = null;
 beforeEach(() => {
@@ -92,6 +96,58 @@ describe('AgentChat', () => {
     expect(screen.getByText('auth.ts')).toBeInTheDocument();
     await user.click(screen.getByText('Read'));
     expect(screen.getByText(/FILE BODY/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['output_limit', 'This Agent session reached its output limit.'],
+    ['client_too_slow', 'This Agent session stopped because the connection could not keep up.'],
+    ['idle_timeout', 'This Agent session closed after 30 minutes of inactivity.'],
+  ])('finalizes a running turn with fixed local copy for %s', async (state, localText) => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await user.type(await screen.findByLabelText('Message'), 'work');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await act(async () => lastWs!.emit({ type: 'status', state, text: 'untrusted server text' }));
+
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText(localText)).toBeInTheDocument();
+    expect(screen.queryByText('untrusted server text')).not.toBeInTheDocument();
+    expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message'), 'again');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('finalizes an active turn on process exit before socket close', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await user.type(await screen.findByLabelText('Message'), 'work');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await act(async () => lastWs!.emit({ type: 'exit', code: 1, text: 'untrusted' }));
+
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(screen.getByText('The Agent process exited.')).toBeInTheDocument();
+    expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message'), 'again');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('finalizes an active turn on socket close without overwriting a completed result', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await user.type(await screen.findByLabelText('Message'), 'first');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => lastWs!.emit({ type: 'result', ok: true, ms: 1 }));
+    await act(async () => lastWs!.emitClose());
+    expect(screen.getByText('Done')).toBeInTheDocument();
+
+    render(<AgentChat sessionId="s2" id="d" label="D" onStatus={() => {}} />);
+    await user.type((await screen.findAllByLabelText('Message'))[1], 'second');
+    await user.click(screen.getAllByRole('button', { name: 'Send' })[1]);
+    await act(async () => lastWs!.emitClose());
+    expect(screen.getByText(/The Agent may still be working\. Reopen this chat/)).toBeInTheDocument();
+    expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
   });
 });
 
@@ -230,5 +286,31 @@ describe('AgentChat — the agent keeps working in the background', () => {
     act(() => { lastWs!.emit({ type: 'result', ok: true, ms: 61000 }); });
     expect(screen.getByText('Done')).toBeInTheDocument();
     expect(screen.getByText('~61.0s')).toBeInTheDocument();
+  });
+
+  it('a socket close on an empty chat says so without inventing a turn', async () => {
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    await act(async () => lastWs!.emitClose());
+    expect(screen.getByText(/The Agent may still be working\. Reopen this chat/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Connection closed')).toBeInTheDocument();
+    expect(screen.queryByText('(earlier)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
+  });
+
+  it('a session refused at the hub limit (4006) names the limit', async () => {
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    await act(async () => lastWs!.emitClose(4006));
+    expect(screen.getByText(/hub is at its Agent session limit/)).toBeInTheDocument();
+  });
+
+  it('a close after the Agent exited keeps the exit reason, not "may still be working"', async () => {
+    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
+    await screen.findByPlaceholderText('Message AI…');
+    await act(async () => lastWs!.emit({ type: 'exit', code: 0 }));
+    await act(async () => lastWs!.emitClose(1000));
+    expect(screen.getByText('The Agent process exited.')).toBeInTheDocument();
+    expect(screen.queryByText(/may still be working/)).not.toBeInTheDocument();
   });
 });

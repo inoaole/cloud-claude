@@ -6,7 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
 import { config } from './config.js';
@@ -15,24 +15,23 @@ import {
   createSession, sessionValid, revokeSession, signSid, unsignSid,
 } from './auth.js';
 import { loadDevices, readTailnetStatus, probeAll } from './devices.js';
-import { issueWsToken, consumeWsToken, sweepTokens, buildCommand, originAllowed } from './pty.js';
-import { buildShellCommand, wrapCommand, matchSentinel, isValidRunId, SHELL_INIT } from './shell.js';
+import { issueWsToken, consumeWsToken, sweepTokens, buildPtyCommands, originAllowed } from './pty.js';
+import { createRelayLimiter } from './relay-limits.js';
+import { createPtySessionManager } from './pty-session.js';
+import { createPtyBridge, createShutdownHandler } from './server-lifecycle.js';
+import { buildShellCommand, createShellBridge } from './shell.js';
 import {
   createSession as createAgentSession, listSessions as listAgentSessions,
   getSession as getAgentSession, removeSession as removeAgentSession, setStatus as setAgentStatus,
   appendEvent, getTranscript,
 } from './sessions.js';
-import { assertCwd, assertAgentProvider, buildAgentCommand, isTurnInFlight, createEventMapper, wrapUserMessage } from './agent.js';
+import { assertCwd, assertAgentProvider, buildAgentCommand, createAgentBridge } from './agent.js';
 import { openDb, insertEvents, queryTimeline, insertBriefing, latestBriefing } from './db.js';
 import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
 import { loadProjects, getProject, listItem } from './projects.js';
-
-// Live agent bridges keyed by session id: { child, ws, sessionId, lineBuf, graceTimer }.
-// The transcript is NOT here — it lives on the session, so it survives the child.
-const agentBridges = new Map();
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -52,6 +51,54 @@ app.use(express.json({ limit: '4kb' }));
 function audit(event, extra = {}) {
   console.log(JSON.stringify({ t: new Date().toISOString(), event, ...extra }));
 }
+
+const relayLimiter = createRelayLimiter(config.relayLimits);
+const ptySessions = createPtySessionManager({
+  limiter: relayLimiter,
+  limits: config.ptyLimits,
+  audit,
+  spawnPty: ({ file, args }) => pty.spawn(file, args, {
+    name: 'xterm-color', cols: 80, rows: 24, cwd: process.env.HOME, env: process.env,
+  }),
+  capture: ({ file, args }) => new Promise((resolve, reject) => {
+    execFile(
+      file,
+      args,
+      { timeout: config.ptyLimits.connectMs, maxBuffer: 1024 * 1024 },
+      (err, stdout) => err ? reject(err) : resolve(stdout),
+    );
+  }),
+});
+const bridgePty = createPtyBridge({
+  config,
+  buildCommands: buildPtyCommands,
+  ptySessions,
+  audit,
+});
+const bridgeShell = createShellBridge({
+  limiter: relayLimiter,
+  audit,
+  spawnCommand: (device) => {
+    const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
+    return spawn(file, args, { env: process.env, detached: true });
+  },
+});
+const bridgeAgent = createAgentBridge({
+  limiter: relayLimiter,
+  audit,
+  setStatus: setAgentStatus,
+  // The chat lives on the session, so it survives both the socket and the child.
+  transcript: { append: appendEvent, read: getTranscript },
+  spawnAgent: (device, session) => {
+    const { file, args } = buildAgentCommand(device, session.cwd, {
+      hubKeyPath: config.hubKeyPath,
+      permissionMode: 'acceptEdits',
+      provider: session.provider,
+      model: session.model,
+    });
+    return spawn(file, args, { env: process.env, detached: true });
+  },
+});
 
 function setSessionCookie(res, sid) {
   res.cookie(COOKIE, signSid(sid, config.sessionSecret), {
@@ -212,8 +259,7 @@ app.post('/sessions', requireAuth, async (req, res) => {
 app.delete('/sessions/:id', requireAuth, (req, res) => {
   const { id } = req.params;
   if (!getAgentSession(id)) return res.status(404).json({ error: 'unknown_session' });
-  const bridge = agentBridges.get(id);
-  if (bridge) { killAgentChild(bridge); agentBridges.delete(id); }
+  bridgeAgent.deleteSession(id);
   removeAgentSession(id);
   audit('session_kill', { id });
   res.status(204).end();
@@ -384,242 +430,25 @@ server.on('upgrade', async (req, socket, head) => {
   }
 });
 
-// Bridge a WS to a node-pty running ssh→tmux. Client→server = JSON control frames
-// ({type:'stdin'|'resize'}); server→client = raw pty bytes (binary). Sprint 4 adds grace,
-// backpressure, OSC-52 strip and resource caps — here we just prove the pipe.
-function bridgePty(ws, device) {
-  let term;
-  try {
-    const { file, args } = buildCommand(device, {
-      hubKeyPath: config.hubKeyPath,
-      macTmuxPath: config.macTmuxPath,
-      session: config.ptySession,
-    });
-    term = pty.spawn(file, args, {
-      name: 'xterm-color', cols: 80, rows: 24, cwd: process.env.HOME, env: process.env,
-    });
-  } catch (err) {
-    audit('pty_spawn_error', { device: device.id, msg: String(err?.message || err) });
-    ws.close(1011, 'spawn failed');
-    return;
-  }
-  const openedAt = Date.now();
-  audit('pty_open', { device: device.id });
-
-  term.onData((data) => { if (ws.readyState === ws.OPEN) ws.send(data); });
-  term.onExit(({ exitCode }) => {
-    audit('pty_exit', { device: device.id, exitCode });
-    if (ws.readyState === ws.OPEN) ws.close(1000, 'session ended');
-  });
-
-  ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(raw.toString()); } catch { return; }
-    if (msg.type === 'stdin' && typeof msg.data === 'string') term.write(msg.data);
-    else if (msg.type === 'resize' && msg.cols > 0 && msg.rows > 0) {
-      term.resize(Math.min(msg.cols, 500), Math.min(msg.rows, 300));
-    }
-  });
-  ws.on('close', () => {
-    try { term.kill(); } catch { /* already gone */ }
-    audit('pty_close', { device: device.id, seconds: Math.round((Date.now() - openedAt) / 1000) });
-  });
-}
-
-// Bridge a WS to a persistent login shell (Chat mode). Client→server = {type:'run', id, cmd};
-// server→client = {type:'out', id, data} chunks then {type:'done', id, exit}. Output is split
-// on exit sentinels so each command becomes one block. (Sprint 4: caps, stop/interrupt.)
-function bridgeShell(ws, device) {
-  let child;
-  try {
-    const { file, args } = buildShellCommand(device, { hubKeyPath: config.hubKeyPath });
-    child = spawn(file, args, { env: process.env });
-  } catch (err) {
-    audit('run_spawn_error', { device: device.id, msg: String(err?.message || err) });
-    ws.close(1011, 'spawn failed');
-    return;
-  }
-  audit('run_open', { device: device.id });
-  child.stdin.write(SHELL_INIT);
-
-  let buf = '';
-  let curId = null;
-  const pump = (chunk) => {
-    buf += chunk.toString('utf8');
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl);
-      buf = buf.slice(nl + 1);
-      const sent = matchSentinel(line);
-      if (sent) {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'done', id: sent.id, exit: sent.exit }));
-        curId = null;
-      } else if (curId && ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify({ type: 'out', id: curId, data: `${line}\n` }));
-      }
-    }
-  };
-  child.stdout.on('data', pump);
-  child.stderr.on('data', (c) => audit('run_stderr', { device: device.id, msg: c.toString('utf8').slice(0, 200) }));
-  child.on('exit', () => { if (ws.readyState === ws.OPEN) ws.close(1000, 'shell ended'); });
-
-  ws.on('message', (raw) => {
-    let msg;
-    try { msg = JSON.parse(raw.toString()); } catch { return; }
-    if (msg.type === 'run' && typeof msg.cmd === 'string' && isValidRunId(msg.id)) {
-      curId = msg.id;
-      child.stdin.write(wrapCommand(msg.id, msg.cmd));
-    }
-  });
-  ws.on('close', () => { try { child.kill(); } catch { /* gone */ } audit('run_close', { device: device.id }); });
-}
-
-// ── Agent bridge: phone ⟷ hub ⟷ ssh ⟷ `claude -p` stream-json ─────────────────
-// Client→server: {type:'user',text} · {type:'stop'}. Server→client: mapped claude events
-// ({assistant,tool_use,tool_result,result,status,...}). On WS close the child KEEPS RUNNING and a
-// reconnect re-attaches the same stream. Kill = SIGTERM the process group (setsid on Linux,
-// ssh -tt SIGHUP on Mac), or DELETE /sessions/:id.
-//
-// Every attach replays the session transcript first (`{type:'history'}`), so the chat survives
-// leaving the app, and so does anything the agent did while you were gone.
-// The old bounded disconnect buffer is gone: it only held events that arrived WHILE detached, and
-// a client remounting with an empty turn list silently dropped them anyway.
-// Detached lifetime. 45s used to mean "leave the app for a minute and claude dies
-// mid-task", so a long job could not survive a screen lock. The window is now long
-// AND idle-based: an agent still producing output is never reaped, so work continues
-// in the background and the transcript has it waiting when you come back.
-//
-// Not unbounded: every session holds an ssh + claude process, and the only other way
-// out is DELETE /sessions/:id. A detached session that has said nothing for this long
-// is abandoned, not working.
-const AGENT_IDLE_MS = 30 * 60_000;
-
-function killAgentChild(b) {
-  if (!b?.child) return;
-  try { process.kill(-b.child.pid, 'SIGTERM'); } catch { try { b.child.kill('SIGTERM'); } catch { /* gone */ } }
-}
-
-/** Arm (or re-arm) the idle reaper. Only ever runs while no socket is attached. */
-function armIdleKill(b) {
-  if (b.graceTimer) clearTimeout(b.graceTimer);
-  b.graceTimer = setTimeout(() => {
-    killAgentChild(b); agentBridges.delete(b.sessionId); setAgentStatus(b.sessionId, 'exited');
-    audit('agent_idle_kill', { id: b.sessionId });
-  }, AGENT_IDLE_MS);
-}
-
-/** Record an event on the session, then send it if someone is listening. */
-function deliverAgent(b, evt) {
-  appendEvent(b.sessionId, evt);
-  if (b.ws && b.ws.readyState === b.ws.OPEN) {
-    b.ws.send(JSON.stringify(evt));
-  } else if (b.graceTimer) {
-    // Detached but still working — push the reaper out. Killing an agent that is
-    // mid-task is exactly what "run it in the background" must not do.
-    armIdleKill(b);
-  }
-}
-
-/**
- * Replay the chat so far. Sent on every attach; harmlessly empty on a fresh session.
- *
- * `running` matters now that the child survives a detach: a turn with no closing
- * `result` is genuinely still in flight, so the client must show it working and keep
- * the composer busy — not mark it stopped and invite a second prompt on top of it.
- */
-function sendHistory(ws, sessionId, { alive }) {
-  const events = getTranscript(sessionId);
-  const running = alive && isTurnInFlight(events);
-  try { ws.send(JSON.stringify({ type: 'history', events, running })); } catch { /* socket gone */ }
-}
-
-function onAgentStdout(b, chunk) {
-  b.lineBuf += chunk.toString('utf8');
-  let nl;
-  while ((nl = b.lineBuf.indexOf('\n')) >= 0) {
-    const line = b.lineBuf.slice(0, nl);
-    b.lineBuf = b.lineBuf.slice(nl + 1);
-    if (!line.trim()) continue;
-    let evt;
-    try { evt = JSON.parse(line); } catch { continue; } // malformed line → skip (codex #17)
-    for (const wsEvt of b.mapEvent(evt)) deliverAgent(b, wsEvt);
-  }
-  if (b.lineBuf.length > 1_000_000) b.lineBuf = b.lineBuf.slice(-4096); // huge unterminated line cap
-}
-
-function wireAgentWs(ws, b, session) {
-  ws.on('message', (raw) => {
-    let m; try { m = JSON.parse(raw.toString()); } catch { return; }
-    if (m.type === 'user' && typeof m.text === 'string') {
-      // Recorded, not delivered: the sender already rendered this turn optimistically,
-      // so echoing it live would duplicate it. But it MUST be in the transcript —
-      // it is what delimits one turn from the next when the chat is rebuilt.
-      appendEvent(session.id, { type: 'user', text: m.text });
-      try { b.child.stdin.write(wrapUserMessage(m.text, session.provider)); } catch { /* child gone */ }
-    } else if (m.type === 'stop') {
-      try { process.kill(-b.child.pid, 'SIGINT'); } catch { try { b.child.kill('SIGINT'); } catch { /* gone */ } }
-      audit('agent_stop', { id: session.id });
-    }
-  });
-  ws.on('close', () => {
-    if (b.ws !== ws) return; // superseded by a reattach — ignore the old socket
-    b.ws = null;
-    armIdleKill(b); // detached, not finished — the child keeps working
-    audit('agent_detach', { id: session.id });
-  });
-}
-
-function bridgeAgent(ws, device, session) {
-  const existing = agentBridges.get(session.id);
-  if (existing && existing.child && existing.child.exitCode == null) {
-    // Reattach (keep-alive): cancel the grace kill, swap the socket, replay the chat.
-    clearTimeout(existing.graceTimer); existing.graceTimer = null;
-    existing.ws = ws;
-    sendHistory(ws, session.id, { alive: true }); // the child kept working while detached
-    ws.send(JSON.stringify({ type: 'status', state: 'reattached' }));
-    audit('agent_reattach', { id: session.id });
-    wireAgentWs(ws, existing, session);
-    return;
-  }
-  let child;
-  try {
-    const { file, args } = buildAgentCommand(device, session.cwd, {
-      hubKeyPath: config.hubKeyPath, permissionMode: 'acceptEdits',
-      provider: session.provider, model: session.model,
-    });
-    child = spawn(file, args, { env: process.env, detached: true }); // own process group for group-kill
-  } catch (err) {
-    audit('agent_spawn_error', { id: session.id, msg: String(err?.message || err) });
-    setAgentStatus(session.id, 'error');
-    try { ws.send(JSON.stringify({ type: 'error', reason: 'spawn' })); } catch { /* noop */ }
-    ws.close(1011, 'spawn failed');
-    return;
-  }
-  const b = { child, ws, sessionId: session.id, lineBuf: '', graceTimer: null, mapEvent: createEventMapper(session.provider) };
-  agentBridges.set(session.id, b);
-  setAgentStatus(session.id, 'running');
-  // Past the idle reap the child is gone but the session (and its transcript) is not,
-  // so a "fresh" spawn is often a returning user. Replay before the new child says anything.
-  // alive:false — this child has nothing in flight, whatever the old transcript ends with.
-  sendHistory(ws, session.id, { alive: false });
-  audit('agent_open', { id: session.id, device: device.id });
-
-  child.stdout.on('data', (c) => onAgentStdout(b, c));
-  child.stderr.on('data', (c) => audit('agent_stderr', { id: session.id, msg: c.toString('utf8').slice(0, 200) }));
-  child.on('exit', (code) => {
-    setAgentStatus(session.id, 'exited');
-    // b.ws is null once the socket has detached — guard before touching its statics (this
-    // unguarded `b.ws.OPEN` on a null ws crashed the whole hub when a child exited post-detach).
-    if (b.ws && b.ws.readyState === b.ws.OPEN) b.ws.send(JSON.stringify({ type: 'exit', code }));
-    if (b.graceTimer) clearTimeout(b.graceTimer);
-    agentBridges.delete(session.id);
-    audit('agent_exit', { id: session.id, code });
-  });
-
-  wireAgentWs(ws, b, session);
-}
-
 server.listen(config.port, () => {
-  console.log(`[hub] listening on :${config.port} (tz=${config.tz}, log=${config.logLevel})`);
-  console.log(`[hub] front with:  sudo tailscale serve --bg ${config.port}`);
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : config.port;
+  console.log(`[hub] listening on :${port} (tz=${config.tz}, log=${config.logLevel})`);
+  console.log(`[hub] front with:  sudo tailscale serve --bg ${port}`);
 });
+
+const shutdown = createShutdownHandler({
+  server,
+  ptySessions: {
+    closeAll() {
+      let error;
+      try { ptySessions.closeAll(); } catch (caught) { error = caught; }
+      try { bridgeAgent.closeAll(); } catch (caught) { error ??= caught; }
+      if (error) throw error;
+    },
+  },
+  exit: (code) => process.exit(code),
+});
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);

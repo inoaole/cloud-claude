@@ -1,4 +1,11 @@
 /* Terminal mode fills the console body; xterm handles its own scroll. */
+.shell {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  background: #000;
+}
+
 .term {
   height: 100%;
   min-height: 0;
@@ -7,3 +14,38 @@
   background: #000;
 }
 .term :global(.xterm) { height: 100%; }
+
+.closed {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 18px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 8px 10px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  color: var(--t2);
+  background: var(--raised);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+
+.closed span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.closed button {
+  flex: none;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  color: var(--accent);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
