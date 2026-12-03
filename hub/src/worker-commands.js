@@ -75,6 +75,8 @@ function id(sessionId) {
 }
 const dir = (sessionId) => `"$HOME/.cloud-claude/agent/${id(sessionId)}"`;
 const tmuxName = (sessionId) => `cc-${id(sessionId)}`;
+/** The tmux session of a task's terminal (pty.js), next to its turn's `cc-<id>`. */
+export const taskTerminalName = (sessionId) => `cct-${id(sessionId)}`;
 
 /** The command tmux runs for one turn. Exported for the test that executes it. */
 export function turnScript(session, settings = WORKER_SETTINGS) {
@@ -117,5 +119,5 @@ export function stopCommand(device, sessionId, opts = {}) {
 
 export function removeCommand(device, sessionId, opts = {}) {
   return deviceCommand(device,
-    `${PATH_EXPORT}; tmux kill-session -t =${tmuxName(sessionId)} 2>/dev/null; rm -rf ${dir(sessionId)}`, opts);
+    `${PATH_EXPORT}; tmux kill-session -t =${tmuxName(sessionId)} 2>/dev/null; tmux kill-session -t =${taskTerminalName(sessionId)} 2>/dev/null; rm -rf ${dir(sessionId)}`, opts);
 }

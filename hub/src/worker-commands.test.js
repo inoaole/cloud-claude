@@ -148,3 +148,7 @@ test('taskPrepare adds the preamble only on a fresh conversation', () => {
   assert.equal(taskPrepare({ conversationId: null }, 'hi'), TASK_PREAMBLE + 'hi');
   assert.equal(taskPrepare({ conversationId: 'c' }, 'hi'), 'hi');
 });
+
+test('removeCommand also kills the task terminal', () => {
+  assert.match(removeCommand(hub, session.id).args.at(-1), new RegExp(`cct-${session.id}`));
+});

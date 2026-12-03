@@ -581,7 +581,15 @@ server.on('upgrade', async (req, socket, head) => {
         ? worker.attach(ws, device, session)
         : bridgeAgent(ws, device, session)));
     }
-    wss.handleUpgrade(req, socket, head, (ws) => bridgePty(ws, device));
+    // ?task=<sessionId>: the terminal of that task, in its folder.
+    let task = null;
+    const taskId = url.searchParams.get('task');
+    if (taskId) {
+      const s = store.get(taskId);
+      if (!s || s.deviceId !== deviceId || !s.cwd) return reject('404 Not Found', 'ws_bad_task');
+      task = { id: s.id, cwd: s.cwd };
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => bridgePty(ws, device, task));
   } catch (err) {
     reject('500 Internal Server Error', 'pty_upgrade_error', { msg: String(err?.message || err) });
   }

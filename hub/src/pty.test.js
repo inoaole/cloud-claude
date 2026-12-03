@@ -188,3 +188,23 @@ test('originAllowed: same host only', () => {
   assert.equal(originAllowed('', 'host'), false);
   assert.equal(originAllowed('not a url', 'host'), false);
 });
+
+test('buildCommand adds -c cwd for a task terminal', () => {
+  const hub = { id: 'hub', role: 'hub' };
+  assert.deepEqual(buildCommand(hub, { session: 'cct-abcdefgh', cwd: '/r/app' }).args, ['new', '-A', '-s', 'cct-abcdefgh', '-c', '/r/app']);
+  const mac = { id: 'mac', sshUser: 'u', sshHost: 'h' };
+  assert.deepEqual(buildCommand(mac, { session: 'cct-abcdefgh', cwd: '/r/app', hubKeyPath: '/k' }).args.slice(-6), ['/opt/homebrew/bin/tmux', 'new', '-A', '-s', 'cct-abcdefgh', '-c', '/r/app'].slice(-6));
+});
+
+test('buildCommand refuses an unsafe cwd', () => {
+  assert.throws(() => buildCommand({ id: 'hub', role: 'hub' }, { session: 's', cwd: '/r/a b' }));
+  assert.throws(() => buildCommand({ id: 'hub', role: 'hub' }, { session: 's', cwd: 'rel' }));
+});
+
+test('buildPtyCommands with a task uses its own tmux session and folder', () => {
+  const cfg = { hubKeyPath: '/k', ptySession: 'phone', ptyLimits: { connectMs: 15000, scrollbackLines: 300 } };
+  const c = buildPtyCommands({ id: 'hub', role: 'hub' }, cfg, { id: 'abcdefgh', cwd: '/r/app' });
+  assert.deepEqual(c.live.args, ['new', '-A', '-s', 'cct-abcdefgh', '-c', '/r/app']);
+  assert.ok(c.capture.args.includes('cct-abcdefgh'));
+  assert.throws(() => buildPtyCommands({ id: 'hub', role: 'hub' }, cfg, { id: 'bad id!', cwd: '/r/app' }));
+});

@@ -17,10 +17,11 @@ export function createPtyBridge({
     closeUpgradedSocket(ws, 1011, reason);
   }
 
-  return function bridgePty(ws, device) {
+  /** `task` = {id, cwd} opens that task's terminal (stage 4). */
+  return function bridgePty(ws, device, task = null) {
     let commands;
     try {
-      commands = buildCommands(device, config);
+      commands = buildCommands(device, config, task);
     } catch {
       fail(ws, device, 'pty_command_error', 'command_failed');
       return;
@@ -31,6 +32,7 @@ export function createPtyBridge({
         device,
         command: commands.live,
         captureCommand: commands.capture,
+        key: task ? `${device.id}:${task.id}` : device.id,
       });
     } catch {
       fail(ws, device, 'pty_attach_error', 'attach_failed');
