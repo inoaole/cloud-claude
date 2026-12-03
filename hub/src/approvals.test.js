@@ -274,3 +274,10 @@ test('on a Mac the push runs in the login-session tmux; elsewhere directly', () 
   assert.match(inner, /git push origin/);
   assert.doesNotMatch(pushCommand(DEVICE, '/r/x', H, 'main').args.at(-1), /run-shell/);
 });
+
+test('Final: a Mac push checks the cc server on stdout and sets PATH inside the job', () => {
+  const mac = { id: 'mac', os: 'macos', role: 'hub' }; // role hub: the inner string unquoted by ssh
+  const inner = pushCommand(mac, '/r/x', H, 'main').args.at(-1);
+  assert.match(inner, /tmux -L cc has-session -t =keep 2>\/dev\/null \|\| \{ echo '[^']*login session[^']*'; exit 3; \}/);
+  assert.match(inner, /run-shell 'export PATH="\/opt\/homebrew\/bin:\/usr\/local\/bin:\$PATH"; cd /);
+});

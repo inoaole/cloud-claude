@@ -480,3 +480,9 @@ test('send starts a turn without a socket; refuses while running or busy', async
   const b = harness({ busy: () => true });
   assert.equal(b.worker.send(b.device, b.session.id, 'go'), false);
 });
+
+test('Final: a Mac start refused for a missing login-session tmux says so', async () => {
+  const h = harness({ runResult: () => ({ code: 3, stdout: '' }) });
+  const ws = await started(h);
+  assert.match(ws.sent.at(-1).text, /login-session tmux/);
+});

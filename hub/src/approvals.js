@@ -53,8 +53,13 @@ export function parseAfterTurn(stdout) {
 export function pushCommand(device, cwd, sha, branch, opts = {}) {
   if (!branchOk(branch)) throw new Error('bad branch');
   const push = `cd ${sq(assertCwd(cwd))} && git push origin ${sq(`${assertSha(sha)}:refs/heads/${branch}`)} 2>&1`;
-  return deviceCommand(device, device.os !== 'macos' ? push
-    : `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; ${TASK_TMUX} run-shell ${sq(push)}`, opts);
+  if (device.os !== 'macos') return deviceCommand(device, push, opts);
+  // The job gets the tmux server's environment (launchd's bare PATH), so PATH is set inside it, for
+  // hooks that need node and the like. A missing server is said on stdout, which the card shows.
+  const path = 'export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"';
+  return deviceCommand(device, `${path}; ${TASK_TMUX} has-session -t =keep 2>/dev/null `
+    + `|| { echo 'No cc tmux in the Mac login session (deploy/macos/cloud-claude-tmux.plist).'; exit 3; }; `
+    + `${TASK_TMUX} run-shell ${sq(`${path}; ${push}`)}`, opts);
 }
 
 /**

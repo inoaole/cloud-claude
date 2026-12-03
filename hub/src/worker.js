@@ -3,7 +3,7 @@
 // to whoever is watching. Closing the app or restarting the hub does not touch the turn.
 import { agentPromptFits, createEventMapper, wrapUserMessage } from './agent.js';
 import {
-  WORKER_EXIT_KEY, aliveCommand, removeCommand, startTurnCommand, stopCommand, tailCommand,
+  MAC_SERVER_MISSING_EXIT, WORKER_EXIT_KEY, aliveCommand, removeCommand, startTurnCommand, stopCommand, tailCommand,
 } from './worker-commands.js';
 
 const SLOW_SOCKET_BYTES = 1024 * 1024;
@@ -200,7 +200,11 @@ export function createAgentWorker({
     if (r.code !== 0) {
       // "Failed" can still mean it started (ssh cut after delivery): make sure it is not running.
       await killTurn(device, id);
-      endTurn(id, { text: 'The task could not start on the device.' });
+      endTurn(id, {
+        text: r.code === MAC_SERVER_MISSING_EXIT
+          ? "This Mac's login-session tmux is not running (deploy/macos/cloud-claude-tmux.plist)."
+          : 'The task could not start on the device.',
+      });
       return;
     }
     // Read from where the device's log really ends. Anything the hub missed belongs to an

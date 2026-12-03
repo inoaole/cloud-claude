@@ -156,8 +156,15 @@ cp deploy/macos/cloud-claude-tmux.plist ~/Library/LaunchAgents/
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/cloud-claude-tmux.plist
 tmux -L cc ls                            # keep: 1 windows
 ```
-Without it a Mac refuses to start a task ("No cc tmux in the login session"). Killing that server
-(`tmux -L cc kill-server`) also ends running tasks; logging in again starts it.
+Without it a Mac refuses to start a task ("This Mac's login-session tmux is not running"). Killing
+that server (`tmux -L cc kill-server`) also ends running tasks; `launchctl kickstart
+gui/$(id -u)/com.cloud-claude.tmux` (or logging in again) starts it. Do not start `tmux -L cc` by hand
+over ssh: that server has a locked keychain and the original failure comes back without a refusal.
+
+What this changes on a Mac: tasks now run where the login keychain is open. Code a task writes and
+then runs (`npm test` in a repo) could read a token from the keychain (`gh auth token`, `security`)
+and push on its own. That is the known gap above, now real on Macs; before 0.14.1 no task could run
+there at all. The full fix is still a separate macOS user for tasks.
 
 The hub pushes as the Mac's **active gh account**, the same as `git push` in your terminal. Switch first
 (`gh auth switch --user …`) when the repo belongs to the other account, or the card shows
@@ -165,8 +172,12 @@ The hub pushes as the Mac's **active gh account**, the same as `git push` in you
 ```bash
 ssh -i ~/.ssh/<hub key> <user>@<mac> 'export PATH=/opt/homebrew/bin:$PATH; tmux -L cc run-shell "cd <a repo> && git push --dry-run origin HEAD"'
 ```
-Deploy 0.14.1 when no task is running: turns started before it sit on the default tmux socket, and the
-hub, now looking on `-L cc`, ends them as stopped.
+Before deploying 0.14.1, no task may be running. Turns started earlier sit on the default tmux socket.
+The hub, now looking on `-L cc`, stops watching them, but they keep running and keep writing to the
+same log, so a later turn could read their result as its own. Check on the hub and on each device:
+```bash
+tmux ls 2>/dev/null | grep '^cc-'        # must print nothing; otherwise wait, or tmux kill-session -t =cc-<id>
+```
 
 - New in the code tab: 확인이 필요해요 / 하는 중 (last three steps) / 끝난 일 (files changed and bars).
 - 새 작업 lists git projects found under `~` on reachable devices (5 levels, dot-folders skipped).
