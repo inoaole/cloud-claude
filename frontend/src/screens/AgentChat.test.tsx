@@ -408,6 +408,63 @@ describe('AgentChat — home variant', () => {
     await act(async () => lastWs!.emit({ type: 'result', ok: true, ms: 5 }));
     expect(onBusy).toHaveBeenLastCalledWith(false);
   });
+
+  const homeWith = async (events: unknown[]) => {
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} variant="home" />);
+    await screen.findByLabelText('메시지');
+    await act(async () => lastWs!.emit({ type: 'history', events, running: false }));
+  };
+  const git = { ServerName: 'hub', ToolName: 'device_git', Arguments: { device: 'mini', path: '~/api' } };
+
+  it('shows 출처 under a hub-tool answer and no tool line', async () => {
+    await homeWith([
+      { type: 'user', text: '무슨 브랜치야', at: Date.now() },
+      { type: 'tool_use', id: 'agy-2', name: 'read_file', input: { Path: '/h/.gemini/antigravity-cli/mcp/hub/device_git.json' } },
+      { type: 'tool_result', id: 'agy-2', ok: true, output: '{}' },
+      { type: 'tool_use', id: 'agy-4', name: 'call_mcp_tool', input: git },
+      { type: 'tool_result', id: 'agy-4', ok: true, output: '## main' },
+      { type: 'assistant', text: 'main 브랜치예요.' },
+      { type: 'result', ok: true, ms: 9000 },
+    ]);
+    expect(screen.getByText('출처 · mini git')).toBeInTheDocument();
+    expect(screen.queryByText(/call_mcp_tool|read_file/)).not.toBeInTheDocument();
+  });
+
+  it('an answer without hub tools gets no source line', async () => {
+    await homeWith([{ type: 'user', text: '안녕', at: Date.now() }, { type: 'assistant', text: '안녕하세요.' }, { type: 'result', ok: true, ms: 1 }]);
+    expect(screen.queryByText(/출처/)).not.toBeInTheDocument();
+  });
+
+  it('a morning event renders as an assistant bubble without a prompt', async () => {
+    await homeWith([{ type: 'morning', text: '좋은 아침이에요.', at: Date.now() }]);
+    expect(screen.getByText('좋은 아침이에요.').closest('[data-who]')).toHaveAttribute('data-who', 'assistant');
+    expect(document.querySelectorAll('[data-who="me"]').length).toBe(0);
+    expect(screen.queryByLabelText('일하는 중')).not.toBeInTheDocument();
+    expect(screen.queryByText('무엇을 도와드릴까요?')).not.toBeInTheDocument();
+  });
+
+  it('a morning message arriving live shows at once', async () => {
+    await homeWith([]);
+    await act(async () => lastWs!.emit({ type: 'morning', text: '좋은 아침이에요.', at: Date.now() }));
+    expect(screen.getByText('좋은 아침이에요.')).toBeInTheDocument();
+  });
+
+  it('old events without at render without a divider', async () => {
+    await homeWith([{ type: 'user', text: '예전 질문' }, { type: 'assistant', text: '예전 답' }, { type: 'result', ok: true, ms: 1 }]);
+    expect(screen.getByText('예전 질문')).toBeInTheDocument();
+    expect(screen.queryByText('오늘')).not.toBeInTheDocument();
+  });
+
+  it('turns on two days get 어제 and 오늘 dividers', async () => {
+    const now = Date.now();
+    await homeWith([
+      { type: 'user', text: '어제 질문', at: now - 86_400_000 }, { type: 'assistant', text: 'a' }, { type: 'result', ok: true, ms: 1 },
+      { type: 'user', text: '오늘 질문', at: now }, { type: 'assistant', text: 'b' }, { type: 'result', ok: true, ms: 1 },
+      { type: 'user', text: '또 질문', at: now }, { type: 'assistant', text: 'c' }, { type: 'result', ok: true, ms: 1 },
+    ]);
+    expect(screen.getAllByText('어제')).toHaveLength(1);
+    expect(screen.getAllByText('오늘')).toHaveLength(1);
+  });
 });
 
 describe('AgentChat — final review fixes', () => {
