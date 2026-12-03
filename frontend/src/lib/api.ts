@@ -98,6 +98,8 @@ export interface Device {
   reason: string | null;
   /** Human-readable offline explanation (design: distinguish the reason honestly). */
   detail: string | null;
+  /** 0.16.0: the worker's character for this device (the hub validates it; gray cloud by default). */
+  character?: { kind: 'sprout' | 'acorn' | 'cloud' | 'bean'; color: CharacterColor | 'steel' | 'natural' };
 }
 
 export async function getDevices(): Promise<Device[]> {
@@ -139,6 +141,8 @@ export interface AgentSession {
   preview?: string[];
   /** 0.15.0: owner/name of a hub-workspace task (its folder is <name>-<random>). */
   repo?: string | null;
+  /** The commit the task started from; null until its folder exists. */
+  baseSha?: string | null;
 }
 
 // ── Code tab (stage 4): tasks, projects, approvals ───────────────────────────
@@ -200,6 +204,21 @@ export async function listAllSessions(): Promise<AgentSession[]> {
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   const body = await readJson(res);
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
+}
+
+/** A device conversation started by its first message (the hub starts the turn). */
+export async function startDeviceChat(device: string, text: string): Promise<AgentSession> {
+  const res = await apiFetch('/sessions', { method: 'POST', body: JSON.stringify({ device, text }) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)).session as AgentSession;
+}
+
+export interface ChangedFile { path: string; ins: number | null; del: number | null }
+/** "바뀐 파일 보기": a task's changed files since its base. 410 = its folder is gone. */
+export async function getChangedFiles(id: string): Promise<{ total: number; files: ChangedFile[] }> {
+  const res = await apiFetch(`/sessions/${encodeURIComponent(id)}/files`);
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as { total: number; files: ChangedFile[] };
 }
 
 export async function killAgentSession(id: string): Promise<void> {
