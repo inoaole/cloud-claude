@@ -29,14 +29,14 @@ describe('AskScreen', () => {
     show({ pathname: '/stocks/NVDA/ask', state: { text: '왜 떨어졌어?' } });
     expect(await screen.findByText('ask chat k1')).toBeInTheDocument();
     expect(api.askStock).toHaveBeenCalledTimes(1);
-    expect(api.askStock).toHaveBeenCalledWith('NVDA', '왜 떨어졌어?', false);
+    expect(api.askStock).toHaveBeenCalledWith('NVDA', '왜 떨어졌어?');
     expect(screen.getByText('NVDA 묻기')).toBeInTheDocument();
   });
 
   it('a find opens with the company name as the question', async () => {
     show(`/stocks/find/ask?q=${encodeURIComponent('어떤회사')}`);
     await screen.findByText('ask chat k1');
-    expect(api.askStock).toHaveBeenCalledWith('find', '"어떤회사"의 미국 종목 코드를 찾아 줘.', false);
+    expect(api.askStock).toHaveBeenCalledWith('find', '"어떤회사"의 미국 종목 코드를 찾아 줘.');
   });
 
   it('a busy workspace says so', async () => {
@@ -62,6 +62,12 @@ describe('AskScreen', () => {
     show(`/stocks/find/ask?q=${encodeURIComponent('어떤회사')}`);
     await screen.findByText('ask chat k1');
     expect(await screen.findByText('LOC - none')).toBeInTheDocument();
+  });
+
+  it('Fix: one conversation per stock; there is no + for another agent', async () => {
+    show({ pathname: '/stocks/NVDA/ask', state: { text: '왜?' } });
+    await screen.findByText('ask chat k1');
+    expect(screen.queryByRole('button', { name: '새 대화' })).toBeNull();
   });
 });
 

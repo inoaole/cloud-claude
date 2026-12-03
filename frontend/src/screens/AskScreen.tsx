@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Composer } from '../components/Composer';
-import { IconBack, IconPlus } from '../components/icons';
+import { IconBack } from '../components/icons';
 import { Screen } from '../components/Screen';
 import { ApiError, askStock, type AgentSession } from '../lib/api';
 import { parseAnswer, type Answer } from '../lib/answer';
@@ -40,7 +40,7 @@ const card = (text: string) => {
 };
 
 /** "AI에게 묻기" about one stock, or `find` (a ticker from a company name). The first question comes
-    with the navigation; later ones are typed in the chat. `+` starts a new conversation. */
+    with the navigation; later ones are typed in the chat. One conversation per stock, no second agent. */
 export function AskScreen() {
   const { symbol = '' } = useParams();
   const sym = symbol === 'find' ? 'find' : symbol.toUpperCase();
@@ -54,17 +54,15 @@ export function AskScreen() {
   const [session, setSession] = useState<AgentSession | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
-  const [fresh, setFresh] = useState(false);
   const asked = useRef(false);
   const inFlight = useRef(false); // a double tap sends one ask
 
-  const ask = async (t: string, isFresh: boolean) => {
+  const ask = async (t: string) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setError('');
     try {
-      setSession(await askStock(sym, t, isFresh));
-      setFresh(false);
+      setSession(await askStock(sym, t));
       setText('');
     } catch (e) {
       setError(e instanceof ApiError && e.status === 409 ? BUSY : '물어보지 못했어요. 잠시 뒤에 다시 해 주세요.');
@@ -77,7 +75,7 @@ export function AskScreen() {
     asked.current = true; // once, also under StrictMode's double effect
     // Back or reload must not ask again: drop the question from the history entry (Final review I1).
     navigate(location.pathname, { replace: true, state: null });
-    void ask(opening, false);
+    void ask(opening);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening]);
 
@@ -87,7 +85,7 @@ export function AskScreen() {
       <header className={bar.bar}>
         <button type="button" className={bar.rb} aria-label="뒤로" onClick={() => navigate(-1)}><IconBack /></button>
         <div className={bar.mid}><b>{title}</b><span>뉴스와 토스 시세를 봐요</span></div>
-        <button type="button" className={bar.rb} aria-label="새 대화" onClick={() => { setSession(null); setFresh(true); }}><IconPlus /></button>
+        <span className={bar.rbGap} />
       </header>
       {error && <p className={styles.note}>{error}</p>}
       <div className={styles.body}>
@@ -100,7 +98,7 @@ export function AskScreen() {
         ) : (
           <div className={styles.fresh}>
             <div />
-            <Composer value={text} onChange={setText} onSubmit={() => { if (text.trim()) void ask(text.trim(), fresh); }} ready
+            <Composer value={text} onChange={setText} onSubmit={() => { if (text.trim()) void ask(text.trim()); }} ready
               placeholder={sym === 'find' ? '찾을 회사 이름' : `${sym}에 대해 묻기`} ariaLabel="질문" sendLabel="묻기" />
           </div>
         )}

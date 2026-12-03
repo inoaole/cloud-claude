@@ -7,7 +7,19 @@ import { num } from './toss.js';
 const PERIODS = { '1w': 5, '1m': 21, '3m': 63, '1y': 252 };
 const TICKER = /^[A-Za-z.]{1,6}$/;
 const usdKrw = async (toss) => num((await toss.get('/api/v1/exchange-rate', { baseCurrency: 'USD', quoteCurrency: 'KRW' }))?.rate);
-const both = (o) => ({ krw: num(o?.krw), usd: num(o?.usd) });
+// Toss splits account totals by currency: `krw` is the part held in won (Korean stocks), `usd` the
+// part in dollars. It is not a conversion: a dollar-only account says krw 0 (live, 2026-12-04). Either
+// currency's view is its own part plus the other part at today's rate; without a rate only an account
+// held in one currency can be shown in that currency.
+const both = (o, fx) => {
+  const k = num(o?.krw);
+  const u = num(o?.usd);
+  if (k == null && u == null) return { krw: null, usd: null };
+  return {
+    krw: !u ? k ?? 0 : fx != null ? (k ?? 0) + u * fx : null,
+    usd: !k ? u ?? 0 : fx != null ? (u ?? 0) + k / fx : null,
+  };
+};
 const krw = (usd, fx) => (usd != null && fx != null ? usd * fx : null);
 const holdingsOf = async (toss) => (await toss.get('/api/v1/holdings', {}, { account: true })) ?? {};
 const checksOf = (briefing) => (Array.isArray(briefing?.watchlist_checks) ? briefing.watchlist_checks : []);
@@ -30,10 +42,10 @@ export async function overview(toss, briefing) {
   return {
     source: 'toss', asOf: new Date().toISOString(), fx: { usdKrw: fx },
     total: {
-      value: both(h.marketValue?.amount),
-      cost: both(h.totalPurchaseAmount),
-      pnl: { ...both(h.profitLoss?.amount), rate: num(h.profitLoss?.rate) },
-      today: { ...both(h.dailyProfitLoss?.amount), rate: num(h.dailyProfitLoss?.rate) },
+      value: both(h.marketValue?.amount, fx),
+      cost: both(h.totalPurchaseAmount, fx),
+      pnl: { ...both(h.profitLoss?.amount, fx), rate: num(h.profitLoss?.rate) },
+      today: { ...both(h.dailyProfitLoss?.amount, fx), rate: num(h.dailyProfitLoss?.rate) },
     },
     holdings: (h.items ?? []).map((it) => ({
       symbol: it.symbol, name: it.name ?? null, quantity: num(it.quantity), avgCost: num(it.averagePurchasePrice),
