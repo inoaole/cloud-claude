@@ -28,6 +28,10 @@ export const config = {
   logLevel: process.env.LOG_LEVEL || 'info',
   agentProvider: process.env.AGENT_PROVIDER || 'claude',
   agentModel: process.env.AGENT_MODEL || 'gemini-4-neon-high',
+  // The home assistant's model: a fast one, since it answers while you wait (stage 3, ~13 s a lookup).
+  homeModel: process.env.HOME_AGENT_MODEL || 'gemini-4-hydrogen-low',
+  // Bearer for POST /mcp, the home assistant's hub tools. Empty = the endpoint refuses everything.
+  mcpToken: process.env.HUB_MCP_TOKEN || '',
   // Web push (stage 1). Generate once with `npx web-push generate-vapid-keys`; keep the private
   // key in the hub's .env only. Without both keys, task notifications are off.
   vapid: {

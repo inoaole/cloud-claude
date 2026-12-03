@@ -30,6 +30,8 @@ import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
+import { handleMcp } from './mcp.js';
+import crypto from 'node:crypto';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -49,6 +51,7 @@ app.use('/ingest', express.json({ limit: '64kb' }));
 // A briefing carries ~6 minutes of Korean narration plus evidence — 10-30kb, well past the
 // global 4kb cap. This scoped parser MUST stay above the global one or every briefing 413s.
 app.use('/api/market/briefing', express.json({ limit: '256kb' }));
+app.use('/mcp', express.json({ limit: '64kb' }));
 app.use(express.json({ limit: '4kb' }));
 
 // Structured audit log — auth events only, never content (eng-review).
@@ -378,6 +381,26 @@ app.use(
     },
   })
 );
+
+// ── MCP: the home assistant's hub tools ─────────────────────────────────────
+// Not behind the PIN: agy on the hub calls it with a bearer token (tailscale serve forwards remote
+// requests from loopback too, so the token is the guard, not the address).
+let hubTools = [];
+function mcpAuthorized(header) {
+  if (!config.mcpToken) return false;
+  const want = Buffer.from(`Bearer ${config.mcpToken}`);
+  const got = Buffer.from(String(header ?? ''));
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+app.post('/mcp', async (req, res) => {
+  if (!mcpAuthorized(req.headers.authorization)) return res.status(401).json({ error: 'unauthorized' });
+  const reply = await handleMcp(req.body, hubTools);
+  if (reply === null) return res.status(202).end();
+  res.json(reply);
+});
+app.all('/mcp', (_req, res) => res.status(405).end());
+// agy probes OAuth metadata before using an HTTP MCP server; the SPA fallback must not answer 200.
+app.get('/.well-known/*', (_req, res) => res.status(404).end());
 
 // ── PWA shell (public — serves the unlock screen to unauthenticated users) ────
 app.use(
