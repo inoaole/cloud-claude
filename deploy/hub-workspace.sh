@@ -2,6 +2,7 @@
 # One-time setup of the hub workspace (0.15.0): coding tasks run on the hub as a user without the
 # GitHub token. Run on the hub as the service user (ubuntu). Safe to run again.
 set -euo pipefail
+cd /   # the worker cannot enter ~ubuntu (750); git as the worker fails in a folder it cannot stat
 W=ccworker
 MIRRORS=${CC_MIRROR_ROOT:-/srv/cc-mirrors}
 WORK=${CC_WORK_ROOT:-/home/$W/work}
