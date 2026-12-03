@@ -31,6 +31,7 @@ import { handleBriefing, latestFor, trendFrom } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
 import { handleMcp } from './mcp.js';
+import { createHubTools } from './hub-tools.js';
 import crypto from 'node:crypto';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
@@ -385,7 +386,16 @@ app.use(
 // ── MCP: the home assistant's hub tools ─────────────────────────────────────
 // Not behind the PIN: agy on the hub calls it with a bearer token (tailscale serve forwards remote
 // requests from loopback too, so the token is the guard, not the address).
-let hubTools = [];
+const hubTools = createHubTools({
+  db, store, me,
+  loadDevices: () => loadDevices(config.devicesFile),
+  readStatus: () => readTailnetStatus(),
+  probe: probeAll,
+  run: runOnDevice,
+  commandOpts: { hubKeyPath: config.hubKeyPath },
+  tz: config.tz,
+  now: Date.now,
+});
 function mcpAuthorized(header) {
   if (!config.mcpToken) return false;
   const want = Buffer.from(`Bearer ${config.mcpToken}`);
