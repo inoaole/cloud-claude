@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { IconBack } from '../components/icons';
+import { TopBar } from '../components/TopBar';
+import { createTask, listProjects, type Project } from '../lib/api';
+import styles from './NewTask.module.css';
+
+const keyOf = (p: Project) => `${p.device}:${p.path}`;
+
+/** 새 작업 (mockup CODE "+"): what to do, which project (its device comes with it), and what to ask
+    about first. Only 올리기 can be switched; deleting and installing are always blocked (spec §6.4). */
+export function NewTask() {
+  const navigate = useNavigate();
+  const [text, setText] = useState('');
+  const [found, setFound] = useState<{ projects: Project[]; unreachable: string[] } | null>(null);
+  const [findFailed, setFindFailed] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [askPush, setAskPush] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    listProjects()
+      .then((r) => { if (alive) setFound(r); })
+      .catch(() => { if (alive) setFindFailed(true); });
+    return () => { alive = false; };
+  }, []);
+
+  const project = found?.projects.find((p) => keyOf(p) === picked) ?? null;
+  const ready = Boolean(text.trim() && project && !sending);
+
+  const submit = async () => {
+    if (!project || !text.trim()) return;
+    setSending(true);
+    setFailed(false);
+    try {
+      const s = await createTask({ device: project.device, cwd: project.path, text: text.trim(), askPush });
+      navigate(`/machines/${encodeURIComponent(project.device)}?session=${encodeURIComponent(s.id)}`);
+    } catch {
+      setFailed(true);
+      setSending(false);
+    }
+  };
+
+  return (
+    <>
+      <TopBar title="새 작업" right={<Link to="/code" className={styles.back} aria-label="코드로 돌아가기"><IconBack /></Link>} />
+
+      <textarea
+        className={styles.text} aria-label="할 말" placeholder="무엇을 할까요"
+        value={text} onChange={(e) => setText(e.target.value)} rows={4}
+      />
+
+      <h2 className={styles.lab}>프로젝트</h2>
+      {!found && !findFailed && <p className={styles.note}>프로젝트 찾는 중이에요</p>}
+      {findFailed && <p className={styles.note}>프로젝트를 찾지 못했어요.</p>}
+      {found && found.projects.length === 0 && <p className={styles.note}>git 프로젝트가 없어요.</p>}
+      {found && found.projects.length > 0 && (
+        <div className={`${styles.card} ${styles.list}`} role="radiogroup" aria-label="프로젝트">
+          {found.projects.map((p) => (
+            <label key={keyOf(p)} className={styles.row}>
+              <input type="radio" name="project" className={styles.radio} checked={picked === keyOf(p)} onChange={() => setPicked(keyOf(p))} />
+              <span className={styles.x}><b>{p.name}</b><span>{p.deviceLabel}</span></span>
+            </label>
+          ))}
+        </div>
+      )}
+      {found?.unreachable.map((d) => <p key={d} className={styles.note}>{d}에 못 붙었어요</p>)}
+
+      <h2 className={styles.lab}>먼저 물어볼 동작</h2>
+      <div className={`${styles.card} ${styles.list}`}>
+        <label className={styles.row}>
+          <span className={styles.x}><b>올리기</b><span>{askPush ? '올리기 전에 폰으로 물어봐요' : '물어보지 않고 올려요'}</span></span>
+          <input type="checkbox" role="switch" aria-label="올리기" className={styles.switch} checked={askPush} onChange={(e) => setAskPush(e.target.checked)} />
+        </label>
+        <div className={styles.row}><span className={styles.x}><b>지우기</b></span><span className={styles.v}>항상 막아요</span></div>
+        <div className={styles.row}><span className={styles.x}><b>설치하기</b></span><span className={styles.v}>항상 막아요</span></div>
+      </div>
+
+      {failed && <p className={styles.error}>맡기지 못했어요. 다시 해 주세요.</p>}
+      <button type="button" className={styles.go} disabled={!ready} onClick={submit}>맡기기</button>
+    </>
+  );
+}
