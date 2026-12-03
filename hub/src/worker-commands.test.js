@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import {
-  startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY,
+  startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS,
 } from './worker-commands.js';
 
 const hub = { id: 'hub', role: 'hub' };
@@ -64,8 +64,8 @@ test('the turn script really runs: input from turn.in, output and exit code land
   mkdirSync(bin, { recursive: true });
   mkdirSync(dir, { recursive: true });
   mkdirSync(path.join(home, 'work'));
-  // Stub agy: echo its args and stdin back as one NDJSON line, then exit 3.
-  writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\nprintf \'{"args":"%s","in":"%s","pwd":"%s"}\\n\' "$*" "$(cat)" "$(pwd)"\nexit 3\n');
+  // Stub agy: write its args to $HOME/args.txt, echo stdin and cwd as one NDJSON line, exit 3.
+  writeFileSync(path.join(bin, 'agy'), '#!/bin/sh\nprintf \'%s\' "$*" > "$HOME/args.txt"\nprintf \'{"in":"%s","pwd":"%s"}\\n\' "$(cat)" "$(pwd)"\nexit 3\n');
   chmodSync(path.join(bin, 'agy'), 0o755);
   writeFileSync(path.join(dir, 'turn.in'), 'PROMPT');
   const script = turnScript({ ...session, cwd: path.join(home, 'work'), conversationId: cid });
@@ -74,7 +74,9 @@ test('the turn script really runs: input from turn.in, output and exit code land
   const lines = readFileSync(path.join(dir, 'log.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(lines.length, 2);
   assert.equal(lines[0].in, 'PROMPT');
-  assert.match(lines[0].args, new RegExp(`--model gemini-4-neon-high --mode accept-edits --conversation ${cid}`));
+  const args = readFileSync(path.join(home, 'args.txt'), 'utf8');
+  assert.match(args, new RegExp(`--model gemini-4-neon-high --mode accept-edits --settings .* --conversation ${cid}$`));
+  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), { permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`) } });
   assert.match(lines[0].pwd, /work$/);
   assert.deepEqual(lines[1], { cc_exit: 3 });
 });
@@ -83,5 +85,12 @@ test('the start command reports the log size before it starts the turn', () => {
   const inner = startTurnCommand(hub, session, {}).args.at(-1);
   assert.match(inner, /wc -c < "\$d\/log\.ndjson"/);
   assert.ok(inner.indexOf('wc -c') < inner.indexOf('tmux new-session'));
+});
+
+test('the worker may run read-only commands only: nothing that writes, deletes, installs, runs code or pushes', () => {
+  assert.deepEqual(READ_ONLY_COMMANDS, [
+    'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg',
+    'git status', 'git log', 'git diff', 'git show', 'git branch --show-current',
+  ]);
 });
 

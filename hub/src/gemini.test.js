@@ -64,3 +64,14 @@ test('Gemini: malformed and unrelated events are ignored', () => {
   const map = agent.createEventMapper('gemini');
   for (const evt of [null, 'garbage', {}, { event: 'step_update' }, step({ state: 'DONE', step_type: 'checkpoint' })]) assert.deepEqual(map(evt), []);
 });
+
+test('a turn that ended on a refused action says so instead of finishing empty', () => {
+  const map = agent.createEventMapper('gemini');
+  const out = map({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'command', display_name: 'Bash' }] } });
+  assert.deepEqual(out.at(-1), {
+    type: 'result',
+    ok: false,
+    ms: null,
+    text: 'Blocked: this needs a command that is not allowed yet. Only read-only commands can run for now.',
+  });
+});

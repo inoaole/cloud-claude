@@ -11,6 +11,18 @@ import { assertCwd, deviceCommand, sq } from './agent.js';
 
 export const WORKER_EXIT_KEY = 'cc_exit';
 
+// Headless agy cannot ask before running a shell command, so without allow rules it refuses every
+// one. These read-only commands are allowed. agy matches a rule by prefix but checks each part of a
+// compound command separately: `ls && touch x`, `ls; git push`, `ls $(…)`, `ls > f` and `cat | tee f`
+// are all refused (tested 2026-12-03, agy 1.5.22). Deliberately absent: anything that writes, deletes,
+// installs, runs project code (tests, npm, node) or pushes; `find` (-exec) and `git branch` (-D).
+// Those wait for stage 4's approvals.
+export const READ_ONLY_COMMANDS = [
+  'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg',
+  'git status', 'git log', 'git diff', 'git show', 'git branch --show-current',
+];
+const SETTINGS = JSON.stringify({ permissions: { allow: READ_ONLY_COMMANDS.map((c) => `command(${c})`) } });
+
 const PATH_EXPORT = 'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"';
 
 function id(sessionId) {
@@ -28,7 +40,8 @@ export function turnScript(session) {
   if (cid != null && !/^[0-9a-f-]{36}$/.test(cid)) throw new Error('unsafe conversation id');
   const cd = session.cwd != null ? `cd ${sq(assertCwd(session.cwd))} && ` : '';
   const agy = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
-    '--model', model, '--mode', 'accept-edits', ...(cid ? ['--conversation', cid] : [])].join(' ');
+    '--model', model, '--mode', 'accept-edits', '--settings', sq(SETTINGS),
+    ...(cid ? ['--conversation', cid] : [])].join(' ');
   return `${PATH_EXPORT}; d=${dir(session.id)}; ${cd}${agy} < "$d/turn.in" >> "$d/log.ndjson" 2>> "$d/err.log"; `
     + `echo "{\\"${WORKER_EXIT_KEY}\\":$?}" >> "$d/log.ndjson"`;
 }
