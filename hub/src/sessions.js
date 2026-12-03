@@ -3,6 +3,7 @@
 // process lifecycle lives in server.js (the WS bridge); this just tracks what exists so the phone
 // can list / create / kill. In-mem is fine for v0.6 — a hub restart clears sessions (documented).
 import crypto from 'node:crypto';
+import { assertAgentProvider } from './agent.js';
 
 const sessions = new Map();
 const STATUSES = new Set(['starting', 'running', 'idle', 'exited', 'error']);
@@ -58,10 +59,11 @@ export function getTranscript(sessionId) {
 }
 
 /** Create an agent session's metadata. The child is spawned later when a WS attaches. */
-export function createSession({ deviceId, cwd, title } = {}, now = Date.now()) {
+export function createSession({ deviceId, cwd, title, provider = 'claude', model = null } = {}, now = Date.now()) {
   if (!deviceId) throw new Error('deviceId required');
+  assertAgentProvider(provider);
   const id = crypto.randomBytes(6).toString('base64url');
-  const s = { id, deviceId, kind: 'agent', title: title || cwd || deviceId, cwd: cwd || null, status: 'starting', createdAt: now };
+  const s = { id, deviceId, kind: 'agent', title: title || cwd || deviceId, cwd: cwd || null, provider, model, status: 'starting', createdAt: now };
   sessions.set(id, s);
   return s;
 }

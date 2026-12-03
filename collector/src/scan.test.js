@@ -47,6 +47,11 @@ test('spike guard 2: codex app-server daemon is not a session', async () => {
   assert.equal(await isCodexDaemon(41029, exec), false);
 });
 
+test('Antigravity executable is recorded as an AI session', async () => {
+  const candidates = await listCandidates(fakeExec([['ps -axo', '301 /home/ubuntu/.local/bin/agy\n302 /tmp/not-agy\n']]));
+  assert.deepEqual(candidates, [{ pid: 301, tool: 'agy' }]);
+});
+
 test('spike guard 3: lstart parses with double spaces (LC_ALL=C shape)', async () => {
   const exec = fakeExec([['ps -o lstart=', 'Sat Jul  4 14:09:33 2026\n']]);
   const t = await startedMs(29031, exec);

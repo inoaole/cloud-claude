@@ -107,6 +107,26 @@ test('wrapUserMessage: stream-json user line (verified schema)', () => {
   assert.equal(wrapUserMessage('hi'), '{"type":"user","message":{"role":"user","content":"hi"}}\n');
 });
 
+test('Gemini command: NDJSON, pinned model, local user bin, permission checks retained', () => {
+  const c = buildAgentCommand({ role: 'hub' }, '/tmp/probe', { provider: 'gemini', model: 'gemini-4-neon-high' });
+  assert.match(c.args[1], /\$HOME\/\.local\/bin/);
+  assert.match(c.args[1], /exec agy --input-format stream-json --output-format stream-json/);
+  assert.match(c.args[1], /--model gemini-4-neon-high/);
+  assert.match(c.args[1], /--mode accept-edits/);
+  assert.doesNotMatch(c.args[1], /--dangerously-skip-permissions|--include-partial-messages|--permission-mode/);
+});
+
+test('Gemini command: rejects unknown providers and unsafe model names', () => {
+  assert.throws(() => buildAgentCommand({ role: 'hub' }, null, { provider: 'unknown' }), /provider/);
+  assert.throws(() => buildAgentCommand({ role: 'hub' }, null, { provider: 'gemini', model: 'x;whoami' }), /model/);
+});
+
+test('Gemini input: official NDJSON user envelope', () => {
+  assert.deepEqual(JSON.parse(wrapUserMessage('hello\nworld', 'gemini')), {
+    event: 'user', message: { content: 'hello\nworld' },
+  });
+});
+
 // ── isTurnInFlight — the child now outlives a detach, so "open turn" is real ──
 
 test('isTurnInFlight: a turn closed by result is not in flight', () => {

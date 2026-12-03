@@ -21,7 +21,7 @@ export const KINDS = ['commit_seen', 'session_observed', 'heartbeat', 'note'];
 export const V1_KINDS = ['commit_seen', 'heartbeat', 'session_observed'];
 
 // Tools the session scanner recognizes (v1b).
-export const SESSION_TOOLS = ['claude', 'codex', 'tmux'];
+export const SESSION_TOOLS = ['claude', 'codex', 'tmux', 'agy'];
 
 export function commitEventId(deviceId, repoId, sha) {
   return `commit:${deviceId}:${repoId}:${sha}`;

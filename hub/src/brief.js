@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
+import { assertAgentProvider } from './agent.js';
 import { loadProjects, getProject, getJson, ghHeaders, mapMessage } from './projects.js';
 import { kstParts } from './market.js';
 
@@ -54,9 +55,10 @@ export function parseClaudeJson(text) {
 }
 
 /** Only what `claude` needs. GitHub/Discord tokens and hub secrets never reach the model's process. */
-export function childEnv(env) {
+export function childEnv(env, provider = 'claude') {
   const out = {};
-  for (const k of ['PATH', 'HOME', 'LANG', 'CLAUDE_CODE_OAUTH_TOKEN']) if (env[k] !== undefined) out[k] = env[k];
+  const keys = provider === 'gemini' ? ['PATH', 'HOME', 'LANG', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE'] : ['PATH', 'HOME', 'LANG', 'CLAUDE_CODE_OAUTH_TOKEN'];
+  for (const k of keys) if (env[k] !== undefined) out[k] = env[k];
   return out;
 }
 
@@ -209,7 +211,35 @@ export function runClaude(prompt, input, spawnFn = spawn) {
   });
 }
 
+export function runGemini(prompt, input, spawnFn = spawn) {
+  return new Promise((resolve, reject) => {
+    const settings = {
+      agentMode: '', toolPermission: 'strict',
+      permissions: { deny: ['read_file', 'write_file', 'command', 'mcp', 'read_url', 'execute_url'].map((action) => `${action}(*)`) },
+    };
+    const args = ['-p', prompt, '--model', config.agentModel, '--agent', 'cloud-claude-brief',
+      '--disable-slash-commands', '--output-format', 'json', '--settings', JSON.stringify(settings), '--print-timeout', '5m'];
+    const child = spawnFn(path.join(os.homedir(), '.local/bin/agy'), args, { env: childEnv(process.env, 'gemini'), cwd: os.tmpdir() });
+    let out = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), 5 * 60_000);
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', (err) => { clearTimeout(timer); reject(err); });
+    child.stdin.on('error', () => {});
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error(`Gemini CLI exit ${code}`));
+      try {
+        const envelope = JSON.parse(out);
+        if (envelope.status !== 'SUCCESS' || typeof envelope.response !== 'string') throw new Error(envelope.error || 'Gemini returned an invalid response');
+        resolve(envelope.response);
+      } catch (err) { reject(err); }
+    });
+    child.stdin.end(input);
+  });
+}
+
 async function main() {
+  const claudeFn = assertAgentProvider(config.briefProvider) === 'gemini' ? runGemini : runClaude;
   const projects = await loadProjects(config.projectsFile);
   await mkdir(config.briefsDir, { recursive: true });
   for (const p of projects) {
@@ -218,7 +248,7 @@ async function main() {
     const prev = await readFile(file, 'utf8').then(JSON.parse).catch(() => ({}));
     const detail = await getProject(p, { onError: (s, e) => console.error(`[brief] ${p.id} ${s} ${e?.status ?? e?.code ?? e?.name}`) });
     const next = await runBrief(detail, {
-      fetchFn: fetch, claudeFn: runClaude, prev, env: process.env, now: Date.now(),
+      fetchFn: fetch, claudeFn, prev, env: process.env, now: Date.now(),
       log: (m) => console.error(`[brief] ${p.id} ${m}`), channels: p.discordChannels ?? [],
     });
     await writeFile(`${file}.tmp`, JSON.stringify(next));

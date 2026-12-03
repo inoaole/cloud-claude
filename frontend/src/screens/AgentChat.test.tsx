@@ -158,7 +158,7 @@ describe('AgentChat — resuming after leaving the app', () => {
     });
 
     expect(screen.getByText('Stopped')).toBeInTheDocument();
-    expect(screen.queryByText('claude is working…')).not.toBeInTheDocument();
+    expect(screen.queryByText('AI is working…')).not.toBeInTheDocument();
   });
 
   it('history does not duplicate turns already on screen', async () => {
@@ -205,7 +205,7 @@ describe('AgentChat — the agent keeps working in the background', () => {
       });
     });
 
-    expect(screen.getByText('claude is working…')).toBeInTheDocument();
+    expect(screen.getByText('AI is working…')).toBeInTheDocument();
     expect(screen.queryByText('Stopped')).not.toBeInTheDocument();
   });
 
@@ -225,7 +225,7 @@ describe('AgentChat — the agent keeps working in the background', () => {
       });
     });
     expect(screen.getByText('Edit')).toBeInTheDocument();       // happened while away
-    expect(screen.getByText('claude is working…')).toBeInTheDocument();
+    expect(screen.getByText('AI is working…')).toBeInTheDocument();
 
     act(() => { lastWs!.emit({ type: 'result', ok: true, ms: 61000 }); });
     expect(screen.getByText('Done')).toBeInTheDocument();

@@ -3,6 +3,16 @@
 // (its own auth); the hub only pipes. Proven by the T0 spike (designs/agent-spike-20260701).
 // This module holds the IO-free, testable pieces; the WS bridge lives in server.js.
 import { assertSafeArg } from './pty.js';
+import { createGeminiMapper } from './gemini.js';
+
+export function assertAgentProvider(provider) {
+  if (!['claude', 'gemini'].includes(provider)) throw new Error('unknown agent provider');
+  return provider;
+}
+
+export function createEventMapper(provider = 'claude') {
+  return assertAgentProvider(provider) === 'gemini' ? createGeminiMapper() : mapEvent;
+}
 
 // Fixed claude flags (verified 2.1.170): --print keeps the process alive reading stream-json
 // user messages; --include-partial-messages gives token-level deltas for the typing feel.
@@ -44,11 +54,17 @@ function sq(s) {
 export function buildAgentCommand(device, cwd, opts = {}) {
   // cwd is optional: null/undefined → run in the device's login home (no `cd`).
   const cdPart = cwd != null ? `cd ${sq(assertCwd(cwd, opts.allowedRoots))} && ` : '';
+  const provider = assertAgentProvider(opts.provider ?? 'claude');
   const mode = opts.permissionMode || 'acceptEdits';
-  const claudeCmd = ['claude', ...CLAUDE_FLAGS, '--permission-mode', mode].join(' ');
+  let command = ['claude', ...CLAUDE_FLAGS, '--permission-mode', mode].join(' ');
+  if (provider === 'gemini') {
+    const model = opts.model || 'gemini-4-neon-high';
+    if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
+    command = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--mode', 'accept-edits'].join(' ');
+  }
   // A non-login zsh user's brew PATH isn't on bash's login PATH, so `claude` isn't found —
   // prepend the common bin dirs (same fix as the shell relay's SHELL_INIT).
-  const inner = `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; ${cdPart}exec ${claudeCmd}`;
+  const inner = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ${cdPart}exec ${command}`;
 
   if (device.role === 'hub') {
     return { file: 'bash', args: ['-lc', inner] }; // local; detached spawn gives its own group
@@ -82,7 +98,8 @@ export function isTurnInFlight(events) {
 }
 
 /** One user turn, as a stream-json line for claude's stdin (schema verified in the spike). */
-export function wrapUserMessage(text) {
+export function wrapUserMessage(text, provider = 'claude') {
+  if (assertAgentProvider(provider) === 'gemini') return `${JSON.stringify({ event: 'user', message: { content: text } })}\n`;
   return `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`;
 }
 

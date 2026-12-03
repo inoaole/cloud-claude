@@ -21,7 +21,7 @@ import { SCHEMA_VERSION, sessionEventId } from '../../shared/schema.js';
 
 const execFileAsync = promisify(execFile);
 const OPTS = { timeout: 15_000, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } };
-const TOOLS = new Set(['claude', 'codex', 'tmux']);
+const TOOLS = new Set(['claude', 'codex', 'tmux', 'agy']);
 // If a stored session's pid reappears with a start time off by more than this, the pid was
 // REUSED by a new process — treat the old session as ended.
 const START_TOLERANCE_MS = 60_000;

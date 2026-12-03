@@ -49,7 +49,7 @@ export function AgentSessions({ device, onOpen }: { device: string; onOpen: (id:
         ))}
         <button type="button" className={styles.new} onClick={create} disabled={busy}>+ New session</button>
       </div>
-      {sessions?.length === 0 && <p className={styles.empty}>No sessions yet — start one to chat with claude on {device}.</p>}
+      {sessions?.length === 0 && <p className={styles.empty}>No sessions yet — start one to chat with your AI on {device}.</p>}
     </div>
   );
 }
