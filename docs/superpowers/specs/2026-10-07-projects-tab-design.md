@@ -2,7 +2,7 @@
 
 - 작성일: 2026-10-07
 - 상태: 승인됨 (brainstorming, 2026-10-07)
-- 범위: Growth 탭 제거 → Projects 탭 신설. mabc_final(Unikey) 팀 진도 + Discord 메시지, SWYP는 빈 자리
+- 범위: Growth 탭 제거 → Projects 탭 신설. mabc_final(TeamApp) 팀 진도 + Discord 메시지, SWYP는 빈 자리
 
 ## 1. 목적
 
@@ -22,7 +22,7 @@
 
 ## 2. 데이터 출처
 
-사실마다 출처는 한 곳이다. 허브와 penalty-bot이 같은 Oracle 서버(`ubuntu@168.107.46.132`, 허브는
+사실마다 출처는 한 곳이다. 허브와 penalty-bot이 같은 Oracle 서버(`ubuntu@<hub-ip>`, 허브는
 `User=ubuntu`)에 있으므로 허브가 penalty-bot 파일을 디스크에서 직접 읽는다.
 
 | 사실 | 출처 | 읽는 법 |
@@ -41,7 +41,7 @@
 [
   {
     "id": "mabc",
-    "name": "Unikey",
+    "name": "TeamApp",
     "penaltyBotDir": "/home/ubuntu/penalty-bot",
     "discordChannels": [
       { "id": "1482547310591348769", "name": "벌금bot" }
@@ -62,7 +62,7 @@
 허브 `.env`에 추가한다. 둘 다 penalty-bot이 쓰는 **읽기 전용 봇 토큰**과 같은 것이다.
 
 - `DISCORD_BOT_TOKEN`: 봇 계정 `1490576514704605194`
-- `GITHUB_TOKEN`: `claude-bot-jh`, uni-keyyy 조직 api·web 레포 Read
+- `GITHUB_TOKEN`: `<bot account>`, example-team 조직 api·web 레포 Read
 
 토큰이 없으면 해당 섹션은 `unconfigured`다. 에러를 내지 않는다.
 
@@ -108,7 +108,7 @@ penalty-bot과 결과가 같아야 한다. 테스트는 penalty-bot `selftest`�
 
 ```json
 [
-  { "id": "mabc", "name": "Unikey",
+  { "id": "mabc", "name": "TeamApp",
     "summary": { "onTrack": 2, "judged": 3 },
     "lastMessageAt": "2026-10-07T03:12:00.000Z" },
   { "id": "swyp", "name": "SWYP 7기", "summary": null, "lastMessageAt": null }
@@ -121,12 +121,12 @@ penalty-bot과 결과가 같아야 한다. 테스트는 penalty-bot `selftest`�
 
 ```json
 {
-  "id": "mabc", "name": "Unikey", "weekStart": "2026-10-06",
+  "id": "mabc", "name": "TeamApp", "weekStart": "2026-10-06",
   "team": {
     "state": "ok",
     "summary": { "onTrack": 2, "judged": 3 },
     "people": [
-      { "name": "종현", "github": "inoaole", "mode": "dev", "onTrack": true,
+      { "name": "팀원A", "github": "inoaole", "mode": "dev", "onTrack": true,
         "history": [ { "week": "2026-09-28", "status": "pass", "reason": "…" } ],
         "prs": [ { "label": "web#30", "title": "…", "url": "…", "state": "merged" } ] }
     ]
@@ -137,7 +137,7 @@ penalty-bot과 결과가 같아야 한다. 테스트는 penalty-bot `selftest`�
     "state": "ok",
     "channels": [
       { "id": "…", "name": "벌금bot", "state": "ok",
-        "messages": [ { "id": "…", "author": "종현", "content": "…", "ts": "…", "attachments": 0 } ] }
+        "messages": [ { "id": "…", "author": "팀원A", "content": "…", "ts": "…", "attachments": 0 } ] }
     ]
   }
 }
@@ -196,7 +196,7 @@ penalty-bot과 결과가 같아야 한다. 테스트는 penalty-bot `selftest`�
 ```
 Projects
 ┌─────────────────────────────────────────┐
-│ Unikey                                 › │
+│ TeamApp                                 › │
 │ 2/3 on track · 마지막 메시지 ~2시간 전    │
 ├─────────────────────────────────────────┤
 │ SWYP 7기                               › │
@@ -211,21 +211,21 @@ Projects
 ### `/projects/:id`: 드릴다운
 
 ```
-‹ Projects        Unikey
+‹ Projects        TeamApp
 2/3 on track · 이번 주 10/6~
 
 팀
 ┌─────────────────────────────────────────┐
-│ 종현  dev        ✅ ✅ ❌ ✅             │
+│ 팀원A  dev        ✅ ✅ ❌ ✅             │
 │   web#30  merged   web#31  open          │
 ├─────────────────────────────────────────┤
-│ 서윤  dev        ✅ ⏸ ❌ ❌   off track  │
+│ 팀원B  dev        ✅ ⏸ ❌ ❌   off track  │
 │   이번 주 PR 없음                         │
 └─────────────────────────────────────────┘
 
 Discord   [ 벌금bot | general ]
 ┌─────────────────────────────────────────┐
-│ 찬웅                         10/07 12:03 │
+│ 팀원C                         10/07 12:03 │
 │ IA 화면 명세 올렸습니다                     │
 └─────────────────────────────────────────┘
 ```
@@ -272,7 +272,7 @@ Discord   [ 벌금bot | general ]
 ## 9. 테스트
 
 **허브 `projects.test.js` (node:test)**
-- `modeFor`: penalty-bot selftest 모드 표 6개 주 × 서윤·종현이 일치한다.
+- `modeFor`: penalty-bot selftest 모드 표 6개 주 × 팀원B·팀원A이 일치한다.
 - on track: pass·exempt·hold → true, fail → false, 기록 없음 → null. 가장 늦은 주를 고른다.
 - 팀 요약: 판정 있는 사람만 분모에 넣고, 0명이면 null.
 - PR 필터: 작성자 대소문자 무시, 주 시작 경계(일 23:59 KST는 제외, 월 00:00 KST는 포함), merged 판정.
@@ -293,4 +293,4 @@ Discord   [ 벌금bot | general ]
 1. 서버에 `projects.json` 작성, 허브 `.env`에 토큰 두 개 추가
 2. 허브가 `~/penalty-bot/config.json`, `ledger.json`을 읽을 수 있는지 확인(같은 `ubuntu` 사용자)
 3. 기존 절차대로 `frontend/dist`와 `hub/` 배포 → `systemctl restart cloud-claude-hub`
-4. 폰에서 Projects → Unikey 확인
+4. 폰에서 Projects → TeamApp 확인

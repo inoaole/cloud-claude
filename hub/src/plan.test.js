@@ -5,10 +5,10 @@ import { parsePhases, versionsFromMilestones, daysBetween, featureStatus, curren
 const sched = {
   phases: [{ name: 'W1', start: '2026-10-10', end: '2026-10-12' }, { name: '휴식', start: '2026-10-20', end: '2026-10-28', rest: true }],
   versions: [
-    { id: '0.1.0', due: '2026-11-08', goal: 'MVP', features: [{ name: '기능정의서', owner: '찬웅', issues: [] }] },
+    { id: '0.1.0', due: '2026-11-08', goal: 'MVP', features: [{ name: '기능정의서', owner: '팀원C', issues: [] }] },
     { id: '0.0.3', due: '2026-10-12', goal: '한 줄 관통', features: [
-      { name: '기획 CRUD', owner: '종현', issues: ['o/r_api#4'] },
-      { name: 'PRD 슬라이스', owner: '서윤' },
+      { name: '기획 CRUD', owner: '팀원A', issues: ['o/r_api#4'] },
+      { name: 'PRD 슬라이스', owner: '팀원B' },
     ] },
   ],
 };
@@ -60,30 +60,30 @@ const person = (name, over = {}) => ({ name, mode: 'dev', onTrack: true, history
 
 test('exceptionsOf: 멈춘 오너, 실패한 사람, 확인 필요 PR — 정상은 없음', () => {
   const current = { features: [
-    { name: 'PRD 슬라이스', owner: '서윤', status: 'todo' },
-    { name: 'IA 슬라이스', owner: '찬웅', status: 'todo' },
-    { name: '인증', owner: '종현', status: 'done' },
-    { name: '오타 담당', owner: '서윤ㅇ', status: 'unlinked' },
+    { name: 'PRD 슬라이스', owner: '팀원B', status: 'todo' },
+    { name: 'IA 슬라이스', owner: '팀원C', status: 'todo' },
+    { name: '인증', owner: '팀원A', status: 'done' },
+    { name: '오타 담당', owner: '팀원Bㅇ', status: 'unlinked' },
   ] };
   const people = [
-    person('서윤'),
-    person('찬웅', { prs: [{ label: 'web#1' }] }), // PR 있음 → 멈춘 게 아님
-    person('종현', { onTrack: false, history: [{ reason: '지난주 PR 없음' }] }),
+    person('팀원B'),
+    person('팀원C', { prs: [{ label: 'web#1' }] }), // PR 있음 → 멈춘 게 아님
+    person('팀원A', { onTrack: false, history: [{ reason: '지난주 PR 없음' }] }),
   ];
   const reviews = [
-    { label: 'web#12', author: '찬웅', url: 'u', verdict: 'suspect', question: 'q?', signals: [{ kind: 'chunk', ok: false, detail: '1,840줄 한 커밋' }, { kind: 'plan', ok: true, detail: '일치' }] },
-    { label: 'web#13', author: '찬웅', url: 'u', verdict: 'ok', question: '', signals: [] },
+    { label: 'web#12', author: '팀원C', url: 'u', verdict: 'suspect', question: 'q?', signals: [{ kind: 'chunk', ok: false, detail: '1,840줄 한 커밋' }, { kind: 'plan', ok: true, detail: '일치' }] },
+    { label: 'web#13', author: '팀원C', url: 'u', verdict: 'ok', question: '', signals: [] },
   ];
   const ex = exceptionsOf({ current, people, reviews });
-  assert.deepEqual(ex.map((e) => [e.kind, e.who ?? e.label]), [['stalled', '서윤'], ['failed', '종현'], ['review', 'web#12']]);
+  assert.deepEqual(ex.map((e) => [e.kind, e.who ?? e.label]), [['stalled', '팀원B'], ['failed', '팀원A'], ['review', 'web#12']]);
   assert.equal(ex[0].text, '이번 주 PR 없음 · 할 일: PRD 슬라이스');
   assert.equal(ex[1].text, '지난 판정 실패 · 지난주 PR 없음');
-  assert.equal(ex[2].text, '찬웅 · 1,840줄 한 커밋');
+  assert.equal(ex[2].text, '팀원C · 1,840줄 한 커밋');
 });
 
 test('exceptionsOf: 휴식 중이거나 PR 확인 불가(null)면 stalled 아님, current 없어도 동작', () => {
-  const current = { features: [{ name: 'a', owner: '서윤', status: 'todo' }, { name: 'b', owner: '찬웅', status: 'todo' }] };
-  const people = [person('서윤', { mode: 'exempt' }), person('찬웅', { prs: null })];
+  const current = { features: [{ name: 'a', owner: '팀원B', status: 'todo' }, { name: 'b', owner: '팀원C', status: 'todo' }] };
+  const people = [person('팀원B', { mode: 'exempt' }), person('팀원C', { prs: null })];
   assert.deepEqual(exceptionsOf({ current, people, reviews: [] }), []);
   assert.deepEqual(exceptionsOf({ current: null, people: [], reviews: [] }), []);
 });
@@ -111,12 +111,12 @@ test('versionsFromMilestones: 레포를 가로질러 같은 버전을 합치고,
     { repo: 'o/r_api', milestones: [ms(1, '0.0.1', '2026-10-09T12:00:00Z', '스캐폴딩 · 회원가입 · 로그인. 첫 기능 묶음.'), ms(3, '1.0.0 — 정식 릴리스', null)],
       issues: { 1: [iss(2, '인증 스키마', 'inoaole')] } },
     { repo: 'o/r_web', milestones: [ms(1, '0.0.1', '2026-10-09T12:00:00Z'), ms(2, '0.1.0 — MVP', '2026-11-08T12:00:00Z')],
-      issues: { 1: [iss(31, 'rewrites', 'inoaole', { assignees: [{ login: 'banunas' }] })], 2: [] } },
-  ], { inoaole: '종현', banunas: '서윤' });
+      issues: { 1: [iss(31, 'rewrites', 'inoaole', { assignees: [{ login: 'member-b' }] })], 2: [] } },
+  ], { inoaole: '팀원A', 'member-b': '팀원B' });
   assert.deepEqual(vs.map((v) => [v.id, v.due, v.goal]), [['0.0.1', '2026-10-09', '스캐폴딩 · 회원가입 · 로그인'], ['0.1.0', '2026-11-08', 'MVP']]);
   assert.deepEqual(vs[0].features, [
-    { name: '인증 스키마', owner: '종현', issues: ['o/r_api#2'] },
-    { name: 'rewrites', owner: '서윤', issues: ['o/r_web#31'] }, // assignee 가 작성자보다 우선
+    { name: '인증 스키마', owner: '팀원A', issues: ['o/r_api#2'] },
+    { name: 'rewrites', owner: '팀원B', issues: ['o/r_web#31'] }, // assignee 가 작성자보다 우선
   ]);
   assert.deepEqual(vs[1].features, []);
 });

@@ -38,8 +38,8 @@ test('validateTldr: 종류 검증, 날짜당 5줄, count 는 우리가 센 값',
 const NOW = Date.parse('2026-10-09T09:00:00+09:00');
 const pr = (n) => ({ label: `web#${n}`, title: 't', url: `u${n}`, state: 'open', repo: 'o/r_web', number: n });
 const detail = (prs = [pr(12)]) => ({
-  plan: { state: 'ok', current: { id: '0.0.3', goal: '한 줄 관통', features: [{ name: 'IA 슬라이스', owner: '찬웅', status: 'pr' }] } },
-  team: { people: [{ name: '찬웅', prs }] },
+  plan: { state: 'ok', current: { id: '0.0.3', goal: '한 줄 관통', features: [{ name: 'IA 슬라이스', owner: '팀원C', status: 'pr' }] } },
+  team: { people: [{ name: '팀원C', prs }] },
 });
 const res = (body, status = 200) => Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)) });
 const fetchFn = (url) => {
@@ -48,9 +48,9 @@ const fetchFn = (url) => {
   const m = url.match(/api\.github\.com\/repos\/.+\/pulls\/(\d+)$/);
   if (m) return res({ number: Number(m[1]), title: 't', body: '', additions: 1840, deletions: 0, head: { sha: `sha${m[1]}` }, url: `https://api/pulls/${m[1]}` });
   if (url.includes('discord.com')) return res([
-    { id: '30', author: { username: '찬웅' }, content: '계약은 contracts 로', timestamp: '2026-10-09T01:00:00+00:00', attachments: [] },
-    { id: '20', author: { username: '서윤' }, content: '어제 얘기', timestamp: '2026-10-08T01:00:00+00:00', attachments: [] },
-    { id: '10', author: { username: '서윤' }, content: '그저께', timestamp: '2026-10-06T01:00:00+00:00', attachments: [] },
+    { id: '30', author: { username: '팀원C' }, content: '계약은 contracts 로', timestamp: '2026-10-09T01:00:00+00:00', attachments: [] },
+    { id: '20', author: { username: '팀원B' }, content: '어제 얘기', timestamp: '2026-10-08T01:00:00+00:00', attachments: [] },
+    { id: '10', author: { username: '팀원B' }, content: '그저께', timestamp: '2026-10-06T01:00:00+00:00', attachments: [] },
   ]);
   throw new Error(`unexpected ${url}`);
 };
@@ -68,9 +68,9 @@ test('새 PR 은 계획 맥락과 함께 판정하고 sha 로 저장', async () 
   const out = await runBrief(detail(), deps({ claudeFn: c.fn }));
   const key = 'o/r_web#12@sha12';
   assert.equal(out.reviews[key].verdict, 'suspect');
-  assert.equal(out.reviews[key].author, '찬웅');
+  assert.equal(out.reviews[key].author, '팀원C');
   const input = JSON.parse(c.calls.find((x) => x.prompt.includes('코드 리뷰어')).input);
-  assert.deepEqual(input.plan, { version: '0.0.3', goal: '한 줄 관통', features: ['IA 슬라이스 (찬웅)'], authorFeatures: ['IA 슬라이스'] });
+  assert.deepEqual(input.plan, { version: '0.0.3', goal: '한 줄 관통', features: ['IA 슬라이스 (팀원C)'], authorFeatures: ['IA 슬라이스'] });
   assert.deepEqual(input.pr.commits, ['feat: x']);
   assert.equal(out.generatedAt, new Date(NOW).toISOString());
 });
@@ -114,7 +114,7 @@ test('대화 요약: 오늘·어제 메시지만, 날짜별 count, 메시지 없
 
 test('GitHub·Discord 가 다 죽으면 이전 요약·판정·시각 유지 — 조용한 날로 위장하지 않는다', async () => {
   const prev = { generatedAt: 'old', tldrKey: '2026-10-09:30', tldr: [{ day: '2026-10-09', count: 3, items: [] }],
-    reviews: { 'o/r_web#12@sha12': { label: 'web#12', author: '찬웅', verdict: 'suspect', signals: [], question: '' } } };
+    reviews: { 'o/r_web#12@sha12': { label: 'web#12', author: '팀원C', verdict: 'suspect', signals: [], question: '' } } };
   const down = (url) => (url.includes('discord.com') ? res({}, 503) : fetchFn(url));
   const c = claude(both);
   const out = await runBrief(detail(null), deps({ claudeFn: c.fn, prev, fetchFn: down }));

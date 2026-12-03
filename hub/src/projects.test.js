@@ -21,8 +21,8 @@ test('weekStart: 일 23:59 KST 까지는 같은 주, 월 00:00 KST 부터 새 �
 // ── 모드: penalty-bot selftest 표를 그대로 ─────────────────────────────────────
 
 test('modeFor 는 penalty-bot mode_for 와 같은 표를 낸다', () => {
-  const sy = { name: '서윤', rest: ['2026-10-13', '2026-10-28'] };
-  const jh = { name: '종현', rest: ['2026-10-20', '2026-10-28'] };
+  const sy = { name: '팀원B', rest: ['2026-10-13', '2026-10-28'] };
+  const jh = { name: '팀원A', rest: ['2026-10-20', '2026-10-28'] };
   const table = {
     '2026-09-28': ['plan', 'plan'], '2026-10-05': ['dev', 'dev'],
     '2026-10-12': ['exempt', 'dev'], '2026-10-19': ['exempt', 'exempt'],
@@ -37,24 +37,24 @@ test('modeFor 는 penalty-bot mode_for 와 같은 표를 낸다', () => {
 // ── on track ──────────────────────────────────────────────────────────────────
 
 const weeks = {
-  '2026-09-21': { 종현: { status: 'fail', reason: 'a' } },
-  '2026-09-28': { 종현: { status: 'pass', reason: 'b' }, 서윤: { status: 'fail', reason: 'c' } },
-  '2026-10-05': { 종현: { status: 'exempt' }, 서윤: { status: 'hold', reason: 'd' } },
+  '2026-09-21': { 팀원A: { status: 'fail', reason: 'a' } },
+  '2026-09-28': { 팀원A: { status: 'pass', reason: 'b' }, 팀원B: { status: 'fail', reason: 'c' } },
+  '2026-10-05': { 팀원A: { status: 'exempt' }, 팀원B: { status: 'hold', reason: 'd' } },
 };
 
 test('summarizePerson: 가장 늦은 주로 판정하고 이력은 오래된 순 최대 4주', () => {
-  const jh = summarizePerson(weeks, '종현');
+  const jh = summarizePerson(weeks, '팀원A');
   assert.equal(jh.onTrack, true); // exempt
   assert.deepEqual(jh.history.map((h) => h.week), ['2026-09-21', '2026-09-28', '2026-10-05']);
   assert.equal(jh.history[2].reason, ''); // exempt 에는 reason 이 없다
-  assert.equal(summarizePerson(weeks, '서윤').onTrack, true); // hold
+  assert.equal(summarizePerson(weeks, '팀원B').onTrack, true); // hold
   assert.equal(summarizePerson({ '2026-10-05': { a: { status: 'fail' } } }, 'a').onTrack, false);
   const many = Object.fromEntries(['01', '02', '03', '04', '05'].map((d) => [`2026-10-${d}`, { a: { status: 'pass' } }]));
   assert.equal(summarizePerson(many, 'a').history.length, 4);
 });
 
 test('ledger 에 없는 새 팀원은 null 이고 팀 분모에서 빠진다', () => {
-  const nw = summarizePerson(weeks, '찬웅');
+  const nw = summarizePerson(weeks, '팀원C');
   assert.deepEqual(nw, { history: [], onTrack: null });
   assert.deepEqual(teamSummary([{ onTrack: true }, { onTrack: false }, { onTrack: null }]), { onTrack: 1, judged: 2 });
   assert.equal(teamSummary([{ onTrack: null }]), null);
@@ -70,14 +70,14 @@ const pr = (over) => ({
 
 test('filterPrs: 작성자 대소문자 무시, 주 경계, merged 판정, 라벨', () => {
   const pulls = [
-    { repo: 'uni-keyyy/uni-keyyy_web', pr: pr({ number: 30, user: { login: 'InoAole' }, merged_at: '2026-10-06T00:00:00Z', state: 'closed' }) },
-    { repo: 'uni-keyyy/uni-keyyy_api', pr: pr({ number: 2, updated_at: '2026-10-04T23:59:59+09:00' }) }, // 지난주
-    { repo: 'uni-keyyy/uni-keyyy_api', pr: pr({ number: 3, user: { login: 'banunas' } }) }, // 남의 PR
-    { repo: 'uni-keyyy/uni-keyyy_api', pr: pr({ number: 4 }) }, // 월 00:00 정각
+    { repo: 'example-team/example-team_web', pr: pr({ number: 30, user: { login: 'InoAole' }, merged_at: '2026-10-06T00:00:00Z', state: 'closed' }) },
+    { repo: 'example-team/example-team_api', pr: pr({ number: 2, updated_at: '2026-10-04T23:59:59+09:00' }) }, // 지난주
+    { repo: 'example-team/example-team_api', pr: pr({ number: 3, user: { login: 'member-b' } }) }, // 남의 PR
+    { repo: 'example-team/example-team_api', pr: pr({ number: 4 }) }, // 월 00:00 정각
   ];
   assert.deepEqual(filterPrs(pulls, 'inoaole', start), [
-    { label: 'web#30', title: 't', url: 'u', state: 'merged', repo: 'uni-keyyy/uni-keyyy_web', number: 30 },
-    { label: 'api#4', title: 't', url: 'u', state: 'open', repo: 'uni-keyyy/uni-keyyy_api', number: 4 },
+    { label: 'web#30', title: 't', url: 'u', state: 'merged', repo: 'example-team/example-team_web', number: 30 },
+    { label: 'api#4', title: 't', url: 'u', state: 'open', repo: 'example-team/example-team_api', number: 4 },
   ]);
 });
 
@@ -90,8 +90,8 @@ test('github 가 비어 있는 팀원은 터지지 않고 null — "PR 없음" �
 
 test('mapMessage: global_name 우선, 빈 content 와 첨부 수', () => {
   assert.deepEqual(
-    mapMessage({ id: '1', author: { username: 'u', global_name: '찬웅' }, content: '', timestamp: 'T', attachments: [{}, {}] }),
-    { id: '1', author: '찬웅', content: '', ts: 'T', attachments: 2 },
+    mapMessage({ id: '1', author: { username: 'u', global_name: '팀원C' }, content: '', timestamp: 'T', attachments: [{}, {}] }),
+    { id: '1', author: '팀원C', content: '', ts: 'T', attachments: 2 },
   );
   assert.equal(mapMessage({ id: '2', author: { username: 'u', global_name: null }, timestamp: 'T' }).author, 'u');
 });
@@ -120,17 +120,17 @@ test('loadProjects: 없으면 [], 잘못된 id·채널 id 는 거부', async () 
 
 const NOW = kst('2026-10-07T09:00:00');
 const project = {
-  id: 'mabc', name: 'Unikey', penaltyBotDir: '/pb',
+  id: 'mabc', name: 'TeamApp', penaltyBotDir: '/pb',
   discordChannels: [{ id: '1', name: 'a' }, { id: '2', name: 'b' }],
 };
 const cfg = {
   repos: ['o/r_web'], plan_until: '2026-10-05',
   people: [
-    { name: '종현', github: 'inoaole', rest: ['2026-10-20', '2026-10-28'] },
-    { name: '서윤', github: 'banunas', rest: ['2026-10-13', '2026-10-28'] },
+    { name: '팀원A', github: 'inoaole', rest: ['2026-10-20', '2026-10-28'] },
+    { name: '팀원B', github: 'member-b', rest: ['2026-10-13', '2026-10-28'] },
   ],
 };
-const ledger = { weeks: { '2026-09-28': { 종현: { status: 'pass', reason: 'x' }, 서윤: { status: 'fail', reason: 'y' } } } };
+const ledger = { weeks: { '2026-09-28': { 팀원A: { status: 'pass', reason: 'x' }, 팀원B: { status: 'fail', reason: 'y' } } } };
 const enoent = () => Promise.reject(Object.assign(new Error('nope'), { code: 'ENOENT' }));
 const files = (map) => (f) => (f in map ? Promise.resolve(map[f]) : enoent());
 const okFiles = files({ '/pb/config.json': JSON.stringify(cfg), '/pb/ledger.json': JSON.stringify(ledger) });
@@ -166,7 +166,7 @@ test('정상: 팀 요약, 사람별 모드·PR·이력, 채널별 메시지', as
   assert.equal(sy.onTrack, false);
   assert.deepEqual([d.ledger.state, d.github.state, d.discord.state], ['ok', 'ok', 'ok']);
   assert.deepEqual(d.discord.channels.map((c) => c.messages[0].id), ['m2', 'm1']);
-  assert.deepEqual(pick(listItem(d)), { id: 'mabc', name: 'Unikey', state: 'ok', summary: { onTrack: 1, judged: 2 }, lastMessageAt: '2026-10-07T00:00:00.000000+00:00' });
+  assert.deepEqual(pick(listItem(d)), { id: 'mabc', name: 'TeamApp', state: 'ok', summary: { onTrack: 1, judged: 2 }, lastMessageAt: '2026-10-07T00:00:00.000000+00:00' });
 });
 
 test('GitHub 실패(레포 하나 404 포함)는 error + prs null — "PR 없음" 으로 위장하지 않는다', async () => {
@@ -250,7 +250,7 @@ test('github 가 빈 문자열인 팀원은 github null, prs null', async () => 
 // ── PM 뷰: 계획 · 요약 ─────────────────────────────────────────────────────────
 
 const schedule = { phases: [{ name: 'W1', start: '2026-10-05', end: '2026-10-12' }] };
-const pmProject = { ...project, schedule: { repo: 'o/Unikey-outline', path: '기획/schedule.json' } };
+const pmProject = { ...project, schedule: { repo: 'o/TeamApp-outline', path: '기획/schedule.json' } };
 const ghIssue = (number, title, login, over = {}) => ({ number, title, state: 'open', user: { login }, assignees: [], ...over });
 function pmRouter(over = {}) {
   return router({
@@ -259,13 +259,13 @@ function pmRouter(over = {}) {
       { number: 1, title: '0.0.3 — 한 줄 관통', due_on: '2026-10-09T12:00:00Z' },
       { number: 2, title: '1.0.0', due_on: null },
     ]),
-    'repos/o/r_web/issues?milestone=1': () => res([ghIssue(4, 'CRUD', 'inoaole'), ghIssue(5, 'PRD', 'banunas'), { ...ghIssue(9, 'pr', 'inoaole'), pull_request: {} }]),
+    'repos/o/r_web/issues?milestone=1': () => res([ghIssue(4, 'CRUD', 'inoaole'), ghIssue(5, 'PRD', 'member-b'), { ...ghIssue(9, 'pr', 'inoaole'), pull_request: {} }]),
     'repos/o/r_web/pulls?state=open': () => res([{ number: 9, state: 'open', body: 'Closes #4' }]),
     ...over,
   });
 }
 const brief = (over = {}) => JSON.stringify({ generatedAt: '2026-10-07T00:00:00Z', tldr: [{ day: '2026-10-07', count: 3, items: [{ kind: '결정', text: 'x' }] }],
-  reviews: { 'o/r_web#30@abc': { label: 'web#30', author: '종현', url: 'u', title: 't', verdict: 'suspect', signals: [], question: 'q?' } }, ...over });
+  reviews: { 'o/r_web#30@abc': { label: 'web#30', author: '팀원A', url: 'u', title: 't', verdict: 'suspect', signals: [], question: 'q?' } }, ...over });
 const pmFiles = (extra = {}) => files({ '/pb/config.json': JSON.stringify(cfg), '/pb/ledger.json': JSON.stringify(ledger), ...extra });
 const pmRun = (over = {}) => getProject(over.project ?? pmProject, {
   fetchFn: over.fetchFn ?? pmRouter(), readFn: over.readFn ?? pmFiles({ '/b/mabc.json': brief() }),
@@ -275,13 +275,13 @@ const pmRun = (over = {}) => getProject(over.project ?? pmProject, {
 test('계획: 마일스톤 = 버전, 이슈 = 기능, 담당 = 팀원 이름, 기간은 schedule.json', async () => {
   const urls = [];
   const d = await pmRun({ fetchFn: (u, o) => { urls.push(u); return pmRouter()(u, o); } });
-  assert.ok(urls.some((u) => u.endsWith('/repos/o/Unikey-outline/contents/%EA%B8%B0%ED%9A%8D/schedule.json')));
+  assert.ok(urls.some((u) => u.endsWith('/repos/o/TeamApp-outline/contents/%EA%B8%B0%ED%9A%8D/schedule.json')));
   assert.equal(d.plan.state, 'ok');
   assert.equal(d.plan.today, '2026-10-07');
   assert.deepEqual(d.plan.phases, schedule.phases);
   assert.deepEqual(d.plan.current, { id: '0.0.3', due: '2026-10-09', goal: '한 줄 관통', daysLeft: 2, features: [
-    { name: 'CRUD', owner: '종현', status: 'pr', pr: 'web#9' },
-    { name: 'PRD', owner: '서윤', status: 'todo', pr: null },
+    { name: 'CRUD', owner: '팀원A', status: 'pr', pr: 'web#9' },
+    { name: 'PRD', owner: '팀원B', status: 'todo', pr: null },
   ] });
   assert.deepEqual(d.plan.milestones, [{ id: '0.0.3', due: '2026-10-09', done: false }]);
   assert.deepEqual(d.health, { level: 'risk', why: '0.0.3까지 2일, PRD 진행 안 보임' });
@@ -313,7 +313,7 @@ test('요약: 정상 / 없음 / 6시간 경과 / 깨짐 / 예전 형식', async 
 
 test('listItem: 건강·현재 버전·남은 일수·예외 수', async () => {
   const { health, currentId, daysLeft, exceptionCount } = listItem(await pmRun());
-  // 예외 3개 = 서윤 stalled(PRD 담당, 이번 주 PR 0) + 서윤 failed(지난 판정) + web#30 review
+  // 예외 3개 = 팀원B stalled(PRD 담당, 이번 주 PR 0) + 팀원B failed(지난 판정) + web#30 review
   assert.deepEqual({ level: health.level, currentId, daysLeft, exceptionCount }, { level: 'risk', currentId: '0.0.3', daysLeft: 2, exceptionCount: 3 });
 });
 
@@ -321,7 +321,7 @@ test('loadProjects: schedule 형식 검증', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cc-proj-'));
   const f = path.join(dir, 'projects.json');
   try {
-    writeFileSync(f, JSON.stringify([{ id: 'mabc', name: 'U', schedule: { repo: 'o/Unikey-outline', path: '기획/schedule.json' } }]));
+    writeFileSync(f, JSON.stringify([{ id: 'mabc', name: 'U', schedule: { repo: 'o/TeamApp-outline', path: '기획/schedule.json' } }]));
     assert.equal((await loadProjects(f)).length, 1);
     writeFileSync(f, JSON.stringify([{ id: 'mabc', name: 'U', schedule: { repo: '../x', path: 'a.json' } }]));
     await assert.rejects(loadProjects(f), /bad schedule/);
@@ -333,7 +333,7 @@ test('loadProjects: schedule 형식 검증', async () => {
 });
 
 test('요약: 판정 대기 PR 은 그대로 전달, 예전 형식은 []', async () => {
-  const d = await pmRun({ readFn: pmFiles({ '/b/mabc.json': brief({ pending: [{ label: 'web#40', author: '찬웅', url: 'u40' }] }) }) });
-  assert.deepEqual(d.brief.pending, [{ label: 'web#40', author: '찬웅', url: 'u40' }]);
+  const d = await pmRun({ readFn: pmFiles({ '/b/mabc.json': brief({ pending: [{ label: 'web#40', author: '팀원C', url: 'u40' }] }) }) });
+  assert.deepEqual(d.brief.pending, [{ label: 'web#40', author: '팀원C', url: 'u40' }]);
   assert.deepEqual((await pmRun()).brief.pending, []);
 });

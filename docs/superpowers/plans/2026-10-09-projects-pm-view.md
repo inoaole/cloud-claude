@@ -81,10 +81,10 @@ import { parseSchedule, daysBetween, featureStatus, currentVersion, exceptionsOf
 const sched = {
   phases: [{ name: 'W1', start: '2026-10-10', end: '2026-10-12' }, { name: '휴식', start: '2026-10-20', end: '2026-10-28', rest: true }],
   versions: [
-    { id: '0.1.0', due: '2026-11-08', goal: 'MVP', features: [{ name: '기능정의서', owner: '찬웅', issues: [] }] },
+    { id: '0.1.0', due: '2026-11-08', goal: 'MVP', features: [{ name: '기능정의서', owner: '팀원C', issues: [] }] },
     { id: '0.0.3', due: '2026-10-12', goal: '한 줄 관통', features: [
-      { name: '기획 CRUD', owner: '종현', issues: ['o/r_api#4'] },
-      { name: 'PRD 슬라이스', owner: '서윤' },
+      { name: '기획 CRUD', owner: '팀원A', issues: ['o/r_api#4'] },
+      { name: 'PRD 슬라이스', owner: '팀원B' },
     ] },
   ],
 };
@@ -137,30 +137,30 @@ const person = (name, over = {}) => ({ name, mode: 'dev', onTrack: true, history
 
 test('exceptionsOf: 멈춘 오너, 실패한 사람, 확인 필요 PR — 정상은 없음', () => {
   const current = { features: [
-    { name: 'PRD 슬라이스', owner: '서윤', status: 'todo' },
-    { name: 'IA 슬라이스', owner: '찬웅', status: 'todo' },
-    { name: '인증', owner: '종현', status: 'done' },
-    { name: '오타 담당', owner: '서윤ㅇ', status: 'unlinked' },
+    { name: 'PRD 슬라이스', owner: '팀원B', status: 'todo' },
+    { name: 'IA 슬라이스', owner: '팀원C', status: 'todo' },
+    { name: '인증', owner: '팀원A', status: 'done' },
+    { name: '오타 담당', owner: '팀원Bㅇ', status: 'unlinked' },
   ] };
   const people = [
-    person('서윤'),
-    person('찬웅', { prs: [{ label: 'web#1' }] }), // PR 있음 → 멈춘 게 아님
-    person('종현', { onTrack: false, history: [{ reason: '지난주 PR 없음' }] }),
+    person('팀원B'),
+    person('팀원C', { prs: [{ label: 'web#1' }] }), // PR 있음 → 멈춘 게 아님
+    person('팀원A', { onTrack: false, history: [{ reason: '지난주 PR 없음' }] }),
   ];
   const reviews = [
-    { label: 'web#12', author: '찬웅', url: 'u', verdict: 'suspect', question: 'q?', signals: [{ kind: 'chunk', ok: false, detail: '1,840줄 한 커밋' }, { kind: 'plan', ok: true, detail: '일치' }] },
-    { label: 'web#13', author: '찬웅', url: 'u', verdict: 'ok', question: '', signals: [] },
+    { label: 'web#12', author: '팀원C', url: 'u', verdict: 'suspect', question: 'q?', signals: [{ kind: 'chunk', ok: false, detail: '1,840줄 한 커밋' }, { kind: 'plan', ok: true, detail: '일치' }] },
+    { label: 'web#13', author: '팀원C', url: 'u', verdict: 'ok', question: '', signals: [] },
   ];
   const ex = exceptionsOf({ current, people, reviews });
-  assert.deepEqual(ex.map((e) => [e.kind, e.who ?? e.label]), [['stalled', '서윤'], ['failed', '종현'], ['review', 'web#12']]);
+  assert.deepEqual(ex.map((e) => [e.kind, e.who ?? e.label]), [['stalled', '팀원B'], ['failed', '팀원A'], ['review', 'web#12']]);
   assert.equal(ex[0].text, '이번 주 PR 없음 · 할 일: PRD 슬라이스');
   assert.equal(ex[1].text, '지난 판정 실패 · 지난주 PR 없음');
-  assert.equal(ex[2].text, '찬웅 · 1,840줄 한 커밋');
+  assert.equal(ex[2].text, '팀원C · 1,840줄 한 커밋');
 });
 
 test('exceptionsOf: 휴식 중이거나 PR 확인 불가(null)면 stalled 아님, current 없어도 동작', () => {
-  const current = { features: [{ name: 'a', owner: '서윤', status: 'todo' }, { name: 'b', owner: '찬웅', status: 'todo' }] };
-  const people = [person('서윤', { mode: 'exempt' }), person('찬웅', { prs: null })];
+  const current = { features: [{ name: 'a', owner: '팀원B', status: 'todo' }, { name: 'b', owner: '팀원C', status: 'todo' }] };
+  const people = [person('팀원B', { mode: 'exempt' }), person('팀원C', { prs: null })];
   assert.deepEqual(exceptionsOf({ current, people, reviews: [] }), []);
   assert.deepEqual(exceptionsOf({ current: null, people: [], reviews: [] }), []);
 });
@@ -334,8 +334,8 @@ git commit -m "feat(projects): 계획 대비 진도·건강·예외를 결정적
 
 ```js
   assert.deepEqual(filterPrs(pulls, 'inoaole', start), [
-    { label: 'web#30', title: 't', url: 'u', state: 'merged', repo: 'uni-keyyy/uni-keyyy_web', number: 30 },
-    { label: 'api#4', title: 't', url: 'u', state: 'open', repo: 'uni-keyyy/uni-keyyy_api', number: 4 },
+    { label: 'web#30', title: 't', url: 'u', state: 'merged', repo: 'example-team/example-team_web', number: 30 },
+    { label: 'api#4', title: 't', url: 'u', state: 'open', repo: 'example-team/example-team_api', number: 4 },
   ]);
 ```
 
@@ -344,7 +344,7 @@ git commit -m "feat(projects): 계획 대비 진도·건강·예외를 결정적
 ```js
 const pick = ({ id, name, state, summary, lastMessageAt }) => ({ id, name, state, summary, lastMessageAt });
 // 정상 테스트
-  assert.deepEqual(pick(listItem(d)), { id: 'mabc', name: 'Unikey', state: 'ok', summary: { onTrack: 1, judged: 2 }, lastMessageAt: '2026-10-07T00:00:00.000000+00:00' });
+  assert.deepEqual(pick(listItem(d)), { id: 'mabc', name: 'TeamApp', state: 'ok', summary: { onTrack: 1, judged: 2 }, lastMessageAt: '2026-10-07T00:00:00.000000+00:00' });
 // SWYP 테스트
   assert.deepEqual(pick(listItem(d)), { id: 'swyp', name: 'SWYP 7기', state: 'unconfigured', summary: null, lastMessageAt: null });
 ```
@@ -357,11 +357,11 @@ const pick = ({ id, name, state, summary, lastMessageAt }) => ({ id, name, state
 const schedule = {
   phases: [{ name: 'W1', start: '2026-10-05', end: '2026-10-12' }],
   versions: [{ id: '0.0.3', due: '2026-10-09', goal: '한 줄 관통', features: [
-    { name: 'CRUD', owner: '종현', issues: ['o/r_api#4'] },
-    { name: 'PRD', owner: '서윤', issues: [] },
+    { name: 'CRUD', owner: '팀원A', issues: ['o/r_api#4'] },
+    { name: 'PRD', owner: '팀원B', issues: [] },
   ] }],
 };
-const pmProject = { ...project, schedule: { repo: 'o/Unikey-outline', path: '기획/schedule.json' } };
+const pmProject = { ...project, schedule: { repo: 'o/TeamApp-outline', path: '기획/schedule.json' } };
 function pmRouter(over = {}) {
   return router({
     'contents/': () => res(schedule),
@@ -370,7 +370,7 @@ function pmRouter(over = {}) {
   });
 }
 const brief = (over = {}) => JSON.stringify({ generatedAt: '2026-10-07T00:00:00Z', tldr: [{ day: '2026-10-07', count: 3, items: [{ kind: '결정', text: 'x' }] }],
-  reviews: { 'o/r_web#30@abc': { label: 'web#30', author: '종현', url: 'u', title: 't', verdict: 'suspect', signals: [], question: 'q?' } }, ...over });
+  reviews: { 'o/r_web#30@abc': { label: 'web#30', author: '팀원A', url: 'u', title: 't', verdict: 'suspect', signals: [], question: 'q?' } }, ...over });
 const pmFiles = (extra = {}) => files({ '/pb/config.json': JSON.stringify(cfg), '/pb/ledger.json': JSON.stringify(ledger), ...extra });
 const pmRun = (over = {}) => getProject(over.project ?? pmProject, {
   fetchFn: over.fetchFn ?? pmRouter(), readFn: over.readFn ?? pmFiles({ '/b/mabc.json': brief() }),
@@ -380,12 +380,12 @@ const pmRun = (over = {}) => getProject(over.project ?? pmProject, {
 test('계획: 현재 버전·기능 상태·마일스톤, 한글 경로는 인코딩', async () => {
   const urls = [];
   const d = await pmRun({ fetchFn: (u, o) => { urls.push(u); return pmRouter()(u, o); } });
-  assert.ok(urls.some((u) => u.endsWith('/repos/o/Unikey-outline/contents/%EA%B8%B0%ED%9A%8D/schedule.json')));
+  assert.ok(urls.some((u) => u.endsWith('/repos/o/TeamApp-outline/contents/%EA%B8%B0%ED%9A%8D/schedule.json')));
   assert.equal(d.plan.state, 'ok');
   assert.equal(d.plan.today, '2026-10-07');
   assert.deepEqual(d.plan.current, { id: '0.0.3', due: '2026-10-09', goal: '한 줄 관통', daysLeft: 2, features: [
-    { name: 'CRUD', owner: '종현', status: 'pr', pr: 'api#9' },
-    { name: 'PRD', owner: '서윤', status: 'unlinked', pr: null },
+    { name: 'CRUD', owner: '팀원A', status: 'pr', pr: 'api#9' },
+    { name: 'PRD', owner: '팀원B', status: 'unlinked', pr: null },
   ] });
   assert.deepEqual(d.plan.milestones, [{ id: '0.0.3', due: '2026-10-09', done: false }]);
   assert.deepEqual(d.health, { level: 'risk', why: '0.0.3까지 2일, PRD 진행 안 보임' });
@@ -415,7 +415,7 @@ test('요약: 정상 / 없음 / 6시간 경과 / 깨짐 / 예전 형식', async 
 
 test('listItem: 건강·현재 버전·남은 일수·예외 수', async () => {
   const { health, currentId, daysLeft, exceptionCount } = listItem(await pmRun());
-  // 예외 3개 = 서윤 stalled(PRD 담당, 이번 주 PR 0) + 서윤 failed(지난 판정) + web#30 review
+  // 예외 3개 = 팀원B stalled(PRD 담당, 이번 주 PR 0) + 팀원B failed(지난 판정) + web#30 review
   assert.deepEqual({ level: health.level, currentId, daysLeft, exceptionCount }, { level: 'risk', currentId: '0.0.3', daysLeft: 2, exceptionCount: 3 });
 });
 
@@ -423,7 +423,7 @@ test('loadProjects: schedule 형식 검증', async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'cc-proj-'));
   const f = path.join(dir, 'projects.json');
   try {
-    writeFileSync(f, JSON.stringify([{ id: 'mabc', name: 'U', schedule: { repo: 'o/Unikey-outline', path: '기획/schedule.json' } }]));
+    writeFileSync(f, JSON.stringify([{ id: 'mabc', name: 'U', schedule: { repo: 'o/TeamApp-outline', path: '기획/schedule.json' } }]));
     assert.equal((await loadProjects(f)).length, 1);
     writeFileSync(f, JSON.stringify([{ id: 'mabc', name: 'U', schedule: { repo: '../x', path: 'a.json' } }]));
     await assert.rejects(loadProjects(f), /bad schedule/);
@@ -581,7 +581,7 @@ export async function getProject(project, {
 `projects.example.json`의 mabc 항목에 추가:
 
 ```json
-    "schedule": { "repo": "uni-keyyy/Unikey-outline", "path": "기획/schedule.json" },
+    "schedule": { "repo": "example-team/team-outline", "path": "기획/schedule.json" },
 ```
 
 - [ ] **Step 4: 통과 확인**
@@ -655,8 +655,8 @@ test('validateTldr: 종류 검증, 날짜당 5줄, count 는 우리가 센 값',
 const NOW = Date.parse('2026-10-09T09:00:00+09:00');
 const pr = (n) => ({ label: `web#${n}`, title: 't', url: `u${n}`, state: 'open', repo: 'o/r_web', number: n });
 const detail = (prs = [pr(12)]) => ({
-  plan: { state: 'ok', current: { id: '0.0.3', goal: '한 줄 관통', features: [{ name: 'IA 슬라이스', owner: '찬웅', status: 'pr' }] } },
-  team: { people: [{ name: '찬웅', prs }] },
+  plan: { state: 'ok', current: { id: '0.0.3', goal: '한 줄 관통', features: [{ name: 'IA 슬라이스', owner: '팀원C', status: 'pr' }] } },
+  team: { people: [{ name: '팀원C', prs }] },
 });
 const res = (body, status = 200) => Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body), text: () => Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)) });
 const fetchFn = (url) => {
@@ -665,9 +665,9 @@ const fetchFn = (url) => {
   const m = url.match(/api\.github\.com\/repos\/.+\/pulls\/(\d+)$/);
   if (m) return res({ number: Number(m[1]), title: 't', body: '', additions: 1840, deletions: 0, head: { sha: `sha${m[1]}` }, url: `https://api/pulls/${m[1]}` });
   if (url.includes('discord.com')) return res([
-    { id: '30', author: { username: '찬웅' }, content: '계약은 contracts 로', timestamp: '2026-10-09T01:00:00+00:00', attachments: [] },
-    { id: '20', author: { username: '서윤' }, content: '어제 얘기', timestamp: '2026-10-08T01:00:00+00:00', attachments: [] },
-    { id: '10', author: { username: '서윤' }, content: '그저께', timestamp: '2026-10-06T01:00:00+00:00', attachments: [] },
+    { id: '30', author: { username: '팀원C' }, content: '계약은 contracts 로', timestamp: '2026-10-09T01:00:00+00:00', attachments: [] },
+    { id: '20', author: { username: '팀원B' }, content: '어제 얘기', timestamp: '2026-10-08T01:00:00+00:00', attachments: [] },
+    { id: '10', author: { username: '팀원B' }, content: '그저께', timestamp: '2026-10-06T01:00:00+00:00', attachments: [] },
   ]);
   throw new Error(`unexpected ${url}`);
 };
@@ -685,9 +685,9 @@ test('새 PR 은 계획 맥락과 함께 판정하고 sha 로 저장', async () 
   const out = await runBrief(detail(), deps({ claudeFn: c.fn }));
   const key = 'o/r_web#12@sha12';
   assert.equal(out.reviews[key].verdict, 'suspect');
-  assert.equal(out.reviews[key].author, '찬웅');
+  assert.equal(out.reviews[key].author, '팀원C');
   const input = JSON.parse(c.calls.find((x) => x.prompt.includes('코드 리뷰어')).input);
-  assert.deepEqual(input.plan, { version: '0.0.3', goal: '한 줄 관통', features: ['IA 슬라이스 (찬웅)'], authorFeatures: ['IA 슬라이스'] });
+  assert.deepEqual(input.plan, { version: '0.0.3', goal: '한 줄 관통', features: ['IA 슬라이스 (팀원C)'], authorFeatures: ['IA 슬라이스'] });
   assert.deepEqual(input.pr.commits, ['feat: x']);
   assert.equal(out.generatedAt, new Date(NOW).toISOString());
 });
@@ -1038,44 +1038,44 @@ const renderAt = (path: string, el: JSX.Element, route = '/projects/:id') => ren
 );
 
 const detail = (over: Partial<ProjectDetailData> = {}): ProjectDetailData => ({
-  id: 'mabc', name: 'Unikey', weekStart: '2026-10-05',
+  id: 'mabc', name: 'TeamApp', weekStart: '2026-10-05',
   team: { state: 'ok', summary: { onTrack: 2, judged: 3 }, people: [
-    { name: '종현', github: 'inoaole', mode: 'dev', onTrack: true, history: [{ week: '2026-09-28', status: 'pass', reason: 'ok' }],
+    { name: '팀원A', github: 'inoaole', mode: 'dev', onTrack: true, history: [{ week: '2026-09-28', status: 'pass', reason: 'ok' }],
       prs: [{ label: 'web#30', title: 't', url: 'https://x/30', state: 'merged' }] },
-    { name: '서윤', github: 'banunas', mode: 'dev', onTrack: false, history: [{ week: '2026-09-28', status: 'fail', reason: 'r' }], prs: [] },
-    { name: '찬웅', github: null, mode: 'dev', onTrack: true, history: [], prs: null },
+    { name: '팀원B', github: 'member-b', mode: 'dev', onTrack: false, history: [{ week: '2026-09-28', status: 'fail', reason: 'r' }], prs: [] },
+    { name: '팀원C', github: null, mode: 'dev', onTrack: true, history: [], prs: null },
   ] },
   ledger: { state: 'ok' }, github: { state: 'ok' },
   discord: { state: 'ok', channels: [{ id: '1', name: 'general', state: 'ok', messages: [
-    { id: 'm1', author: '찬웅', content: '<b>x</b>', ts: '2026-10-09T00:00:00+00:00', attachments: 0 },
+    { id: 'm1', author: '팀원C', content: '<b>x</b>', ts: '2026-10-09T00:00:00+00:00', attachments: 0 },
   ] }] },
   plan: { state: 'ok', today: '2026-10-09',
     phases: [{ name: 'W1', start: '2026-10-10', end: '2026-10-12' }, { name: '휴식', start: '2026-10-20', end: '2026-10-28', rest: true }],
     milestones: [{ id: '0.0.2', due: '2026-10-09', done: true }, { id: '0.0.3', due: '2026-10-12', done: false }],
     current: { id: '0.0.3', due: '2026-10-12', goal: '한 줄 관통', daysLeft: 3, features: [
-      { name: '인증', owner: '종현', status: 'done', pr: null },
-      { name: '기획 CRUD', owner: '종현', status: 'pr', pr: 'api#4' },
-      { name: 'IA 슬라이스', owner: '찬웅', status: 'todo', pr: null },
-      { name: 'PRD 슬라이스', owner: '서윤', status: 'unlinked', pr: null },
-      { name: '배포', owner: '종현', status: null, pr: null },
+      { name: '인증', owner: '팀원A', status: 'done', pr: null },
+      { name: '기획 CRUD', owner: '팀원A', status: 'pr', pr: 'api#4' },
+      { name: 'IA 슬라이스', owner: '팀원C', status: 'todo', pr: null },
+      { name: 'PRD 슬라이스', owner: '팀원B', status: 'unlinked', pr: null },
+      { name: '배포', owner: '팀원A', status: null, pr: null },
     ] } },
   health: { level: 'risk', why: '0.0.3까지 3일, PRD 슬라이스 진행 안 보임' },
   exceptions: [
-    { kind: 'stalled', who: '서윤', text: '이번 주 PR 없음 · 할 일: PRD 슬라이스' },
-    { kind: 'review', label: 'web#12', verdict: 'suspect', url: 'https://x/12', question: '왜 평탄 배열?', text: '찬웅 · 1,840줄 한 커밋' },
+    { kind: 'stalled', who: '팀원B', text: '이번 주 PR 없음 · 할 일: PRD 슬라이스' },
+    { kind: 'review', label: 'web#12', verdict: 'suspect', url: 'https://x/12', question: '왜 평탄 배열?', text: '팀원C · 1,840줄 한 커밋' },
   ],
   brief: { state: 'ok', generatedAt: new Date(Date.now() - 40 * 60_000).toISOString(),
-    tldr: [{ day: '2026-10-09', count: 47, items: [{ kind: '결정', text: '계약은 contracts/*.json' }, { kind: '막힘', text: '찬웅 — OpenAI 키 없음' }] }],
+    tldr: [{ day: '2026-10-09', count: 47, items: [{ kind: '결정', text: '계약은 contracts/*.json' }, { kind: '막힘', text: '팀원C — OpenAI 키 없음' }] }],
     reviews: [
-      { key: 'k12', label: 'web#12', author: '찬웅', title: 'feat(ia): 트리', url: 'https://x/12', verdict: 'suspect', question: '왜 평탄 배열?',
+      { key: 'k12', label: 'web#12', author: '팀원C', title: 'feat(ia): 트리', url: 'https://x/12', verdict: 'suspect', question: '왜 평탄 배열?',
         signals: [{ kind: 'plan', ok: true, detail: '0.0.3 IA 슬라이스와 일치' }, { kind: 'chunk', ok: false, detail: '1,840줄 한 커밋' }] },
-      { key: 'k30', label: 'web#30', author: '종현', title: 'feat(auth)', url: 'https://x/30', verdict: 'ok', question: '', signals: [] },
+      { key: 'k30', label: 'web#30', author: '팀원A', title: 'feat(auth)', url: 'https://x/30', verdict: 'ok', question: '', signals: [] },
     ] },
   ...over,
 });
 
 const item = (over: Partial<ProjectListItem> = {}): ProjectListItem => ({
-  id: 'mabc', name: 'Unikey', state: 'ok', summary: null, lastMessageAt: null,
+  id: 'mabc', name: 'TeamApp', state: 'ok', summary: null, lastMessageAt: null,
   health: { level: 'risk', why: 'w' }, currentId: '0.0.3', daysLeft: 3, exceptionCount: 2, ...over,
 });
 
@@ -1669,7 +1669,7 @@ describe('ProjectChat', () => {
   it('요약이 기본, 원문은 세그먼트 뒤 — 원문은 태그가 아니라 글자', async () => {
     mockDetail.mockResolvedValue(detail());
     renderAt('/projects/mabc/chat', <ProjectChat />, '/projects/:id/chat');
-    expect(await screen.findByText('찬웅 — OpenAI 키 없음')).toBeInTheDocument();
+    expect(await screen.findByText('팀원C — OpenAI 키 없음')).toBeInTheDocument();
     expect(screen.getByText(/47개 → 2줄/)).toBeInTheDocument();
     expect(screen.queryByText('<b>x</b>')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: '원문' }));
@@ -1785,7 +1785,7 @@ git commit -m "feat(projects): PR 의도 판정과 대화 요약 드릴다운"
 
 **Files:**
 - Modify: `deploy/README.md` (끝에 섹션 추가)
-- Create (레포 밖, 사용자가 팀 레포에 커밋): `/Users/a1234/Documents/side-project/projects/mabc_final/docs/schedule.json`
+- Create (레포 밖, 사용자가 팀 레포에 커밋): `~/projects/mabc_final/docs/schedule.json`
 
 **Interfaces:**
 - Consumes: Task 1 `parseSchedule` 형식, Task 3 러너 실행 방식
@@ -1805,31 +1805,31 @@ git commit -m "feat(projects): PR 의도 판정과 대화 요약 드릴다운"
   ],
   "versions": [
     { "id": "0.0.2", "due": "2026-10-09", "goal": "인증", "features": [
-      { "name": "스캐폴딩 · 0.0.1 태그", "owner": "종현", "issues": [] },
-      { "name": "인증 (가입·로그인·세션)", "owner": "종현", "issues": [] }
+      { "name": "스캐폴딩 · 0.0.1 태그", "owner": "팀원A", "issues": [] },
+      { "name": "인증 (가입·로그인·세션)", "owner": "팀원A", "issues": [] }
     ] },
     { "id": "0.0.3", "due": "2026-10-12", "goal": "한 줄 관통", "features": [
-      { "name": "기획 CRUD · 배포", "owner": "종현", "issues": [] },
-      { "name": "PRD 슬라이스", "owner": "서윤", "issues": [] },
-      { "name": "IA 슬라이스", "owner": "찬웅", "issues": [] }
+      { "name": "기획 CRUD · 배포", "owner": "팀원A", "issues": [] },
+      { "name": "PRD 슬라이스", "owner": "팀원B", "issues": [] },
+      { "name": "IA 슬라이스", "owner": "팀원C", "issues": [] }
     ] },
     { "id": "0.0.4", "due": "2026-11-01", "goal": "PRD 승인 → IA 관통", "features": [
-      { "name": "대화 → PRD 완성", "owner": "서윤", "issues": [] },
-      { "name": "IA 완성", "owner": "찬웅", "issues": [] }
+      { "name": "대화 → PRD 완성", "owner": "팀원B", "issues": [] },
+      { "name": "IA 완성", "owner": "팀원C", "issues": [] }
     ] },
     { "id": "0.1.0", "due": "2026-11-08", "goal": "MVP", "features": [
-      { "name": "기능정의서", "owner": "찬웅", "issues": [] },
-      { "name": "와이어프레임 · 조인", "owner": "종현", "issues": [] },
-      { "name": "엑셀 내보내기", "owner": "서윤", "issues": [] }
+      { "name": "기능정의서", "owner": "팀원C", "issues": [] },
+      { "name": "와이어프레임 · 조인", "owner": "팀원A", "issues": [] },
+      { "name": "엑셀 내보내기", "owner": "팀원B", "issues": [] }
     ] },
     { "id": "0.1.1", "due": "2026-11-15", "goal": "런칭", "features": [
-      { "name": "공유 링크 · SNS", "owner": "종현", "issues": [] }
+      { "name": "공유 링크 · SNS", "owner": "팀원A", "issues": [] }
     ] }
   ]
 }
 ```
 
-검증: `node -e "import('./hub/src/plan.js').then(m=>{m.parseSchedule(JSON.parse(require('fs').readFileSync('/Users/a1234/Documents/side-project/projects/mabc_final/docs/schedule.json','utf8')));console.log('ok')})"` → `ok`
+검증: `node -e "import('./hub/src/plan.js').then(m=>{m.parseSchedule(JSON.parse(require('fs').readFileSync('~/projects/mabc_final/docs/schedule.json','utf8')));console.log('ok')})"` → `ok`
 
 - [ ] **Step 2: 운영 문서** — `deploy/README.md` 끝에 추가
 
@@ -1844,9 +1844,9 @@ One-time:
 # hub .env — same value as ~/penalty-bot/.env
 CLAUDE_CODE_OAUTH_TOKEN=...
 # projects.json — mabc entry
-"schedule": { "repo": "uni-keyyy/Unikey-outline", "path": "기획/schedule.json" }
+"schedule": { "repo": "example-team/team-outline", "path": "기획/schedule.json" }
 ```
-The bot token (`claude-bot-jh`) needs **Read** on `uni-keyyy/Unikey-outline`.
+The bot token (`<bot account>`) needs **Read** on `example-team/team-outline`.
 
 Cron (every 2h):
 ```bash
@@ -1873,8 +1873,8 @@ git commit -m "docs(deploy): Projects 요약 러너 cron 과 일정 연결 방�
 
 코드 변경 없음. 서버 쓰기·cron 등록은 외부 작업이라 실행 전 확인받는다.
 
-- [ ] 사용자: 봇 토큰에 Unikey-outline Read 권한, `기획/schedule.json` 커밋, 요약할 채널 ID
+- [ ] 사용자: 봇 토큰에 TeamApp-outline Read 권한, `기획/schedule.json` 커밋, 요약할 채널 ID
 - [ ] 서버 `.env`에 `CLAUDE_CODE_OAUTH_TOKEN`, `projects.json`에 `schedule` + 채널
 - [ ] 허브 파일(`plan.js`, `projects.js`, `brief.js`, `config.js`, `server.js`) + `frontend/dist`(main 병합 상태로 빌드) 배포 → `systemctl restart cloud-claude-hub`
 - [ ] `node hub/src/brief.js` 1회 수동 실행 → `data/briefs/mabc.json` 확인 → crontab 등록
-- [ ] 폰에서 Projects → Unikey → PR 판정 · 팀 대화 확인
+- [ ] 폰에서 Projects → TeamApp → PR 판정 · 팀 대화 확인

@@ -16,44 +16,44 @@ const renderAt = (path: string, el: JSX.Element, route = '/projects/:id') => ren
 );
 
 const detail = (over: Partial<ProjectDetailData> = {}): ProjectDetailData => ({
-  id: 'mabc', name: 'Unikey', weekStart: '2026-10-05',
+  id: 'mabc', name: 'TeamApp', weekStart: '2026-10-05',
   team: { state: 'ok', summary: { onTrack: 2, judged: 3 }, people: [
-    { name: '종현', github: 'inoaole', mode: 'dev', onTrack: true, history: [{ week: '2026-09-28', status: 'pass', reason: 'ok' }],
+    { name: '팀원A', github: 'inoaole', mode: 'dev', onTrack: true, history: [{ week: '2026-09-28', status: 'pass', reason: 'ok' }],
       prs: [{ label: 'web#30', title: 't', url: 'https://x/30', state: 'merged' }] },
-    { name: '서윤', github: 'banunas', mode: 'dev', onTrack: false, history: [{ week: '2026-09-28', status: 'fail', reason: 'r' }], prs: [] },
-    { name: '찬웅', github: null, mode: 'dev', onTrack: true, history: [], prs: null },
+    { name: '팀원B', github: 'member-b', mode: 'dev', onTrack: false, history: [{ week: '2026-09-28', status: 'fail', reason: 'r' }], prs: [] },
+    { name: '팀원C', github: null, mode: 'dev', onTrack: true, history: [], prs: null },
   ] },
   ledger: { state: 'ok' }, github: { state: 'ok' },
   discord: { state: 'ok', channels: [{ id: '1', name: 'general', state: 'ok', messages: [
-    { id: 'm1', author: '찬웅', content: '<b>x</b>', ts: '2026-10-09T00:00:00+00:00', attachments: 0 },
+    { id: 'm1', author: '팀원C', content: '<b>x</b>', ts: '2026-10-09T00:00:00+00:00', attachments: 0 },
   ] }] },
   plan: { state: 'ok', today: '2026-10-09',
     phases: [{ name: 'W1', start: '2026-10-10', end: '2026-10-12' }, { name: '휴식', start: '2026-10-20', end: '2026-10-28', rest: true }],
     milestones: [{ id: '0.0.2', due: '2026-10-09', done: true }, { id: '0.0.3', due: '2026-10-12', done: false }],
     current: { id: '0.0.3', due: '2026-10-12', goal: '한 줄 관통', daysLeft: 3, features: [
-      { name: '인증', owner: '종현', status: 'done', pr: null },
-      { name: '기획 CRUD', owner: '종현', status: 'pr', pr: 'api#4' },
-      { name: 'IA 슬라이스', owner: '찬웅', status: 'todo', pr: null },
-      { name: 'PRD 슬라이스', owner: '서윤', status: 'unlinked', pr: null },
-      { name: '배포', owner: '종현', status: null, pr: null },
+      { name: '인증', owner: '팀원A', status: 'done', pr: null },
+      { name: '기획 CRUD', owner: '팀원A', status: 'pr', pr: 'api#4' },
+      { name: 'IA 슬라이스', owner: '팀원C', status: 'todo', pr: null },
+      { name: 'PRD 슬라이스', owner: '팀원B', status: 'unlinked', pr: null },
+      { name: '배포', owner: '팀원A', status: null, pr: null },
     ] } },
   health: { level: 'risk', why: '0.0.3까지 3일, PRD 슬라이스 진행 안 보임' },
   exceptions: [
-    { kind: 'stalled', who: '서윤', text: '이번 주 PR 없음 · 할 일: PRD 슬라이스' },
-    { kind: 'review', label: 'web#12', verdict: 'suspect', url: 'https://x/12', question: '왜 평탄 배열?', text: '찬웅 · 1,840줄 한 커밋' },
+    { kind: 'stalled', who: '팀원B', text: '이번 주 PR 없음 · 할 일: PRD 슬라이스' },
+    { kind: 'review', label: 'web#12', verdict: 'suspect', url: 'https://x/12', question: '왜 평탄 배열?', text: '팀원C · 1,840줄 한 커밋' },
   ],
   brief: { state: 'ok', generatedAt: new Date(Date.now() - 40 * 60_000).toISOString(),
-    tldr: [{ day: '2026-10-09', count: 47, items: [{ kind: '결정', text: '계약은 contracts/*.json' }, { kind: '막힘', text: '찬웅 — OpenAI 키 없음' }] }],
+    tldr: [{ day: '2026-10-09', count: 47, items: [{ kind: '결정', text: '계약은 contracts/*.json' }, { kind: '막힘', text: '팀원C — OpenAI 키 없음' }] }],
     reviews: [
-      { key: 'k12', label: 'web#12', author: '찬웅', title: 'feat(ia): 트리', url: 'https://x/12', verdict: 'suspect', question: '왜 평탄 배열?',
+      { key: 'k12', label: 'web#12', author: '팀원C', title: 'feat(ia): 트리', url: 'https://x/12', verdict: 'suspect', question: '왜 평탄 배열?',
         signals: [{ kind: 'plan', ok: true, detail: '0.0.3 IA 슬라이스와 일치' }, { kind: 'chunk', ok: false, detail: '1,840줄 한 커밋' }] },
-      { key: 'k30', label: 'web#30', author: '종현', title: 'feat(auth)', url: 'https://x/30', verdict: 'ok', question: '', signals: [] },
+      { key: 'k30', label: 'web#30', author: '팀원A', title: 'feat(auth)', url: 'https://x/30', verdict: 'ok', question: '', signals: [] },
     ], pending: [] },
   ...over,
 });
 
 const item = (over: Partial<ProjectListItem> = {}): ProjectListItem => ({
-  id: 'mabc', name: 'Unikey', state: 'ok', summary: null, lastMessageAt: null,
+  id: 'mabc', name: 'TeamApp', state: 'ok', summary: null, lastMessageAt: null,
   health: { level: 'risk', why: 'w' }, currentId: '0.0.3', daysLeft: 3, exceptionCount: 2, ...over,
 });
 
@@ -89,7 +89,7 @@ describe('ProjectDetail', () => {
   it('체크리스트: 사람별 한 줄 — 막대 · N/M · 남은 것(멈춘 것 먼저)', async () => {
     mockDetail.mockResolvedValue(detail());
     renderAt('/projects/mabc', <ProjectDetail />);
-    expect(await screen.findByRole('progressbar', { name: '종현 1/3' })).toBeInTheDocument();
+    expect(await screen.findByRole('progressbar', { name: '팀원A 1/3' })).toBeInTheDocument();
     expect(screen.getByText('남음 배포 확인 불가 · api#4 PR')).toBeInTheDocument();
     expect(screen.getByText('남음 IA 슬라이스 시작 안 함')).toBeInTheDocument();
     expect(screen.getByText('남음 PRD 슬라이스 이슈 없음')).toBeInTheDocument();
@@ -101,20 +101,20 @@ describe('ProjectDetail', () => {
   it('체크리스트: 남은 것은 3개까지 + 외 N개, 할 일 없는 팀원·담당 없는 이슈도 보인다', async () => {
     const base = detail();
     if (base.plan.state !== 'ok' || !base.plan.current) throw new Error('fixture');
-    const todo = (name: string, owner = '종현') => ({ name, owner, status: 'todo' as const, pr: null });
+    const todo = (name: string, owner = '팀원A') => ({ name, owner, status: 'todo' as const, pr: null });
     base.plan.current.features = [todo('a'), todo('b'), todo('c'), todo('d'), todo('e'), todo('f', '')];
     mockDetail.mockResolvedValue(base);
     renderAt('/projects/mabc', <ProjectDetail />);
     expect(await screen.findByText('남음 a 시작 안 함 · b 시작 안 함 · c 시작 안 함 외 2개')).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: '담당 없음 0/1' })).toBeInTheDocument();
-    expect(screen.getAllByText('이 버전 담당 없음')).toHaveLength(2); // 서윤 · 찬웅
+    expect(screen.getAllByText('이 버전 담당 없음')).toHaveLength(2); // 팀원B · 팀원C
     expect(screen.queryByText(/머지된/)).not.toBeInTheDocument();
   });
 
   it('체크리스트: 모두 머지면 그렇게 말한다', async () => {
     const base = detail();
     if (base.plan.state !== 'ok' || !base.plan.current) throw new Error('fixture');
-    base.plan.current.features = [{ name: '인증', owner: '종현', status: 'done', pr: null }];
+    base.plan.current.features = [{ name: '인증', owner: '팀원A', status: 'done', pr: null }];
     mockDetail.mockResolvedValue(base);
     renderAt('/projects/mabc', <ProjectDetail />);
     expect(await screen.findByText('모두 머지')).toBeInTheDocument();
@@ -224,7 +224,7 @@ describe('ProjectChat', () => {
   it('요약이 기본, 원문은 세그먼트 뒤 — 원문은 태그가 아니라 글자', async () => {
     mockDetail.mockResolvedValue(detail());
     renderAt('/projects/mabc/chat', <ProjectChat />, '/projects/:id/chat');
-    expect(await screen.findByText('찬웅 — OpenAI 키 없음')).toBeInTheDocument();
+    expect(await screen.findByText('팀원C — OpenAI 키 없음')).toBeInTheDocument();
     expect(screen.getByText(/47개 → 2줄/)).toBeInTheDocument();
     expect(screen.queryByText('<b>x</b>')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: '원문' }));
@@ -235,7 +235,7 @@ describe('ProjectChat', () => {
 describe('ProjectPrs pending', () => {
   it('판정 못 한 PR 은 대기로 보인다', async () => {
     const d = detail();
-    if (d.brief.state === 'ok') d.brief.pending = [{ label: 'web#40', author: '찬웅', url: 'https://x/40' }];
+    if (d.brief.state === 'ok') d.brief.pending = [{ label: 'web#40', author: '팀원C', url: 'https://x/40' }];
     mockDetail.mockResolvedValue(d);
     renderAt('/projects/mabc/prs', <ProjectPrs />, '/projects/:id/prs');
     expect(await screen.findByText(/판정 대기 · web#40/)).toBeInTheDocument();
