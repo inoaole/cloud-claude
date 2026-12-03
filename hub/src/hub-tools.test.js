@@ -31,9 +31,19 @@ function setup({ probe = 'online', run = async () => ({ code: 0, stdout: 'ok' })
   return { db, store, me, tools, call, calls };
 }
 
-test('tools are the nine named ones', () => {
+test('tools are the ten named ones', () => {
   assert.deepEqual(setup().tools.map((t) => t.name),
-    ['timeline', 'stocks', 'devices', 'tasks', 'device_ls', 'device_read', 'device_git', 'device_processes', 'device_find']);
+    ['timeline', 'stocks', 'devices', 'tasks', 'device_ls', 'device_read', 'device_git', 'device_processes', 'device_find', 'fresh_start']);
+});
+
+test('fresh_start leaves the summary for the next turn and does not touch the running conversation', async () => {
+  const { store, me, call } = setup();
+  const s = store.create({ deviceId: 'hub', title: '홈', provider: 'gemini', model: 'm' });
+  store.update(s.id, { conversationId: 'c1' });
+  const r = await call('fresh_start', { summary: '  주식 얘기 끝. 내일 NVDA 다시 보기로 함.  ' });
+  assert.equal(r.text, '다음 메시지부터 새 대화로 시작해요.');
+  assert.equal(me.getSetting('homeFresh'), '주식 얘기 끝. 내일 NVDA 다시 보기로 함.');
+  assert.equal(store.get(s.id).conversationId, 'c1');
 });
 
 test("timeline returns today's note", async () => {

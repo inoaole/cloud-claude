@@ -36,7 +36,7 @@ import { handleSaveNote, getNote } from './notes.js';
 import { mcpHandler } from './mcp.js';
 import { createHubTools } from './hub-tools.js';
 import os from 'node:os';
-import { homePrepare } from './home.js';
+import { homePrepare, requestFresh } from './home.js';
 import { createMorning, gatherMorning } from './morning.js';
 import { todayInTz } from './rollup.js';
 import { settingsForSession, taskPrepare } from './worker-commands.js';
@@ -135,7 +135,8 @@ const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audi
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
 // The home session is the assistant: hub MCP tools only, a fresh agy conversation each day.
 const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
-const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now });
+// `worker` is made below; the note is posted at turn time, by then it exists.
+const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now, post: (id, evt) => worker.post(id, evt) });
 const worker = createAgentWorker({
   settingsFor: (s, device) => settingsForSession(s, os.homedir(), isHome(s), device),
   prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : taskPrepare(s, text)),
@@ -489,6 +490,12 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
 app.get('/api/me', requireAuth, (_req, res) => {
   const { name, color, homeSessionId } = me.get();
   res.json({ name, color, homeSessionId }); // the code tab leaves the home conversation out
+});
+// "새 대화" on home: the next home turn starts a fresh agy conversation.
+app.post('/api/me/fresh', requireAuth, (_req, res) => {
+  requestFresh(me);
+  audit('home_fresh', {});
+  res.status(204).end();
 });
 app.put('/api/me', requireAuth, (req, res) => {
   try {
