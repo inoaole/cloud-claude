@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, insertEvents, queryTimeline } from './db.js';
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { SCHEMA_VERSION, commitEventId, heartbeatEventId } from '../../shared/schema.js';
 
 const DEV = 'macbook-pro';
@@ -62,4 +66,23 @@ test('limit is clamped to [1,1000]', () => {
   insertEvents(db, [commit('a', 1000), commit('b', 2000), commit('c', 3000)], 9000);
   assert.equal(queryTimeline(db, { limit: 2 }).length, 2);
   assert.equal(queryTimeline(db, { limit: 0 }).length, 3);   // 0 → default 200, all 3 returned
+});
+
+test('openDb adds the stage 4 columns to an existing agent_sessions table', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-db-')), 'hub.db');
+  const old = new Database(file);
+  old.exec(`CREATE TABLE agent_sessions (
+    id TEXT PRIMARY KEY, device_id TEXT NOT NULL, title TEXT NOT NULL, cwd TEXT,
+    provider TEXT NOT NULL, model TEXT, status TEXT NOT NULL, conversation_id TEXT,
+    log_offset INTEGER NOT NULL DEFAULT 0, turn_offset INTEGER NOT NULL DEFAULT 0,
+    turn_started_at INTEGER, created_at INTEGER NOT NULL)`);
+  old.close();
+  const db = openDb(file);
+  const cols = db.prepare('PRAGMA table_info(agent_sessions)').all().map((c) => c.name);
+  for (const c of ['ask_push', 'base_sha', 'diff']) assert.ok(cols.includes(c), c);
+  openDb(file).close(); // a second open adds nothing twice
+});
+
+test('approvals table exists', () => {
+  assert.deepEqual(openDb(':memory:').prepare('SELECT * FROM approvals').all(), []);
 });

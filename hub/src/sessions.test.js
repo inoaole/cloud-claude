@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync } from 'node:fs';
 import { openDb } from './db.js';
-import { createSessionStore } from './sessions.js';
+import { createSessionStore, previewOf } from './sessions.js';
 
 let store;
 beforeEach(() => { store = createSessionStore(openDb(':memory:')); });
@@ -148,4 +148,36 @@ test('list() carries lastResultOk: true, false, or null with no result yet', () 
   store.append(b.id, { type: 'result', ok: false, text: 'x' });
   const byId = Object.fromEntries(store.list().map((s) => [s.id, s.lastResultOk]));
   assert.deepEqual([byId[a.id], byId[b.id], byId[c.id]], [true, false, null]);
+});
+
+test('create keeps askPush and baseSha; diff round-trips as an object', () => {
+  const s = store.create({ deviceId: 'd', cwd: '/r', provider: 'gemini', askPush: false, baseSha: 'a'.repeat(40) });
+  assert.equal(s.askPush, false);
+  assert.equal(s.baseSha, 'a'.repeat(40));
+  assert.equal(s.diff, null);
+  assert.deepEqual(store.update(s.id, { diff: { files: 2, ins: 10, del: 3 } }).diff, { files: 2, ins: 10, del: 3 });
+  assert.equal(store.create({ deviceId: 'd', provider: 'gemini' }).askPush, true);
+});
+
+test('previewOf: last three lines from commands, file edits and output', () => {
+  const ev = [
+    { type: 'user', text: 'x' },
+    { type: 'tool_use', name: 'run_command', input: { CommandLine: 'npm test -- Settings' } },
+    { type: 'tool_result', ok: true, output: 'a\n✓ 7 passed\n' },
+    { type: 'tool_use', name: 'replace_file_content', input: { TargetFile: '/r/src/Settings.tsx' } },
+  ];
+  assert.deepEqual(previewOf(ev), ['$ npm test -- Settings', '✓ 7 passed', '› Settings.tsx']);
+  assert.deepEqual(previewOf([{ type: 'assistant', text: 'first\nsecond' }, { type: 'tool_use', name: 'x', input: {} }]), ['first', '› x']);
+  assert.equal(previewOf([{ type: 'assistant', text: 'y'.repeat(200) }])[0].length, 80);
+});
+
+test('list adds preview to running sessions only', () => {
+  const a = store.create({ deviceId: 'd', provider: 'gemini' });
+  const b = store.create({ deviceId: 'd', provider: 'gemini' });
+  store.update(a.id, { status: 'running' });
+  store.append(a.id, { type: 'assistant', text: 'working' });
+  store.append(b.id, { type: 'assistant', text: 'done' });
+  const byId = Object.fromEntries(store.list().map((s) => [s.id, s]));
+  assert.deepEqual(byId[a.id].preview, ['working']);
+  assert.equal(byId[b.id].preview, undefined);
 });

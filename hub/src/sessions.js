@@ -15,7 +15,11 @@ const UPDATABLE = {
   turnOffset: 'turn_offset',
   turnStartedAt: 'turn_started_at',
   model: 'model', // the home session follows HOME_AGENT_MODEL
+  baseSha: 'base_sha',
+  diff: 'diff', // {files, ins, del}, stored as JSON
 };
+const PREVIEW_LINES = 3;
+const PREVIEW_CHARS = 80;
 
 /** Trim the unbounded fields. Live delivery keeps the full text; only the stored copy shrinks. */
 function bound(evt) {
@@ -33,6 +37,31 @@ function bound(evt) {
 const LAST_OK = `(SELECT json_extract(event, '$.ok') FROM transcript_events t
   WHERE t.session_id = s.id AND json_extract(t.event, '$.type') = 'result' ORDER BY seq DESC LIMIT 1) AS last_ok`;
 
+const lastLine = (t) => String(t ?? '').split('\n').map((l) => l.trim()).filter(Boolean).at(-1);
+const firstLine = (t) => String(t ?? '').split('\n').map((l) => l.trim()).find(Boolean);
+
+/** The code tab's "terminal" for a running task: its last few steps, one line each. */
+export function previewOf(events) {
+  const lines = [];
+  for (const e of events) {
+    let line;
+    if (e.type === 'tool_use') {
+      const input = e.input && typeof e.input === 'object' ? e.input : {};
+      const cmd = input.CommandLine ?? input.command;
+      if (typeof cmd === 'string') line = `$ ${cmd}`;
+      else {
+        const first = Object.values(input).find((v) => typeof v === 'string');
+        line = `› ${first ? first.split('/').pop() : e.name}`;
+      }
+    } else if (e.type === 'tool_result') line = lastLine(e.output);
+    else if (e.type === 'assistant') line = firstLine(e.text);
+    if (line) lines.push(line.slice(0, PREVIEW_CHARS));
+  }
+  return lines.slice(-PREVIEW_LINES);
+}
+
+const parseDiff = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+
 const toSession = (r) => r && ({
   id: r.id,
   deviceId: r.device_id,
@@ -47,14 +76,18 @@ const toSession = (r) => r && ({
   turnOffset: r.turn_offset,
   turnStartedAt: r.turn_started_at,
   createdAt: r.created_at,
+  askPush: r.ask_push == null ? true : Boolean(r.ask_push),
+  baseSha: r.base_sha ?? null,
+  diff: parseDiff(r.diff),
   ...(r.last_ok !== undefined ? { lastResultOk: r.last_ok == null ? null : Boolean(r.last_ok) } : {}),
 });
 
 /** The session store over an opened db (see openDb). */
 export function createSessionStore(db) {
   const q = {
-    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at)
-      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt)`),
+    insert: db.prepare(`INSERT INTO agent_sessions (id, device_id, title, cwd, provider, model, status, created_at, ask_push, base_sha)
+      VALUES (@id, @deviceId, @title, @cwd, @provider, @model, 'starting', @createdAt, @askPush, @baseSha)`),
+    tail: db.prepare('SELECT event FROM transcript_events WHERE session_id = ? ORDER BY seq DESC LIMIT 12'),
     get: db.prepare('SELECT * FROM agent_sessions WHERE id = ?'),
     all: db.prepare(`SELECT s.*, ${LAST_OK} FROM agent_sessions s ORDER BY created_at DESC, rowid DESC`),
     byDevice: db.prepare(`SELECT s.*, ${LAST_OK} FROM agent_sessions s WHERE device_id = ? ORDER BY created_at DESC, rowid DESC`),
@@ -69,11 +102,11 @@ export function createSessionStore(db) {
 
   const get = (id) => toSession(q.get.get(id)) || null;
 
-  function create({ deviceId, cwd, title, provider = 'claude', model = null } = {}, now = Date.now()) {
+  function create({ deviceId, cwd, title, provider = 'claude', model = null, askPush = true, baseSha = null } = {}, now = Date.now()) {
     if (!deviceId) throw new Error('deviceId required');
     assertAgentProvider(provider);
     const id = crypto.randomBytes(6).toString('base64url');
-    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now });
+    q.insert.run({ id, deviceId, title: title || cwd || deviceId, cwd: cwd || null, provider, model, createdAt: now, askPush: askPush ? 1 : 0, baseSha });
     return get(id);
   }
 
@@ -82,7 +115,7 @@ export function createSessionStore(db) {
     const keys = Object.keys(patch).filter((k) => k in UPDATABLE);
     if (keys.length) {
       db.prepare(`UPDATE agent_sessions SET ${keys.map((k) => `${UPDATABLE[k]} = @${k}`).join(', ')} WHERE id = @id`)
-        .run({ ...Object.fromEntries(keys.map((k) => [k, patch[k]])), id });
+        .run({ ...Object.fromEntries(keys.map((k) => [k, k === 'diff' && patch[k] != null ? JSON.stringify(patch[k]) : patch[k]])), id });
     }
     return get(id);
   }
@@ -102,7 +135,8 @@ export function createSessionStore(db) {
     create,
     get,
     update,
-    list: (deviceId) => (deviceId ? q.byDevice.all(deviceId) : q.all.all()).map(toSession),
+    list: (deviceId) => (deviceId ? q.byDevice.all(deviceId) : q.all.all()).map(toSession).map((s) => (s.status !== 'running' ? s
+      : { ...s, preview: previewOf(q.tail.all(s.id).reverse().map((r) => JSON.parse(r.event))) })),
     running: () => q.running.all().map(toSession),
     setStatus: (id, status) => {
       if (!STATUSES.has(status)) throw new Error(`bad status: ${status}`);
