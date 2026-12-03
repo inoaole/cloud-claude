@@ -44,6 +44,7 @@ frontend/.vite/
 # Claude
 .claude/
 .gstack/
+.superpowers/
 .worktrees/
 
 # Legacy / unrelated-project files (kept on disk, never committed)
