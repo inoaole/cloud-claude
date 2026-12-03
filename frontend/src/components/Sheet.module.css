@@ -1,0 +1,8 @@
+.scrim { position: fixed; inset: 0; z-index: 20; background: rgba(17, 24, 39, .28); display: flex; align-items: flex-end; }
+.sheet {
+  width: 100%; max-height: 78%; overflow-y: auto;
+  background: var(--page); border-radius: 22px 22px 0 0;
+  padding: 8px var(--gutter) calc(var(--safe-bottom) + 16px);
+}
+.grab { display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--hair); margin: 0 auto 10px; }
+.title { font-size: 17px; font-weight: 700; color: var(--t1); margin: 4px 2px 12px; }

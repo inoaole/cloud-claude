@@ -1,0 +1,41 @@
+.wrap { height: 100%; min-height: 0; display: grid; grid-template-rows: auto auto 1fr; }
+
+/* Mockup .th: round back, title over one gray line, round more. */
+.bar { display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-top) + 8px) var(--gutter) 6px; }
+.rb {
+  flex: none; width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--sf); box-shadow: var(--sh-s);
+  display: grid; place-items: center; color: var(--t1); cursor: pointer;
+}
+.rb svg { width: 20px; height: 20px; }
+.mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.title { max-width: 100%; font-size: 16px; font-weight: 700; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { max-width: 100%; font-size: 12px; font-weight: 500; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pills { display: flex; gap: 7px; padding: 4px var(--gutter) 2px; }
+.pill {
+  height: 34px; padding: 0 13px; border-radius: 17px; border: 0; background: var(--sf); box-shadow: var(--sh-s);
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--t1); cursor: pointer;
+}
+.pill svg { width: 16px; height: 16px; }
+
+/* No tab dock below the chat: it clears the iOS home indicator itself. */
+.body { min-height: 0; overflow: hidden; padding: 0 var(--gutter) calc(var(--safe-bottom) + 8px); }
+
+.hint { font-size: 14px; color: var(--t3); padding: 12px 4px; }
+.card { background: var(--card); border-radius: 22px; padding: 4px 14px; box-shadow: var(--sh); }
+.file { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.file + .file { border-top: 1px solid var(--hair); }
+.path { flex: 1; min-width: 0; font: 500 14px var(--ui); color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { flex: none; font-size: 12.5px; color: var(--t3); }
+.df { display: inline-flex; gap: 2px; font-style: normal; }
+.add, .del { width: 5px; height: 9px; border-radius: 1.5px; display: inline-block; }
+.add { background: #3FB97F; }
+.del { background: var(--t3); opacity: .55; }
+.more { font-size: 12.5px; color: var(--t3); padding: 8px 0 10px; }
+
+.action { width: 100%; min-height: 52px; border: 0; border-radius: 16px; background: var(--card); color: var(--danger); font: 600 16px var(--ui); cursor: pointer; }
+.warn { font-size: 15px; color: var(--t2); margin: 0 2px 16px; line-height: 1.45; }
+.btns { display: flex; gap: 8px; }
+.cancel, .danger { flex: 1; min-height: 50px; border: 0; border-radius: 25px; font: 600 16px var(--ui); cursor: pointer; }
+.cancel { background: var(--card); color: var(--t1); }
+.danger { background: var(--danger); color: #fff; }

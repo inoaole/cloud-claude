@@ -7,6 +7,16 @@ vi.mock('./AgentSessions', () => ({
 }));
 vi.mock('./AgentChat', () => ({ AgentChat: () => <div>Agent chat</div> }));
 vi.mock('./Terminal', () => ({ Terminal: () => <div>Terminal</div> }));
+vi.mock('./TaskScreen', () => ({
+  TaskScreen: ({ session, onTerminal }: { session: { title: string }; onTerminal: () => void }) => (
+    <div>task screen {session.title}<button type="button" onClick={onTerminal}>터미널 열기</button></div>
+  ),
+}));
+const api = vi.hoisted(() => ({
+  getDevices: vi.fn(async () => [] as unknown[]),
+  listAgentSessions: vi.fn(async () => [] as unknown[]),
+}));
+vi.mock('../lib/api', () => api);
 
 import { DeviceConsole } from './DeviceConsole';
 
@@ -28,7 +38,8 @@ describe('DeviceConsole', () => {
     expect(status).toHaveTextContent('Connecting…');
   });
 
-  it('opens the session named in ?session= directly', () => {
+  it('opens the session named in ?session= directly', async () => {
+    api.listAgentSessions.mockResolvedValueOnce([{ id: 'abc12345', deviceId: 'hub', title: 'x', repo: null, status: 'idle', createdAt: 1 }]);
     render(
       <MemoryRouter
         initialEntries={['/machines/hub?session=abc12345']}
@@ -39,7 +50,7 @@ describe('DeviceConsole', () => {
         </Routes>
       </MemoryRouter>,
     );
-    expect(screen.getByText('Agent chat')).toBeInTheDocument();
+    expect(await screen.findByText('Agent chat')).toBeInTheDocument();
   });
 
   it('offers Agent and Terminal, not Shell', () => {
@@ -55,24 +66,26 @@ describe('DeviceConsole', () => {
 });
 
 describe('DeviceConsole — task', () => {
-  it('in a task, 터미널 열기 switches to the terminal', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    render(
-      <MemoryRouter initialEntries={['/machines/hub?session=abc12345']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
-      </MemoryRouter>,
-    );
-    await userEvent.click(screen.getByRole('button', { name: '터미널 열기' }));
-    expect(screen.queryByText('Agent chat')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
+  const at = (url: string) => render(
+    <MemoryRouter initialEntries={[url]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
+    </MemoryRouter>,
+  );
+
+  it('a session with a repo opens the task screen, with no Agent/Terminal switch', async () => {
+    api.listAgentSessions.mockResolvedValueOnce([{ id: 'abc12345', deviceId: 'workspace', title: 'README 다듬기', repo: 'o/golf-ai', status: 'idle', createdAt: 1 }]);
+    at('/machines/workspace?session=abc12345');
+    expect(await screen.findByText('task screen README 다듬기')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Agent' })).toBeNull();
   });
 
-  it('without a task there is no 터미널 열기', () => {
-    render(
-      <MemoryRouter initialEntries={['/machines/hub']} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-        <Routes><Route path="/machines/:id" element={<DeviceConsole />} /></Routes>
-      </MemoryRouter>,
-    );
-    expect(screen.queryByRole('button', { name: '터미널 열기' })).not.toBeInTheDocument();
+  it('the task terminal opens full screen and 닫기 returns to the task', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    api.listAgentSessions.mockResolvedValueOnce([{ id: 'abc12345', deviceId: 'workspace', title: 'README 다듬기', repo: 'o/golf-ai', status: 'idle', createdAt: 1 }]);
+    at('/machines/workspace?session=abc12345');
+    await userEvent.click(await screen.findByRole('button', { name: '터미널 열기' }));
+    expect(screen.getByText('Terminal')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '닫기' }));
+    expect(screen.getByText('task screen README 다듬기')).toBeInTheDocument();
   });
 });

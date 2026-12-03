@@ -5,11 +5,14 @@
   top: var(--vvt, 0px);
   height: var(--vvh, 100dvh);
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   background: var(--page);
   overflow: hidden;
 }
+.legacy { min-height: 0; display: flex; flex-direction: column; }
+.hint { padding: calc(var(--safe-top) + 24px) var(--gutter); font-size: 14px; color: var(--t3); text-align: center; }
+.close { flex: none; min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--accent); font: 600 16px var(--ui); cursor: pointer; }
 
 .bar {
   display: flex;
@@ -48,7 +51,7 @@
 .error { color: var(--danger); }
 .closed { color: var(--t3); }
 
-.body { min-height: 0; overflow: hidden; }
+.body { flex: 1; min-height: 0; overflow: hidden; }
 /* No tab dock below the chat: it clears the iOS home indicator itself. */
 .chatPad { padding: 0 var(--gutter) calc(var(--safe-bottom) + 8px); }
 
