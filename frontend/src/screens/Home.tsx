@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Character, type CharacterFace } from '../components/Character';
 import { IconBell, IconMenu } from '../components/icons';
-import { ApiError, getHomeSession, listAllSessions, type AgentSession } from '../lib/api';
+import { Sheet } from '../components/Sheet';
+import { ApiError, freshHome, getHomeSession, listAllSessions, type AgentSession } from '../lib/api';
 import { useMe } from '../lib/me';
 import { AgentChat } from './AgentChat';
 import type { Conn } from './DeviceConsole';
@@ -33,6 +34,7 @@ export function Home() {
   const [session, setSession] = useState<AgentSession | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [all, setAll] = useState<AgentSession[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [conn, setConn] = useState<Conn>('connecting');
@@ -73,10 +75,10 @@ export function Home() {
     <AppShell fill>
       <header className={styles.hdr}>
         <Link to="/machines" className={styles.rb} aria-label="내 기기"><IconMenu /></Link>
-        <div className={styles.who}>
+        <button type="button" className={styles.who} aria-label={`${name} 메뉴`} onClick={() => setMenu(true)}>
           <Character face={face} color={color} size={64} label={name} />
           <span className={styles.nm}>{name}</span>
-        </div>
+        </button>
         <Link to="/me#notifications" className={styles.rb} aria-label="알림"><IconBell /></Link>
       </header>
       <div className={styles.doing} aria-live="polite">
@@ -99,6 +101,12 @@ export function Home() {
           onStatus={setConn}
           onBusy={onBusy}
         />
+      )}
+      {menu && (
+        <Sheet onClose={() => setMenu(false)}>
+          {/* The hub starts the next turn as a fresh conversation; the chat on screen stays. */}
+          <button type="button" className={styles.action} onClick={() => { setMenu(false); freshHome().catch(() => setError('새 대화를 시작하지 못했어요.')); }}>새 대화</button>
+        </Sheet>
       )}
     </AppShell>
   );
