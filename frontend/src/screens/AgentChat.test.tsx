@@ -2,10 +2,12 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const now = vi.hoisted(() => ({ getNow: vi.fn() }));
 vi.mock('../lib/api', () => ({
   createAgentSession: vi.fn().mockResolvedValue({ id: 'sess1' }),
   getPtyToken: vi.fn().mockResolvedValue('tok'),
   decideApproval: vi.fn(),
+  getNow: now.getNow,
 }));
 import { useRef } from 'react';
 import { usePinToVisualViewport } from '../lib/viewport';
@@ -31,6 +33,7 @@ class FakeWS {
 let lastWs: FakeWS | null = null;
 beforeEach(() => {
   lastWs = null;
+  now.getNow.mockReset().mockResolvedValue([]);
   vi.stubGlobal('WebSocket', class extends FakeWS { constructor() { super(); lastWs = this; } });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -379,15 +382,6 @@ describe('AgentChat — coming back to the app', () => {
     expect(screen.queryByText(/작업은 계속될 수 있어요/)).not.toBeInTheDocument();
   });
 
-  it('a busy status ends the refused prompt and says a task is already running', async () => {
-    const user = userEvent.setup();
-    render(<AgentChat sessionId="s1" id="d" label="D" onStatus={() => {}} />);
-    await user.type(await screen.findByLabelText('메시지'), 'again');
-    await user.click(screen.getByRole('button', { name: '보내기' }));
-    await act(async () => lastWs!.emit({ type: 'status', state: 'busy' }));
-    expect(screen.getByText(/이미 하고 있는 일이 있어요/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '멈추기' })).not.toBeInTheDocument();
-  });
 });
 
 describe('AgentChat — home variant', () => {
@@ -612,13 +606,6 @@ describe('AgentChat — one Companion chat (0.16.0)', () => {
     expect(document.querySelector('svg[data-kind="acorn"]')).not.toBeNull();
   });
 
-  it('a refused message says so in Korean', async () => {
-    const user = userEvent.setup();
-    await open();
-    await user.type(screen.getByLabelText('메시지'), 'hi{Enter}');
-    act(() => { lastWs!.emit({ type: 'status', state: 'busy' }); });
-    expect(screen.getByText(/이미 하고 있는 일이 있어요/)).toBeInTheDocument();
-  });
 
   it('takes a placeholder', async () => {
     await open({ placeholder: '이 작업에 한마디' });
@@ -638,5 +625,79 @@ describe('AgentChat — a custom answer', () => {
     expect(screen.getByText('rendered card')).toBeInTheDocument();
     expect(screen.queryByText('CARD body')).toBeNull();
     expect(screen.getByText('plain')).toBeInTheDocument();
+  });
+});
+
+describe('AgentChat — waiting its turn (0.18.0)', () => {
+  const GOLF = { id: 't9', title: 'golf-ai README 다듬기', kind: 'task', deviceId: 'hub', deviceName: '작업 공간', character: { kind: 'acorn', color: 'natural' }, state: 'running', since: Date.now(), ok: null };
+  const sent = () => lastWs!.sent.map((d) => JSON.parse(d));
+  const ready = async () => { const input = await screen.findByLabelText('메시지'); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); return input; };
+
+  it('a follow-up while answering is sent and shown as waiting under the answer', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
+    const input = await ready();
+    act(() => { lastWs!.emit({ type: 'history', events: [{ type: 'user', text: '왜 떨어졌어?' }], running: true, pending: null }); });
+    await user.type(input, 'AMD도 같이 봐줘');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    expect(sent().at(-1)).toEqual({ type: 'user', text: 'AMD도 같이 봐줘' });
+    expect(screen.getAllByLabelText('일하는 중')).toHaveLength(1);
+    act(() => { lastWs!.emit({ type: 'history', events: [{ type: 'user', text: '왜 떨어졌어?' }], running: true, pending: 'AMD도 같이 봐줘' }); });
+    expect(screen.getByText('AMD도 같이 봐줘')).toBeInTheDocument();
+    expect(screen.getByText('이 답이 끝나면 이어서 물어볼게요')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('일하는 중')).toHaveLength(1);
+  });
+
+  it('while answering with text typed, the button sends; with nothing typed it stops', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
+    const input = await ready();
+    act(() => { lastWs!.emit({ type: 'history', events: [{ type: 'user', text: 'go' }], running: true, pending: null }); });
+    expect(screen.getByRole('button', { name: '멈추기' })).toBeInTheDocument();
+    await user.type(input, 'more');
+    expect(screen.getByRole('button', { name: '보내기' })).toBeInTheDocument();
+  });
+
+  it('queued behind another job: a wait card names it, and 취소 sends cancel', async () => {
+    now.getNow.mockResolvedValue([GOLF]);
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
+    await ready();
+    act(() => { lastWs!.emit({ type: 'history', events: [], running: false, pending: '왜 떨어졌어?' }); });
+    expect(screen.getByText('왜 떨어졌어?')).toBeInTheDocument();
+    expect(await screen.findByText('도토리가 golf-ai README 다듬기를 하고 있어요')).toBeInTheDocument();
+    expect(screen.getByText('끝나면 바로 시작해요. 다시 보내지 않아도 돼요.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '취소' }));
+    expect(sent().at(-1)).toEqual({ type: 'cancel' });
+  });
+
+  it('with no job to name, the wait card says it starts when the one before ends', async () => {
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
+    await ready();
+    act(() => { lastWs!.emit({ type: 'history', events: [], running: false, pending: 'go' }); });
+    expect(await screen.findByText('앞 일이 끝나면 바로 시작해요')).toBeInTheDocument();
+  });
+
+  it('the optimistic turn is replaced when the hub queues it instead', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
+    const input = await ready();
+    await user.type(input, 'go');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    expect(screen.getByLabelText('일하는 중')).toBeInTheDocument();
+    act(() => { lastWs!.emit({ type: 'history', events: [], running: false, pending: 'go' }); });
+    expect(screen.queryByLabelText('일하는 중')).toBeNull();
+    expect(screen.getAllByText('go')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: '멈추기' })).toBeNull();
+  });
+
+  it('no refusal wording: a busy status from an old hub changes nothing', async () => {
+    const user = userEvent.setup();
+    render(<AgentChat sessionId="s1" id="hub" label="hub" onStatus={() => {}} />);
+    await user.type(await ready(), 'hi');
+    await user.click(screen.getByRole('button', { name: '보내기' }));
+    act(() => { lastWs!.emit({ type: 'status', state: 'busy' }); });
+    expect(screen.queryByText(/이미 하고 있는 일이 있어요/)).toBeNull();
+    expect(screen.getByLabelText('일하는 중')).toBeInTheDocument();
   });
 });

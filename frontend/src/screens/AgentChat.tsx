@@ -1,7 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { getPtyToken } from '../lib/api';
 import { Composer } from '../components/Composer';
-import { Character, type CharacterSpec } from '../components/Character';
+import { Character, DEFAULT_WORKER, type CharacterSpec } from '../components/Character';
+import { jobWho, useNow } from '../components/NowBar';
+import { josa } from '../lib/josa';
+import { useMe } from '../lib/me';
 import type { Conn } from './DeviceConsole';
 import styles from './AgentChat.module.css';
 import { dayLabel, sourcesOf } from '../lib/sources';
@@ -187,7 +190,6 @@ const TERMINAL_STATUS_TEXT: Record<string, string> = {
   client_too_slow: '연결이 따라오지 못해서 이 대화를 멈췄어요.',
   idle_timeout: '30분 동안 아무 일이 없어서 이 대화를 닫았어요.',
 };
-const BUSY_TEXT = '이미 하고 있는 일이 있어요. 끝나면 다시 말해 주세요.';
 // A closed socket no longer means a dead Agent: the hub keeps it working and replays the chat.
 const DEFAULT_CLOSE_TEXT = '연결이 끊겼어요. 작업은 계속될 수 있어요. 다시 열면 이어서 보여 드려요.';
 const CLOSE_TEXT: Record<number, string> = {
@@ -282,6 +284,24 @@ function Transcript({ turns, closedText, avatar, steps, onToggle, renderAssistan
   );
 }
 
+/** Waiting for the workspace: who holds it, and a way to take the question back. */
+function WaitCard({ deviceId, sessionId, onCancel }: { deviceId: string; sessionId: string; onCancel: () => void }) {
+  const me = useMe();
+  const job = useNow().find((j) => j.state === 'running' && j.deviceId === deviceId && j.id !== sessionId);
+  const who = job ? jobWho(job, me) : '';
+  const c = job && (job.kind === 'home' || job.kind === 'stock' ? { kind: 'sprout' as const, color: me.color } : job.character ?? DEFAULT_WORKER);
+  return (
+    <div className={styles.wait}>
+      <div className={styles.waitRow}>
+        {c && <span className={styles.waitFace}><Character kind={c.kind} color={c.color} face="work" size={28} /></span>}
+        <b>{job ? `${who}${josa(who, '이/가')} ${job.title}${josa(job.title, '을/를')} 하고 있어요` : '앞 일이 끝나면 바로 시작해요'}</b>
+      </div>
+      <p>끝나면 바로 시작해요. 다시 보내지 않아도 돼요.</p>
+      <button type="button" className={styles.waitCancel} onClick={onCancel}>취소</button>
+    </div>
+  );
+}
+
 export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = false, placeholder = '메시지', renderAssistant }: {
   id: string;
   sessionId: string;
@@ -300,6 +320,7 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
   const [turns, dispatch] = useReducer(reducer, []);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
   const onBusyRef = useRef(onBusy);
   onBusyRef.current = onBusy;
   useEffect(() => { onBusyRef.current?.(busy); }, [busy]);
@@ -343,6 +364,8 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
               const live = Boolean(m.running);
               dispatch({ type: 'HYDRATE', events: (m.events as HistoryEvent[]) ?? [], running: live, now: Date.now() });
               setBusy(live);
+              // 0.18.0: what was sent and waits for its turn (the hub starts it on its own).
+              setPending(typeof m.pending === 'string' ? m.pending : null);
               break;
             }
             case 'assistant_delta': dispatch({ type: 'DELTA', text: String(m.text ?? '') }); break;
@@ -355,12 +378,7 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
             case 'tool_result': dispatch({ type: 'TOOL_RESULT', id: String(m.id), ok: Boolean(m.ok), output: String(m.output ?? '') }); break;
             case 'result': dispatch({ type: 'CLOSE', ok: Boolean(m.ok), ms: (m.ms as number) ?? null, text: m.ok ? null : String(m.text ?? ''), now: Date.now() }); setBusy(false); break;
             case 'status': {
-              if (m.state === 'busy') {
-                // The hub refused this prompt: end the optimistic turn with the reason.
-                dispatch({ type: 'CLOSE', ok: false, ms: null, text: BUSY_TEXT, now: Date.now() });
-                setBusy(false);
-                break;
-              }
+              // (A hub before 0.18.0 sent state 'busy' to refuse; the hub now never refuses.)
               const text = TERMINAL_STATUS_TEXT[String(m.state ?? '')];
               if (text) { ended = text; finalizeActive(text); }
               break;
@@ -432,7 +450,9 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
   const send = useCallback((text: string) => {
     const t = text.trim();
     const ws = wsRef.current;
-    if (!t || busy || !ready || ws?.readyState !== WebSocket.OPEN) return;
+    if (!t || !ready || ws?.readyState !== WebSocket.OPEN) return;
+    // While a turn runs the hub keeps it as pending and answers with the history that shows it.
+    if (busy) { ws.send(JSON.stringify({ type: 'user', text: t })); return; }
     dispatch({ type: 'START', id: rid(), prompt: t, now: Date.now(), at: Date.now() });
     setBusy(true);
     ws.send(JSON.stringify({ type: 'user', text: t }));
@@ -448,6 +468,14 @@ export function AgentChat({ id, sessionId, onStatus, onBusy, avatar, steps = fal
           turns={turns} closedText={closedText} avatar={avatar} steps={steps} renderAssistant={renderAssistant}
           onToggle={(turnId, toolId) => dispatch({ type: 'TOGGLE', turnId, toolId })}
         />
+        {pending && (
+          <>
+            <p className={`${styles.bubMe} ${styles.waiting}`} data-who="me">{pending}</p>
+            {busy
+              ? <p className={styles.waitTag}>이 답이 끝나면 이어서 물어볼게요</p>
+              : <WaitCard deviceId={id} sessionId={sessionId} onCancel={() => wsRef.current?.send(JSON.stringify({ type: 'cancel' }))} />}
+          </>
+        )}
       </div>
       <Composer
         value={input} onChange={setInput} onSubmit={onSend}

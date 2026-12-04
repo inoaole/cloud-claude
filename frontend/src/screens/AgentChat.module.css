@@ -70,3 +70,14 @@
   margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--raised);
   font: 400 12px var(--mono); color: var(--t2); white-space: pre-wrap; word-break: break-word;
 }
+
+/* 0.18.0 (mockup 2026-12-04-agent-queue): what waits for its turn. An outlined bubble of mine, then a
+   tag (after this answer) or a card naming who holds the workspace. */
+.waiting { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--blue) 35%, transparent); }
+.waitTag { align-self: flex-end; font-size: 11.5px; font-weight: 600; color: var(--t3); margin: -3px 4px 0; }
+.wait { align-self: stretch; background: var(--sf); border-radius: 20px 20px 20px 7px; box-shadow: var(--sh-s); padding: 12px 14px; }
+.waitRow { display: flex; align-items: center; gap: 10px; }
+.waitRow b { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+.waitFace { width: 34px; height: 34px; border-radius: 12px; background: var(--fill); display: flex; align-items: center; justify-content: center; flex: none; }
+.wait p { font-size: 14.5px; line-height: 1.5; font-weight: 500; margin: 8px 0 0; color: var(--t2); }
+.waitCancel { margin-top: 10px; height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--fill); font: 600 13px var(--ui); color: var(--t2); cursor: pointer; }
