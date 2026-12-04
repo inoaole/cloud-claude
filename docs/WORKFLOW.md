@@ -27,6 +27,7 @@ closes it (`Closes #<issue>`).
 | 4.5: 코딩 작업을 허브 작업 공간에서 (#34) | `feat/hub-workspace` and follow-ups | 0.15.x |
 | 5단계: 피드백 1차 — 맡기기·키보드, Companion 화면, 홈 새 대화 (#41) | `feat/quick-fixes`, `feat/companion-screens`, `feat/home-fresh-start` | 0.16.1 |
 | 6단계: 주식 — 토스 시세·계좌, 검색, AI에게 묻기 (#42) | `feat/stocks-toss` | 0.17.0 |
+| 7단계: 에이전트가 차례대로 — 거절 없이 대기, 지금 하는 일 막대, 앱 새 버전 반영 (#46) | `feat/agent-queue` | 0.18.0 |
 | v1.0.0 릴리스: QA, 보안 점검, README, 태그 | `chore/release-1.0.0` | 1.0.0, tag `v1.0.0` |
 
 Each stage has its own plan under `docs/superpowers/plans/`.

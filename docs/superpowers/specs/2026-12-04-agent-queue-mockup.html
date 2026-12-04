@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>에이전트가 차례대로 — 시안</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
+<style>
+  :root { --t1:#111112; --t2:#62666D; --t3:#9BA0A8; --sf:#FFFFFF; --bub:#ECEEF2; --me:#D9E8FF; --fill:#F0F2F5; --line:#E6E8EC; --blue:#0064E0; --blue-t:#E5F0FF; --ink:#111112; --ink-t:#FFFFFF; --up:#E0525A; --dn:#3B78E0;
+    --sh:0 1px 2px rgba(17,24,39,.05), 0 10px 26px -12px rgba(17,24,39,.16); --sh-s:0 0 0 1px rgba(17,24,39,.05), 0 2px 8px -2px rgba(17,24,39,.10);
+    --bg:linear-gradient(180deg,#FBFCFD 0%,#F4F6F9 46%,#E4EEFD 100%); }
+  * { box-sizing:border-box; margin:0; }
+  body { background:#FBFCFD; color:#111112; font-family:"Wanted Sans Variable","Wanted Sans",-apple-system,"Apple SD Gothic Neo",sans-serif; -webkit-font-smoothing:antialiased; padding:0 48px 96px; }
+  .pg { max-width:1560px; margin:0 auto; }
+  .eyebrow { font-size:12.5px; font-weight:600; letter-spacing:.06em; color:#62666D; margin-top:30px; }
+  h1 { font-size:48px; font-weight:700; letter-spacing:-.04em; line-height:1.14; margin-top:12px; }
+  .lede { font-size:17px; line-height:1.62; color:#62666D; max-width:820px; margin-top:14px; font-weight:500; } .lede b { color:#111112; }
+  h2 { font-size:24px; font-weight:700; letter-spacing:-.03em; margin:64px 0 0; }
+  h2 + .lede { margin-top:8px; }
+  .phones { display:flex; flex-wrap:wrap; gap:40px 30px; margin-top:32px; align-items:flex-start; }
+  .pcol { width:360px; }
+  .pname { font-size:14px; font-weight:700; margin:0 8px 12px; display:flex; justify-content:space-between; } .pname span { color:#62666D; font-weight:500; }
+  .pcap { font-size:13.5px; line-height:1.65; color:#62666D; margin:16px 8px 0; font-weight:500; } .pcap b { color:#111112; font-weight:700; }
+  .ph { width:360px; height:780px; border-radius:53px; background:#0A0A0B; padding:9px; position:relative; box-shadow:0 0 0 1.5px #2b2b2e, inset 0 0 0 1px #3a3a3d, 0 44px 70px -44px rgba(17,24,39,.5); }
+  .scr { position:relative; height:100%; border-radius:44px; overflow:hidden; background:var(--bg); color:var(--t1); font-size:15px; }
+  .isl { position:absolute; top:11px; left:50%; width:96px; height:28px; margin-left:-48px; border-radius:14px; background:#000; z-index:9; }
+  .hi { position:absolute; bottom:7px; left:50%; width:126px; height:4.5px; margin-left:-63px; border-radius:3px; background:var(--t1); opacity:.9; z-index:9; }
+  .sb { height:52px; padding:9px 30px 0 36px; display:flex; align-items:center; justify-content:space-between; font-size:15.5px; font-weight:700; }
+  .ic { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex-shrink:0; }
+  .rb { width:38px; height:38px; border-radius:50%; background:var(--sf); box-shadow:var(--sh-s); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .gap { width:38px; flex-shrink:0; }
+  .cnt { padding:0 16px; }
+  .top { display:flex; align-items:center; justify-content:space-between; margin:2px 2px 0; gap:8px; }
+  .ttl { font-size:27px; font-weight:700; letter-spacing:-.035em; }
+  .seg { display:inline-flex; height:30px; padding:3px; border-radius:15px; background:var(--sf); box-shadow:var(--sh-s); }
+  .seg span { min-width:32px; padding:0 10px; border-radius:12px; font-size:12.5px; font-weight:700; color:var(--t3); display:flex; align-items:center; justify-content:center; }
+  .seg .on { background:var(--ink); color:var(--ink-t); }
+  .hero { text-align:center; margin-top:18px; } .hero .k { font-size:12.5px; font-weight:500; color:var(--t2); }
+  .hero .v { font-size:44px; font-weight:700; letter-spacing:-.045em; line-height:1.12; } .hero .sub { font-size:13px; color:var(--t3); font-weight:500; margin-top:2px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; margin-top:14px; background:var(--sf); border-radius:22px; box-shadow:var(--sh); }
+  .two > div { padding:12px 14px; } .two > div + div { border-left:1px solid var(--line); }
+  .two .k { font-size:12px; font-weight:600; color:var(--t2); } .two .n { font-size:19px; font-weight:700; letter-spacing:-.02em; margin-top:3px; }
+  .up { color:var(--up); } .dn { color:var(--dn); }
+  .chart { margin-top:12px; background:var(--sf); border-radius:22px; box-shadow:var(--sh); padding:12px 14px 10px; height:150px; }
+  .chart svg { width:100%; height:92px; fill:none; } .chart .ln { stroke:var(--up); stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .lab { font-size:13px; font-weight:600; color:var(--t2); margin:20px 6px 9px; }
+  .card { background:var(--sf); border-radius:22px; box-shadow:var(--sh); }
+
+  /* dock + tabs */
+  .dock { position:absolute; left:14px; right:14px; bottom:22px; z-index:4; display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .tabs { height:50px; padding:5px; border-radius:25px; background:var(--sf); box-shadow:var(--sh); display:flex; gap:2px; }
+  .tabs a { width:56px; height:40px; border-radius:20px; display:flex; align-items:center; justify-content:center; color:var(--t2); }
+  .tabs a.on { background:var(--fill); color:var(--t1); }
+  .tabs svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tabs a.on .f { fill:currentColor; }
+  .cmp { align-self:stretch; height:52px; border-radius:26px; background:var(--sf); box-shadow:var(--sh); display:flex; align-items:center; gap:10px; padding:0 7px 0 15px; color:var(--t3); font-weight:500; }
+  .cmp span { flex:1; } .cmp.typed span { color:var(--t1); }
+  .go { width:38px; height:38px; border-radius:50%; background:var(--ink); color:var(--ink-t); display:flex; align-items:center; justify-content:center; }
+
+  /* NEW: the now-working bar above the tabs (Apple Music mini player, iOS Live Activity) */
+  .now { align-self:stretch; height:54px; border-radius:27px; background:var(--sf); box-shadow:var(--sh); display:flex; align-items:center; gap:10px; padding:0 14px 0 8px; }
+  .faces { display:flex; align-items:flex-end; flex-shrink:0; }
+  .faces .av { width:38px; height:38px; border-radius:50%; background:var(--fill); display:flex; align-items:center; justify-content:center; position:relative; }
+  .faces .av + .av { margin-left:-12px; box-shadow:0 0 0 2.5px var(--sf); width:30px; height:30px; }
+  .faces .av svg { width:32px; height:33px; } .faces .av + .av svg { width:24px; height:25px; }
+  .live { position:absolute; right:-1px; bottom:1px; width:11px; height:11px; border-radius:50%; background:var(--blue); box-shadow:0 0 0 2.5px var(--sf); }
+  .live::after { content:''; position:absolute; inset:-4px; border-radius:50%; border:2px solid var(--blue); opacity:.35; animation:pulse 1.6s ease-out infinite; }
+  @keyframes pulse { from { transform:scale(.6); opacity:.5; } to { transform:scale(1.4); opacity:0; } }
+  .now .x { flex:1; min-width:0; } .now .x b { display:block; font-size:14.5px; font-weight:700; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .now .x span { display:block; font-size:12px; color:var(--t2); font-weight:500; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .now .ic { width:16px; height:16px; color:var(--t3); }
+  .bar2 { position:absolute; left:0; right:0; bottom:0; height:3px; border-radius:0 0 27px 27px; overflow:hidden; }
+
+  /* sheet */
+  .dim { position:absolute; inset:0; background:rgba(17,24,39,.28); z-index:6; }
+  .sheet { position:absolute; left:8px; right:8px; bottom:8px; z-index:7; background:var(--sf); border-radius:36px; padding:10px 16px 26px; box-shadow:0 20px 50px -10px rgba(17,24,39,.35); }
+  .grab { width:38px; height:5px; border-radius:3px; background:var(--line); margin:0 auto 12px; }
+  .sh-t { font-size:20px; font-weight:700; letter-spacing:-.03em; margin:0 4px; } .sh-s { font-size:13px; color:var(--t2); font-weight:500; margin:3px 4px 8px; }
+  .job { display:flex; align-items:center; gap:12px; padding:12px 4px; position:relative; }
+  .job + .job::before { content:''; position:absolute; top:0; left:58px; right:4px; height:1px; background:var(--line); }
+  .job .av { width:46px; height:46px; border-radius:16px; background:var(--fill); display:flex; align-items:center; justify-content:center; flex-shrink:0; position:relative; }
+  .job .av svg { width:38px; height:39px; }
+  .job .x { flex:1; min-width:0; } .job .x b { display:block; font-size:15px; font-weight:700; letter-spacing:-.01em; } .job .x span { display:block; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:2px; }
+  .st { height:26px; padding:0 10px; border-radius:13px; display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; white-space:nowrap; }
+  .st.run { background:var(--blue-t); color:var(--blue); } .st.wait { background:var(--fill); color:var(--t2); } .st.done { background:var(--fill); color:var(--t3); }
+  .st i { width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .shnote { font-size:12.5px; color:var(--t3); font-weight:500; margin:10px 4px 0; line-height:1.5; }
+  .shlab { font-size:12px; font-weight:700; color:var(--t3); margin:14px 4px 0; }
+
+  /* chat screens */
+  .th { display:flex; align-items:center; gap:10px; padding:0 16px 10px; } .th .mid { flex:1; text-align:center; } .th .mid b { display:block; font-size:15.5px; font-weight:700; letter-spacing:-.01em; }
+  .th .mid span { font-size:12px; color:var(--t2); font-weight:500; display:inline-flex; align-items:center; gap:5px; }
+  .chat { padding:4px 14px 0; display:flex; flex-direction:column; gap:8px; }
+  .a, .u { max-width:82%; padding:10px 14px; font-size:15.5px; line-height:1.48; font-weight:500; }
+  .a { align-self:flex-start; background:var(--bub); border-radius:20px 20px 20px 7px; }
+  .u { align-self:flex-end; background:var(--me); border-radius:20px 20px 7px 20px; }
+  .u.q { background:transparent; box-shadow:inset 0 0 0 1.5px color-mix(in srgb, var(--blue) 35%, transparent); color:var(--t1); }
+  .utag { align-self:flex-end; display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--t3); font-weight:600; margin:-3px 4px 0; }
+  .utag .ic { width:13px; height:13px; }
+  .say { display:flex; align-items:flex-start; gap:7px; } .say > svg.ch { width:30px; height:31px; flex-shrink:0; margin-top:2px; }
+  .wait { flex:1; background:var(--sf); border-radius:20px 20px 20px 7px; box-shadow:var(--sh-s); padding:12px 14px; }
+  .wait .row { display:flex; align-items:center; gap:10px; }
+  .wait .mini { width:34px; height:34px; border-radius:12px; background:var(--fill); display:flex; align-items:center; justify-content:center; flex-shrink:0; } .wait .mini svg { width:28px; height:29px; }
+  .wait .row b { display:block; font-size:14.5px; font-weight:700; letter-spacing:-.01em; } .wait .row span { display:block; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:1px; }
+  .wait p { font-size:14.5px; line-height:1.5; font-weight:500; margin-top:10px; }
+  .wait .acts { display:flex; gap:8px; margin-top:10px; } .wait .acts span { font-size:13px; font-weight:600; color:var(--t2); height:30px; padding:0 12px; border-radius:15px; background:var(--fill); display:inline-flex; align-items:center; }
+  .dots { display:inline-flex; gap:4px; margin-left:auto; } .dots i { width:6px; height:6px; border-radius:50%; background:var(--t3); animation:dot 1.2s infinite ease-in-out; } .dots i:nth-child(2) { animation-delay:.15s; } .dots i:nth-child(3) { animation-delay:.3s; }
+  @keyframes dot { 0%,80%,100% { opacity:.25; transform:translateY(0); } 40% { opacity:1; transform:translateY(-2px); } }
+  .steps { flex:1; background:var(--sf); border-radius:20px 20px 20px 7px; box-shadow:var(--sh-s); padding:10px 14px; }
+  .stp { display:flex; align-items:center; gap:10px; font-size:14px; font-weight:500; padding:5px 0; }
+  .ck { width:18px; height:18px; border-radius:50%; background:var(--blue-t); color:var(--blue); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .ck svg { width:10px; height:10px; fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .spin { width:18px; height:18px; border-radius:50%; border:2.2px solid var(--blue-t); border-top-color:var(--blue); animation:spin .9s linear infinite; flex-shrink:0; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .stp.off { color:var(--t3); } .stp.off .o { width:18px; height:18px; border-radius:50%; border:1.8px dashed var(--line); flex-shrink:0; }
+  .wpill { height:22px; padding:0 8px; border-radius:11px; background:var(--fill); font-size:11.5px; font-weight:700; color:var(--t2); display:inline-flex; align-items:center; gap:5px; }
+  .wpill.b { background:var(--blue-t); color:var(--blue); }
+  .wpill i { width:6px; height:6px; border-radius:50%; background:currentColor; }
+
+  /* task list */
+  .tk { display:flex; align-items:center; gap:12px; padding:12px 14px; position:relative; } .tk + .tk::before { content:''; position:absolute; top:0; left:72px; right:14px; height:1px; background:var(--line); }
+  .tk .av { width:44px; height:44px; border-radius:15px; background:var(--fill); display:flex; align-items:center; justify-content:center; flex-shrink:0; position:relative; } .tk .av svg { width:36px; height:37px; }
+  .tk .x { flex:1; min-width:0; } .tk .x b { display:block; font-size:15px; font-weight:700; } .tk .x span { display:block; font-size:12.5px; color:var(--t2); font-weight:500; margin-top:2px; }
+
+  /* old */
+  .old { position:absolute; left:14px; right:14px; bottom:90px; z-index:5; background:#2A2D33; color:#fff; border-radius:16px; padding:12px 14px; font-size:14px; font-weight:500; line-height:1.45; }
+  .x-mark { position:absolute; top:14px; right:14px; z-index:10; height:28px; padding:0 12px; border-radius:14px; background:var(--up); color:#fff; font-size:12.5px; font-weight:700; display:flex; align-items:center; }
+  .cmpbox { display:flex; gap:24px; flex-wrap:wrap; margin-top:20px; }
+  .rule { flex:1; min-width:300px; background:#fff; border-radius:20px; box-shadow:var(--sh-s); padding:18px 20px; }
+  .rule h3 { font-size:15px; font-weight:700; margin-bottom:8px; } .rule p, .rule li { font-size:14px; line-height:1.6; color:#62666D; font-weight:500; } .rule ul { padding-left:18px; } .rule b { color:#111112; }
+  .rule .was { text-decoration:line-through; color:#9BA0A8; }
+</style>
+</head>
+<body><div class="pg"><svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="i-chat" viewBox="0 0 22 22"><path class="f" d="M11 3.500c4.400 0 8 3 8 6.800s-3.600 6.800-8 6.800c-.9 0-1.800-.1-2.600-.4L4.500 18.500l.9-3.400C4 13.900 3 12.200 3 10.300c0-3.800 3.600-6.800 8-6.800z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 22 22"><rect x="3" y="4" width="16" height="14" rx="3.500"/><path d="M7 9l2.600 2L7 13M12.200 13.200h3"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 22 22"><path d="M3.500 15.500 8 10.800l3.300 2.900L17 6.500"/><circle class="f" cx="17.500" cy="6" r="1.600"/></symbol>
+  <symbol id="i-me" viewBox="0 0 22 22"><circle class="f" cx="11" cy="7.600" r="3.300"/><path class="f" d="M4.500 18.200a6.500 6.500 0 0 1 13 0z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 22 22"><path d="M11 17.500V5M5.500 10.500 11 5l5.500 5.500"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 22 22"><path d="M8.500 5 14.500 11l-6 6"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 22 22"><path d="M6 13.500 11 8.500l5 5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 22 22"><path d="M13.500 5 7.500 11l6 6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 22 22"><circle cx="11" cy="11" r="7.500"/><path d="M11 7v4.300l2.800 1.700"/></symbol>
+  <symbol id="i-check" viewBox="0 0 12 12"><path d="M2.500 6.200 5 8.600l4.500-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 22 22"><path d="M11 5v12M5 11h12"/></symbol>
+</defs></svg>
+
+<div class="eyebrow">에이전트 흐름 · 시안 · 2026-12-04</div>
+<h1>거절하지 않고, 차례대로</h1>
+<p class="lede">작업 공간에서는 에이전트가 <b>한 번에 하나씩</b> 일해요. 허브 메모리 때문에 이 규칙은 그대로 두고, <b>"나중에 다시 해 주세요" 같은 거절을 없애요</b>. 보낸 말은 항상 받아서 화면에 남기고, 앞 일이 끝나면 저절로 시작해요. 지금 누가 무슨 일을 하는지는 <b>탭 위의 막대 하나</b>로 어디서든 보여요. 참고한 화면은 Apple Music 탭 위 미니 플레이어, iOS 실시간 현황, 카카오T 배차 현황이에요. 디자인 시스템은 Companion이에요. 숫자와 이름은 모두 예시예요.</p>
+
+<h2>1. 어디서든 보이는 "지금 하는 일"</h2>
+<p class="lede">일이 하나라도 돌거나 기다리는 동안에만 탭 위에 막대가 떠요. 막대에는 캐릭터, 하는 일, 몇 분째인지, 다음 차례가 나와요. 누르면 목록이 열리고, 목록에서 그 일로 바로 가요. 아무 일도 없으면 막대는 사라져요.</p>
+<div class="phones">
+
+<div class="pcol"><div class="pname">주식 탭 <span>일하는 중일 때</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>9:12</span></div><div class="cnt">
+<div class="top"><span class="ttl">주식</span><span class="seg"><span class="on">원</span><span>$</span></span></div>
+<div class="hero"><div class="k">내 주식 평가금액</div><div class="v">₩16,420,000</div><div class="sub">$12,430 · 1달러 1,321원</div></div>
+<div class="two"><div><div class="k">총 손익</div><div class="n up">+₩1,230,000</div></div><div><div class="k">오늘</div><div class="n dn">−₩33,000</div></div></div>
+<div class="chart"><svg viewBox="0 0 300 92"><path class="ln" d="M2 70 L24 66 46 68 68 58 90 61 112 52 134 55 156 46 178 49 200 38 222 42 244 32 266 35 288 22 300 24"/></svg></div>
+</div>
+<div class="dock">
+  <div class="now"><div class="faces"><span class="av"><svg class="ch" data-kind="acorn" data-face="work"></svg><i class="live"></i></span><span class="av"><svg class="ch" data-face="sleep"></svg></span></div>
+    <div class="x"><b>golf-ai README 다듬는 중</b><span>도토리 · 3분째 · 다음 차례 NVDA 묻기</span></div><svg class="ic" viewBox="0 0 22 22"><use href="#i-cup"/></svg></div>
+  <div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a><svg><use href="#i-term"/></svg></a><a class="on"><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div>
+</div><div class="hi"></div></div></div>
+<p class="pcap"><b>탭 위 막대 하나.</b> 큰 캐릭터는 지금 일하는 에이전트(파란 점이 뛰어요), 겹친 작은 캐릭터는 기다리는 일이에요. 작업, 주식, 나 탭 모두 같은 자리에 같은 모양으로 떠요. 홈에서는 이미 있는 "하는 중" 한 줄이 같은 역할을 하고, 누르면 같은 목록이 열려요.</p></div>
+
+<div class="pcol"><div class="pname">막대를 누르면 <span>지금 하는 일</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>9:12</span></div><div class="cnt">
+<div class="top"><span class="ttl">주식</span><span class="seg"><span class="on">원</span><span>$</span></span></div>
+<div class="hero"><div class="k">내 주식 평가금액</div><div class="v">₩16,420,000</div></div>
+</div>
+<div class="dim"></div>
+<div class="sheet"><div class="grab"></div>
+  <div class="sh-t">지금 하는 일</div><div class="sh-s">작업 공간은 한 번에 하나씩, 끝나면 다음 일을 바로 시작해요</div>
+  <div class="job"><span class="av"><svg class="ch" data-kind="acorn" data-face="work"></svg></span><div class="x"><b>golf-ai README 다듬기</b><span>도토리 · 작업 공간 · 3분째</span></div><span class="st run"><i></i>하는 중</span></div>
+  <div class="job"><span class="av"><svg class="ch" data-face="sleep"></svg></span><div class="x"><b>NVDA · 왜 떨어졌어?</b><span>자비스 · 주식 묻기</span></div><span class="st wait">다음 차례</span></div>
+  <div class="shlab">기기</div>
+  <div class="job"><span class="av"><svg class="ch" data-kind="bean" data-face="work"></svg></span><div class="x"><b>렌더 3장 만들기</b><span>콩 · GPU 서버 · 12분째</span></div><span class="st run"><i></i>하는 중</span></div>
+  <div class="shlab">방금 끝남</div>
+  <div class="job"><span class="av"><svg class="ch" data-face="smile"></svg></span><div class="x"><b>PLTR · 관련 뉴스</b><span>자비스 · 8분 전</span></div><span class="st done">끝남</span></div>
+</div>
+<div class="hi"></div></div></div>
+<p class="pcap"><b>줄을 누르면 그 일로 바로 가요.</b> 작업 공간의 일은 "하는 중" 하나와 "다음 차례"가 순서대로 보여요. 다른 기기는 각자 따로 돌아서 기다리지 않아요. 끝난 일은 30분 동안만 남아요.</p></div>
+</div>
+
+<h2>2. 묻기: 보내면 항상 받아요</h2>
+<p class="lede">다른 일이 돌고 있어도 질문은 바로 내 말풍선으로 남아요. 말풍선 아래에서 자비스가 기다리는 이유를 한 줄로 말해 주고, 순서가 오면 <b>저절로 시작</b>해요. 답을 만드는 중에 이어서 보낸 말도 거절하지 않고, 답이 끝나면 이어서 물어봐요.</p>
+<div class="phones">
+
+<div class="pcol"><div class="pname">묻기 <span>앞 일이 도는 중</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>9:12</span></div>
+<div class="th"><span class="rb"><svg class="ic"><use href="#i-back"/></svg></span><div class="mid"><b>NVDA 묻기</b><span><span class="wpill">다음 차례</span></span></div><span class="gap"></span></div>
+<div class="chat">
+<div class="u">왜 떨어졌어?</div>
+<div class="say"><svg class="ch" data-face="sleep"></svg>
+  <div class="wait">
+    <div class="row"><span class="mini"><svg class="ch" data-kind="acorn" data-face="work"></svg></span><div><b>도토리가 golf-ai를 하고 있어요</b><span>작업 공간 · 3분째</span></div><span class="dots"><i></i><i></i><i></i></span></div>
+    <p>끝나면 바로 찾아볼게요. 다시 보내지 않아도 돼요.</p>
+    <div class="acts"><span>질문 취소</span></div>
+  </div>
+</div>
+</div>
+<div class="dock"><div class="cmp"><span>NVDA에 대해 더 묻기</span><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div></div><div class="hi"></div></div></div>
+<p class="pcap"><b>"나중에 다시"가 아니라 "끝나면 바로".</b> 누가 무슨 일을 해서 기다리는지 캐릭터와 함께 보여 줘요. 위 제목 아래에는 "다음 차례"가 붙어요. 사용자는 아무것도 다시 누를 필요가 없어요.</p></div>
+
+<div class="pcol"><div class="pname">묻기 <span>차례가 와서 시작</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>9:15</span></div>
+<div class="th"><span class="rb"><svg class="ic"><use href="#i-back"/></svg></span><div class="mid"><b>NVDA 묻기</b><span><span class="wpill b"><i></i>찾는 중</span></span></div><span class="gap"></span></div>
+<div class="chat">
+<div class="u">왜 떨어졌어?</div>
+<div class="say"><svg class="ch" data-face="work"></svg>
+  <div class="steps">
+    <div class="stp"><span class="ck"><svg viewBox="0 0 12 12"><use href="#i-check"/></svg></span>토스 시세 확인</div>
+    <div class="stp"><span class="spin"></span>관련 뉴스 읽는 중</div>
+    <div class="stp off"><span class="o"></span>정리하기</div>
+  </div>
+</div>
+<div class="u q">AMD도 같이 봐줘</div>
+<div class="utag"><svg class="ic" viewBox="0 0 22 22"><use href="#i-clock"/></svg>이 답이 끝나면 이어서 물어볼게요</div>
+</div>
+<div class="dock"><div class="cmp"><span>NVDA에 대해 더 묻기</span><div class="go"><svg class="ic"><use href="#i-up"/></svg></div></div></div><div class="hi"></div></div></div>
+<p class="pcap"><b>기다리던 질문은 저절로 시작돼요.</b> 진행 단계가 바로 이어져요. 답을 만드는 중에 보낸 말은 테두리만 있는 말풍선으로 남고, 답이 끝나면 꽉 찬 말풍선으로 바뀌면서 이어서 물어봐요. 지금 나오는 "이미 하고 있는 일이 있어요"는 없어져요.</p></div>
+
+<div class="pcol"><div class="pname">작업 탭 <span>새 작업도 같은 방식</span></div><div class="ph"><div class="scr"><div class="isl"></div><div class="sb"><span>9:12</span></div><div class="cnt">
+<div class="top"><span class="ttl">작업</span><span class="rb"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+<div class="lab">진행 중</div>
+<div class="card">
+  <div class="tk"><span class="av"><svg class="ch" data-kind="acorn" data-face="work"></svg><i class="live"></i></span><div class="x"><b>golf-ai README 다듬기</b><span>작업 공간 · 3분째</span></div><span class="st run"><i></i>하는 중</span></div>
+  <div class="tk"><span class="av"><svg class="ch" data-kind="acorn" data-face="sleep"></svg></span><div class="x"><b>cloud-claude 테스트 고치기</b><span>작업 공간 · 앞 일 끝나면 시작</span></div><span class="st wait">다음 차례</span></div>
+</div>
+<div class="lab">기다리는 일은 열어서 취소할 수 있어요</div>
+</div>
+<div class="dock">
+  <div class="now"><div class="faces"><span class="av"><svg class="ch" data-kind="acorn" data-face="work"></svg><i class="live"></i></span><span class="av"><svg class="ch" data-kind="acorn" data-face="sleep"></svg></span></div>
+    <div class="x"><b>golf-ai README 다듬는 중</b><span>도토리 · 3분째 · 다음 1개</span></div><svg class="ic" viewBox="0 0 22 22"><use href="#i-cup"/></svg></div>
+  <div class="tabs"><a><svg><use href="#i-chat"/></svg></a><a class="on"><svg><use href="#i-term"/></svg></a><a><svg><use href="#i-chart"/></svg></a><a><svg><use href="#i-me"/></svg></a></div>
+</div><div class="hi"></div></div></div>
+<p class="pcap"><b>새 작업도 거절하지 않아요.</b> 맡기기를 누르면 목록에 "다음 차례"로 바로 들어가요. 지금 나오는 "작업 공간에서 다른 작업이 돌고 있어요"는 없어져요.</p></div>
+</div>
+
+<h2>3. 바뀌는 것 정리</h2>
+<div class="cmpbox">
+  <div class="rule"><h3>없어지는 문구</h3><ul>
+    <li class="was">작업 공간에서 다른 일을 하고 있어요. 끝나면 다시 물어봐 주세요.</li>
+    <li class="was">이미 하고 있는 일이 있어요. 끝나면 다시 말해 주세요.</li>
+    <li class="was">작업 공간에서 다른 작업이 돌고 있어요. 끝나면 다시 맡겨 주세요.</li></ul></div>
+  <div class="rule"><h3>대신 이렇게</h3><ul>
+    <li><b>허브가 차례를 관리해요.</b> 보낸 일은 받아 두고, 앞 일이 끝나면 다음 일을 시작해요. 동시에 도는 건 여전히 하나라서 메모리는 그대로예요.</li>
+    <li><b>탭 위 막대와 "지금 하는 일" 목록</b>으로 누가 무엇을 하는지 어디서든 보여요.</li>
+    <li><b>지운 +가 다시 보이는 문제:</b> 앱이 화면에 다시 나올 때마다 새 버전을 확인해서 바로 바꿔요. 옛 화면이 남지 않아요.</li></ul></div>
+</div>
+
+</div><script>
+  var COL = 'butter';
+  var KINDS = {
+    sprout: { body:'M60 22c28 0 46 19 46 47 0 25-19 41-46 41S14 94 14 69c0-28 18-47 46-47z', st:null, face:[0,0], vb:'0 0 120 124' },
+    acorn: { body:'M60 30c27 0 44 20 44 46 0 24-18 36-44 36S16 100 16 76c0-26 17-46 44-46z', st:['#FFF1DC','#F2C68E','#C98A4B'], face:[0,8], vb:'0 0 120 124' },
+    bean: { body:'M60 18c26 0 42 22 42 52 0 27-17 42-42 42S18 97 18 70c0-30 16-52 42-52z', st:['#F3ECFF','#C3AEFF','#7F63D9'], face:[0,0], vb:'0 0 120 124' }
+  };
+  var BUTTER = ['#FFF4C7','#FFD961','#EDA428'];
+  var FACES = {
+    smile:'<ellipse cx="47" cy="66" rx="5.2" ry="7.4" fill="#17181B"/><ellipse cx="73" cy="66" rx="5.2" ry="7.4" fill="#17181B"/><circle cx="49" cy="62.5" r="2" fill="#fff"/><circle cx="75" cy="62.5" r="2" fill="#fff"/><ellipse cx="36" cy="79" rx="6" ry="3.6" fill="#FF6B6B" opacity=".32"/><ellipse cx="84" cy="79" rx="6" ry="3.6" fill="#FF6B6B" opacity=".32"/><path d="M55 79q5 5 10 0" fill="none" stroke="#17181B" stroke-width="2.6" stroke-linecap="round"/>',
+    work:'<ellipse cx="50" cy="69" rx="5.2" ry="7" fill="#17181B"/><ellipse cx="76" cy="69" rx="5.2" ry="7" fill="#17181B"/><circle cx="51.5" cy="66" r="1.9" fill="#fff"/><circle cx="77.5" cy="66" r="1.9" fill="#fff"/><ellipse cx="38" cy="81" rx="6" ry="3.4" fill="#FF6B6B" opacity=".28"/><ellipse cx="88" cy="81" rx="6" ry="3.4" fill="#FF6B6B" opacity=".28"/><path d="M59 82h8" fill="none" stroke="#17181B" stroke-width="2.6" stroke-linecap="round"/>',
+    sleep:'<path d="M42 67q5 4.5 10 0M68 67q5 4.5 10 0" fill="none" stroke="#17181B" stroke-width="2.6" stroke-linecap="round"/><ellipse cx="36" cy="78" rx="6" ry="3.6" fill="#FF6B6B" opacity=".28"/><ellipse cx="84" cy="78" rx="6" ry="3.6" fill="#FF6B6B" opacity=".28"/><ellipse cx="60" cy="80" rx="2.6" ry="2" fill="#17181B"/>'
+  };
+  var n = 0;
+  function draw(s) {
+    var kind = s.dataset.kind || 'sprout', f = s.dataset.face || 'smile', k = KINDS[kind], c = k.st || BUTTER, id = 'c' + (n++);
+    s.setAttribute('viewBox', k.vb);
+    var h = '<defs><radialGradient id="' + id + 'g" cx="36%" cy="28%" r="82%"><stop offset="0" stop-color="' + c[0] + '"/><stop offset=".5" stop-color="' + c[1] + '"/><stop offset="1" stop-color="' + c[2] + '"/></radialGradient>'
+      + '<radialGradient id="' + id + 'k" cx="40%" cy="20%" r="82%"><stop offset="0" stop-color="#D9A877"/><stop offset=".5" stop-color="#9A6A3F"/><stop offset="1" stop-color="#5E3A1E"/></radialGradient>'
+      + '<radialGradient id="' + id + 'l" cx="35%" cy="30%" r="82%"><stop offset="0" stop-color="#F4FBFF"/><stop offset=".5" stop-color="#A9DCF2"/><stop offset="1" stop-color="#4E9CC2"/></radialGradient>'
+      + '<filter id="' + id + 's" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4"/></filter><clipPath id="' + id + 'c"><path d="' + k.body + '"/></clipPath></defs>';
+    if (kind === 'sprout') h += '<path d="M57 25c-4-10 2-18 13-19 1 10-4 17-11 20z" fill="url(#' + id + 'g)"/>';
+    h += '<path d="' + k.body + '" fill="url(#' + id + 'g)"/><g clip-path="url(#' + id + 'c)"><ellipse cx="62" cy="108" rx="44" ry="16" fill="#000" opacity=".10" filter="url(#' + id + 's)"/><ellipse cx="40" cy="43" rx="16" ry="9" fill="#fff" opacity=".6" transform="rotate(-30 40 43)" filter="url(#' + id + 's)"/></g>';
+    h += '<g transform="translate(' + k.face[0] + ' ' + k.face[1] + ')">' + FACES[f] + '</g>';
+    if (kind === 'acorn') h += '<path d="M60 18c0-7 3-11 8-13" fill="none" stroke="#5E3A1E" stroke-width="4" stroke-linecap="round"/><path d="M13 56c0-24 21-40 47-40s47 16 47 40c0 5-3 7-8 7H21c-5 0-8-2-8-7z" fill="url(#' + id + 'k)"/><path d="M24 50q8-9 16 0M40 50q8-9 16 0M56 50q8-9 16 0M72 50q8-9 16 0M32 38q8-9 16 0M48 38q8-9 16 0M64 38q8-9 16 0" fill="none" stroke="#4A2C14" stroke-width="1.6" opacity=".35" stroke-linecap="round"/>';
+    if (kind === 'bean') h += '<path d="M19 42q41-16 82 0" fill="none" stroke="#2E3440" stroke-width="7" stroke-linecap="round"/><circle cx="45" cy="37" r="11" fill="#2E3440"/><circle cx="75" cy="37" r="11" fill="#2E3440"/><circle cx="45" cy="37" r="7.8" fill="url(#' + id + 'l)"/><circle cx="75" cy="37" r="7.8" fill="url(#' + id + 'l)"/>';
+    s.innerHTML = h;
+  }
+  document.querySelectorAll('svg.ch').forEach(draw);
+</script></body></html>
