@@ -86,15 +86,15 @@ export async function listRepos({ token, fetch = globalThis.fetch }) {
     .map((r) => ({ fullName: r.full_name, name: r.name }));
 }
 
-/** The hub has room for one task agy at a time (1 GB): a second workspace turn waits. A workspace task
-    is one with a repo; `session.id` null = a task about to be created. A task still being prepared
-    (`starting`) holds the workspace too, and refuses its own turns until its clone exists (`baseSha`). */
+/** The hub has room for one workspace agy at a time (1 GB). Only a running turn holds the slot (0.18.0:
+    work sent meanwhile waits on its session's `pending`, started by worker.drain). A workspace task still
+    without its clone (`repo`, no `baseSha`) cannot take a turn yet. `session.id` null = not created yet. */
 export function workspaceBusy(sessions, session) {
   // Workspace work: a coding task (repo) or a stock ask (0.17.0), both agy on the same small hub.
   const ws = (s) => Boolean(s?.repo) || s?.kind === 'stock';
   if (!ws(session)) return false;
   if (session.repo && session.id && !session.baseSha) return true;
-  return sessions.some((s) => ws(s) && s.id !== session.id && (s.status === 'running' || s.status === 'starting'));
+  return sessions.some((s) => ws(s) && s.id !== session.id && s.status === 'running');
 }
 
 export const PREP_TEXT = {

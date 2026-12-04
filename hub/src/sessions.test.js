@@ -199,3 +199,13 @@ test('a stock ask keeps its kind; the app list leaves it out unless asked', () =
   assert.deepEqual(listedSessions(store.list(), 'stock').map((s) => s.id), [k.id]);
   assert.equal(store.list().length, 2); // the busy rule still sees both
 });
+
+test('pending, pendingAt and turnEndedAt start null and round-trip (0.18.0)', () => {
+  const s = store.create({ deviceId: 'hub', title: 't', provider: 'gemini' });
+  assert.equal(s.pending, null);
+  assert.equal(s.pendingAt, null);
+  assert.equal(s.turnEndedAt, null);
+  const u = store.update(s.id, { pending: 'a', pendingAt: 5, turnEndedAt: 9 });
+  assert.deepEqual([u.pending, u.pendingAt, u.turnEndedAt], ['a', 5, 9]);
+  assert.equal(store.update(s.id, { pending: null }).pending, null);
+});

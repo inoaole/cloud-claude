@@ -88,6 +88,10 @@ export function openDb(file) {
   addColumn(db, 'agent_sessions', 'diff', 'TEXT');
   addColumn(db, 'agent_sessions', 'repo', 'TEXT'); // 0.15.0: owner/name of a hub-workspace task
   addColumn(db, 'agent_sessions', 'kind', "TEXT NOT NULL DEFAULT 'agent'"); // 0.17.0: 'stock' = an ask about a stock
+  // 0.18.0: what was sent while the slot was taken (started when it frees), and when the last turn ended.
+  addColumn(db, 'agent_sessions', 'pending', 'TEXT');
+  addColumn(db, 'agent_sessions', 'pending_at', 'INTEGER');
+  addColumn(db, 'agent_sessions', 'turn_ended_at', 'INTEGER');
   return db;
 }
 
