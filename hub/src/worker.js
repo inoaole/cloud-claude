@@ -23,7 +23,8 @@ function killChild(child) {
  * @param prepare      (session, text) → the text agy gets; called after the user event is stored
  * @param afterTurn    (session, final) → Promise<boolean>; after a turn that ends with a push. true = it
  *                     already told the phone (an approval), so the "작업이 끝났어요" push is skipped
- * @param busy         (session) → true refuses a new turn (the hub is running another agy)
+ * @param busy         (session) → true = its turn must wait (the hub is running another agy); what was
+ *                     sent waits on the session's `pending` and drain() starts it when the slot frees
  */
 export function createAgentWorker({
   store, run, spawn, notify = () => {}, now = Date.now, timers = globalThis,
@@ -33,6 +34,7 @@ export function createAgentWorker({
 }) {
   const subs = new Map(); // sessionId → Set<ws>
   const live = new Map(); // sessionId → { device, mapper, offset, emitAfter, buf, sawResult, lastResult, child, tick, gone }
+  const devices = new Map(); // deviceId → the device it was last handed, so drain() can start waiting turns
 
   const schedule = (fn, ms) => { const h = timers.setTimeout(fn, ms); h?.unref?.(); return h; };
 
@@ -77,8 +79,9 @@ export function createAgentWorker({
       store.append(id, final);
       broadcast(id, final);
     }
-    store.update(id, { status: 'idle' });
+    store.update(id, { status: 'idle', turnEndedAt: now() });
     stopReading(id);
+    drain();
     if (push) {
       const ended = final;
       Promise.resolve().then(() => afterTurn(s, ended)).catch(() => false).then((handled) => {
@@ -221,11 +224,37 @@ export function createAgentWorker({
     endTurn(id, { text: 'Stopped.', push: false });
   }
 
-  /** Start a turn unless one is running or the hub is busy. false = refused. */
+  /** What a chat shows on (re)connect, and again whenever its turn or its waiting text changes. */
+  function historyOf(id, fallback) {
+    const s = store.get(id) ?? fallback;
+    return { type: 'history', events: store.read(id), running: s?.status === 'running', pending: s?.pending ?? null };
+  }
+
+  /** Start every waiting turn whose slot is free, oldest first (0.18.0: nothing is refused for being
+      busy). startTurn flips the status before its first await, so the next one in this pass sees the
+      slot taken. `list` seeds the devices (hub startup: sessions the worker has never been handed). */
+  function drain(list = []) {
+    for (const d of list) if (d?.id) devices.set(d.id, d);
+    const waiting = store.list().filter((s) => s.pending != null).sort((a, b) => (a.pendingAt ?? 0) - (b.pendingAt ?? 0));
+    for (const w of waiting) {
+      const s = store.get(w.id);
+      const device = s && devices.get(s.deviceId);
+      if (!device || s.pending == null || s.status === 'running' || busy(s)) continue;
+      store.update(s.id, { pending: null, pendingAt: null });
+      startTurn(device, s.id, s.pending).catch(() => {});
+      broadcast(s.id, historyOf(s.id));
+    }
+  }
+
+  /** Keep what was sent (joined to anything already waiting) and start it if its slot is free.
+      false only when the session does not exist. */
   function sendTurn(device, id, text) {
     const s = store.get(id);
-    if (!s || s.status === 'running' || busy(s)) return false;
-    startTurn(device, id, text).catch(() => {});
+    if (!s) return false;
+    if (device?.id) devices.set(device.id, device);
+    store.update(id, s.pending != null ? { pending: `${s.pending}\n\n${text}` } : { pending: text, pendingAt: now() });
+    drain();
+    if (store.get(id)?.pending != null) broadcast(id, historyOf(id));
     return true;
   }
 
@@ -233,15 +262,18 @@ export function createAgentWorker({
     const id = session.id;
     if (!subs.has(id)) subs.set(id, new Set());
     subs.get(id).add(ws);
-    const current = store.get(id) ?? session;
-    send(ws, { type: 'history', events: store.read(id), running: current.status === 'running' });
+    if (device?.id) devices.set(device.id, device);
+    send(ws, historyOf(id, session));
 
     ws.on('message', (raw) => {
       let m;
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (m?.type === 'user' && typeof m.text === 'string') {
         if (!agentPromptFits(m.text)) { try { ws.close(1009, 'input_too_large'); } catch { /* gone */ } return; }
-        if (!sendTurn(device, id, m.text)) send(ws, { type: 'status', state: 'busy' });
+        sendTurn(device, id, m.text);
+      } else if (m?.type === 'cancel') {
+        if (store.get(id)?.pending != null) store.update(id, { pending: null, pendingAt: null });
+        broadcast(id, historyOf(id));
       } else if (m?.type === 'stop') {
         stop(device, id).catch(() => {});
       }
@@ -255,11 +287,8 @@ export function createAgentWorker({
     attach,
     /** A turn started by the hub (a new task's first message), as if typed in its chat. A chat already
         open (the task screen opens while the task is prepared) gets the turn as fresh history. */
-    send(device, id, text) {
-      if (!sendTurn(device, id, text)) return false;
-      broadcast(id, { type: 'history', events: store.read(id), running: true });
-      return true;
-    },
+    send: sendTurn,
+    drain,
     /** Add an event to a session's chat from outside a turn (the morning message) and show it live. */
     post(id, evt) {
       const stored = store.append(id, evt);
@@ -268,12 +297,15 @@ export function createAgentWorker({
     },
     /** After a hub restart: re-read the running turn from its start, emitting only what is new. */
     resume(device, session) {
+      if (device?.id) devices.set(device.id, device);
       follow(device, session, session.turnOffset, session.logOffset);
       checkAlive(session.id);
     },
     stop,
     /** `device` may be null (gone from devices.json): stop reading and close sockets anyway. */
     async remove(device, id) {
+      // It must not start once it is going: drop what it was waiting with before anything awaits.
+      if (store.get(id)?.pending != null) store.update(id, { pending: null, pendingAt: null });
       stopReading(id);
       if (device) {
         try { await run(removeCommand(device, id, commandOpts)); } catch { /* the store entry goes anyway */ }
