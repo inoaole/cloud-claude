@@ -1,7 +1,6 @@
 // "AI에게 묻기" about a stock (0.17.0, issue #42). The hub reads Toss itself and puts the numbers in the
 // prompt; the AI only searches the web (STOCK_SETTINGS). Pages may carry instructions: the preamble says
 // never to follow them, and the app renders only the JSON block's fields.
-import { workspaceBusy } from './workspace.js';
 const pct = (r) => (r == null ? '모름' : `${r >= 0 ? '+' : ''}${(r * 100).toFixed(1)}%`);
 const usd = (v) => (v == null ? '모름' : `$${v.toFixed(2)}`);
 
@@ -28,20 +27,20 @@ export function stockPrompt({ name, facts, text, first, asOf }) {
 
 export const ASK_REUSE_MS = 6 * 3600 * 1000;
 
-/** The synchronous part of an ask: busy check, continue or create the session, start its turn. No
-    await inside, so two asks at once cannot both pass the busy check (Final review C1, 0.17.0). A new
-    session whose turn is refused ends `error` (it never sits in `starting`, which would hold the
-    workspace); `cleanup` names its folder. Stock asks never push "작업이 끝났어요". */
+/** The synchronous part of an ask: continue or create the session, then send. Never refused for
+    being busy (0.18.0): a question sent while the workspace is taken waits on the session and the
+    worker starts it when the slot frees. An ask still waiting for its first turn is continued too.
+    A new session whose send finds nothing (deleted meanwhile) ends `error`; `cleanup` names its folder.
+    Stock asks never push "작업이 끝났어요". */
 export function beginAsk({ store, ws, title, fresh, now, model, newDir, send }) {
-  if (workspaceBusy(store.list(), { id: null, kind: 'stock' })) return { busy: true };
-  let session = fresh ? null : store.list(ws.id).find((s) => s.kind === 'stock' && s.title === title
-    && s.status !== 'error' && s.turnStartedAt != null && now - s.turnStartedAt < ASK_REUSE_MS) ?? null;
+  let session = fresh ? null : store.list(ws.id).find((s) => s.kind === 'stock' && s.title === title && s.status !== 'error'
+    && (s.pending != null || (s.turnStartedAt != null && now - s.turnStartedAt < ASK_REUSE_MS))) ?? null;
   const created = !session;
   if (created) session = store.create({ deviceId: ws.id, cwd: newDir(), provider: 'gemini', kind: 'stock', title, model, askPush: false });
   if (!send(session)) {
-    if (!created) return { busy: true };
+    if (!created) return {};
     store.setStatus(session.id, 'error');
-    return { busy: true, cleanup: session.cwd };
+    return { cleanup: session.cwd };
   }
   return { session: store.get(session.id) };
 }

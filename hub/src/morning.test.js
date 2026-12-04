@@ -9,7 +9,7 @@ const KST = (iso) => Date.parse(`${iso}+09:00`);
 const FACTS = { date: '2026-12-04', tasks: [{ title: 'fix login', ok: true }], stocks: { state: 'ready', triggered: [] }, yesterday: { commitCount: 0, sessions: 0 }, offline: [] };
 const QUIET = { ...FACTS, tasks: [], stocks: { state: 'pending', triggered: [] } };
 
-function setup({ facts = FACTS, left = 0.8, gemini = async () => '좋은 아침이에요. 밤사이 작업 하나가 끝났어요.', busy = false, map = new Map() } = {}) {
+function setup({ facts = FACTS, left = 0.8, gemini = async () => '좋은 아침이에요. 밤사이 작업 하나가 끝났어요.', busy = false, map = new Map(), onIdle } = {}) {
   let now = KST('2026-12-04T09:10:00');
   const calls = { gemini: 0, posts: [], pushes: [] };
   const morning = createMorning({
@@ -23,6 +23,7 @@ function setup({ facts = FACTS, left = 0.8, gemini = async () => '좋은 아침�
     name: () => '모모',
     tz: 'Asia/Seoul',
     now: () => now,
+    onIdle,
   });
   return { morning, calls, map, at: (iso) => { now = KST(iso); } };
 }
@@ -182,4 +183,14 @@ test('running() is false again after a failure', async () => {
   const h = setup({ gemini: async () => { throw new Error('x'); } });
   await h.morning.maybeRun('tick');
   assert.equal(h.morning.running(), false);
+});
+
+test('Final: when the run is over (not running any more) onIdle is told, also when nothing changed or it failed', async () => {
+  for (const opts of [{}, { facts: QUIET, map: new Map([['morningAt', '1']]) }, { gemini: async () => { throw new Error('x'); } }]) {
+    const seen = [];
+    let h;
+    h = setup({ ...opts, onIdle: () => seen.push(h.morning.running()) });
+    await h.morning.maybeRun('briefing');
+    assert.deepEqual(seen, [false]);
+  }
 });

@@ -40,25 +40,31 @@ function askHarness(send = () => true) {
   return { store, go };
 }
 
-test('Final: two asks at once give one ask and one busy, with nothing left starting', () => {
+test('two asks at once give two asks, both accepted: the second waits on the hub, never busy (0.18.0)', () => {
   const sent = [];
-  const h = askHarness((s) => { sent.push(s.id); h.store.setStatus(s.id, 'running'); return true; });
+  const h = askHarness((s) => { sent.push(s.id); return true; });
   const a = h.go();
   const b = h.go({ title: '종목 찾기' });
-  assert.ok(a.session);
-  assert.equal(b.busy, true);
-  assert.equal(sent.length, 1);
-  assert.deepEqual(h.store.list().map((s) => s.status), ['running']);
+  assert.ok(a.session && b.session);
+  assert.ok(!('busy' in a) && !('busy' in b));
+  assert.equal(sent.length, 2);
 });
 
-test('Final: a refused send never leaves a new ask starting; a stock ask asks for no push', () => {
+test('a send that finds no session (deleted meanwhile) ends a new ask as error and names its folder; no push', () => {
   const h = askHarness(() => false);
   const r = h.go();
-  assert.equal(r.busy, true);
+  assert.ok(!('busy' in r));
+  assert.equal(r.session, undefined);
   const [s] = h.store.list();
   assert.equal(s.status, 'error');
   assert.equal(s.askPush, false);
-  assert.equal(r.cleanup, s.cwd); // the folder to remove
+  assert.equal(r.cleanup, s.cwd);
+});
+
+test('a second question to an ask still waiting for its first turn joins that ask', () => {
+  const h = askHarness((s) => { h.store.update(s.id, { pending: 'waiting', pendingAt: 1000 }); return true; });
+  const a = h.go();
+  assert.equal(h.go({ now: 2000 }).session.id, a.session.id);
 });
 
 test('an ask in the last 6 hours is continued; fresh or older starts another', () => {

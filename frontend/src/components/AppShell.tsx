@@ -1,5 +1,6 @@
 import { type ReactNode, useRef } from 'react';
 import { usePinToVisualViewport } from '../lib/viewport';
+import { NowBar } from './NowBar';
 import { TabBar } from './TabBar';
 import styles from './AppShell.module.css';
 
@@ -15,6 +16,8 @@ export function AppShell({ children, dock, fill = false }: { children: ReactNode
       <main className={styles.content}>{children}</main>
       <div className={styles.dock}>
         {dock}
+        {/* 지금 하는 일 (0.18.0): on the tab screens; home has its doing line instead. */}
+        {!fill && <NowBar />}
         <TabBar />
       </div>
     </div>

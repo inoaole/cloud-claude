@@ -20,6 +20,7 @@ import { createRelayLimiter } from './relay-limits.js';
 import { createPtySessionManager } from './pty-session.js';
 import { createPtyBridge, createShutdownHandler, jsonErrorHandler } from './server-lifecycle.js';
 import { createSessionStore, listedSessions } from './sessions.js';
+import { nowJobs } from './now.js';
 import { createAgentWorker } from './worker.js';
 import { createPusher, vapidSender } from './push.js';
 import { createMe, ensureHomeSession } from './me.js';
@@ -52,10 +53,11 @@ const me = createMe(db);
 for (const s of store.list()) {
   if (s.provider !== 'gemini' && ['starting', 'running', 'idle'].includes(s.status)) store.setStatus(s.id, 'exited');
   // A workspace task whose preparation the restart cut off would hold the workspace forever.
-  // A stock ask cut off before its turn started would hold the workspace forever (0.17.0, C1).
-  if (s.kind === 'stock' && s.status === 'starting') store.setStatus(s.id, 'error');
+  // A stock ask cut off before its turn started: an error, unless its question is waiting (0.18.0:
+  // drain starts it below).
+  if (s.kind === 'stock' && s.status === 'starting' && s.pending == null) store.setStatus(s.id, 'error');
   if (s.repo && !s.baseSha && s.status === 'starting') {
-    store.setStatus(s.id, 'error');
+    store.update(s.id, { status: 'error', pending: null, pendingAt: null });
     store.append(s.id, { type: 'note', text: '허브가 다시 시작돼서 준비가 멈췄어요. 이 작업을 지우고 다시 맡겨 주세요.', at: Date.now() });
   }
 }
@@ -191,6 +193,8 @@ const morning = createMorning({
   },
   // The fast home model: the morning call is short, so it barely overlaps a home turn (one agy at a time).
   runGemini: (prompt, input) => runGemini(prompt, input, undefined, null, config.homeModel),
+  // When the run is over, a home message sent meanwhile starts (0.18.0).
+  onIdle: () => worker.drain(),
   usage: () => agyUsage(),
   post: (evt) => { const id = me.get().homeSessionId; if (id && store.get(id)) worker.post(id, evt); },
   push: (p) => pusher.notify(p),
@@ -323,6 +327,12 @@ app.post('/note', requireAuth, (req, res) => {
 });
 
 // ── Agent sessions (Device plane, v0.6) ───────────────────────────────────────
+// 지금 하는 일 (0.18.0): running, waiting and just-finished work, for the bar above the tabs.
+app.get('/api/now', requireAuth, async (_req, res) => {
+  const devices = await loadDevices(config.devicesFile).catch(() => []);
+  res.json({ jobs: nowJobs({ sessions: store.list(), devices, homeId: me.get().homeSessionId ?? null, now: Date.now() }) });
+});
+
 app.get('/sessions', requireAuth, (req, res) => {
   res.json({ sessions: listedSessions(store.list(req.query.device), req.query.kind) });
 });
@@ -384,14 +394,11 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
   if (!config.githubToken) return res.status(503).json({ error: 'no_github_token' });
   if (!repoOk(repo)) return res.status(400).json({ error: 'bad_repo' });
   if (typeof text !== 'string') return res.status(400).json({ error: 'bad_text' });
-  // One workspace turn at a time: say so now, before asking GitHub.
-  if (workspaceBusy(store.list(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
   // The list shows only pushable repos; the server checks too, so nothing else is ever mirrored.
   if (!(await canPush({ token: config.githubToken, fullName: repo }).catch(() => false))) {
     return res.status(403).json({ error: 'not_pushable' });
   }
-  // Again after the await, with none before create: two taps at once give one task and one 409.
-  if (workspaceBusy(store.list(), { id: null, repo })) return res.status(409).json({ error: 'busy' });
+  // 0.18.0: never refused for being busy. Its first turn waits for the workspace like any other.
   const dir = workPath(config.workRoot, repo, crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_'));
   const session = store.create({
     deviceId: device.id, cwd: dir, provider: 'gemini', baseSha: null, repo, askPush: askPush ?? true,
@@ -420,7 +427,8 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
       // its clone goes, and no turn starts.
       if (store.get(id)?.status !== 'starting') { await removeDir(); return true; }
       store.update(id, { baseSha: sha });
-      return worker.send(device, id, text);
+      // Its own instruction goes first, before anything typed while it was prepared.
+      return worker.send(device, id, text, { first: true });
     },
     note,
     fail: async (t) => {
@@ -428,7 +436,7 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
       if (store.get(id)?.status !== 'starting') return;
       note(t);
       // No clone any more: no baseSha, so the task never takes another turn.
-      store.update(id, { status: 'error', baseSha: null });
+      store.update(id, { status: 'error', baseSha: null, pending: null, pendingAt: null });
     },
   }).catch(() => {});
   return undefined;
@@ -471,10 +479,11 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
   // A workspace task still being prepared must not start its turn while this delete awaits.
   if (session.status === 'starting') store.setStatus(id, 'exited');
   if (session.provider === 'gemini') {
-    const devices = await loadDevices(config.devicesFile).catch(() => []);
     // A device gone from the registry cannot be cleaned, but reading still stops and the session goes.
-    const device = devices.find((d) => d.id === session.deviceId) ?? null;
-    await worker.remove(device, id);
+    // The device is looked up inside remove: it stops waiting and frees its slot before any await.
+    const found = loadDevices(config.devicesFile).catch(() => []).then((ds) => ds.find((d) => d.id === session.deviceId) ?? null);
+    await worker.remove(found, id);
+    const device = await found;
     // A workspace task's clone goes too (only ever under the work root).
     // A workspace task's clone, or a stock ask's scratch folder (only ever under those roots).
     if (device?.runAs && (session.cwd?.startsWith(`${config.workRoot}/`) || session.cwd?.startsWith(`${config.askRoot}/`))) {
@@ -615,7 +624,7 @@ app.post('/api/stocks/:symbol/ask', requireAuth, async (req, res) => {
   const devices = await loadDevices(config.devicesFile).catch(() => []);
   const ws = devices.find((d) => d.role === 'hub' && d.runAs && d.enabled !== false);
   if (!ws) return res.status(503).json({ error: 'no_workspace' });
-  // Slow parts first (ssh, Toss); then busy check, session and send with no await between (C1).
+  // Slow parts first (ssh, Toss); then session and send with no await between (C1). Never busy (0.18.0).
   const dir = `${config.askRoot}/${crypto.randomBytes(6).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '_')}`;
   const mk = await runOnDevice(deviceCommand(ws, `mkdir -p ${sq(assertCwd(dir))}`, { hubKeyPath: config.hubKeyPath }));
   if (mk.code !== 0) return res.status(502).json({ error: 'ask_folder_failed' });
@@ -626,9 +635,9 @@ app.post('/api/stocks/:symbol/ask', requireAuth, async (req, res) => {
     model: ws.agentModel || config.agentModel, newDir: () => dir,
     send: (s) => { stockFacts.set(s.id, { facts, asOf }); return worker.send(ws, s.id, text.trim()); },
   });
-  // The folder made above is unused when an ask was continued, or its turn was refused.
+  // The folder made above is unused when an ask was continued, or its session vanished.
   if (!r.session || r.session.cwd !== dir) runOnDevice(deviceCommand(ws, `rm -rf ${sq(assertCwd(dir))}`, { hubKeyPath: config.hubKeyPath })).catch(() => {});
-  if (r.busy) return res.status(409).json({ error: 'busy' });
+  if (!r.session) return res.status(500).json({ error: 'ask_failed' });
   const { session } = r;
   audit('stock_ask', { id: session.id, symbol: sym });
   return res.status(201).json({ session: store.get(session.id) });
@@ -755,6 +764,8 @@ loadDevices(config.devicesFile).catch(() => []).then((devices) => {
       audit('agent_resume_error', { id: s.id, msg: String(err?.message || err) });
     }
   }
+  // Work that was waiting when the hub went down starts when its slot is free (0.18.0).
+  worker.drain(devices.filter((d) => d.enabled !== false));
 }).catch((err) => audit('agent_resume_error', { msg: String(err?.message || err) }));
 
 server.listen(config.port, () => {

@@ -17,6 +17,9 @@ const UPDATABLE = {
   model: 'model', // the home session follows HOME_AGENT_MODEL
   baseSha: 'base_sha',
   diff: 'diff', // {files, ins, del}, stored as JSON
+  pending: 'pending', // 0.18.0: text waiting for its turn (worker.drain starts it)
+  pendingAt: 'pending_at',
+  turnEndedAt: 'turn_ended_at',
 };
 const PREVIEW_LINES = 3;
 const PREVIEW_CHARS = 80;
@@ -80,6 +83,9 @@ const toSession = (r) => r && ({
   baseSha: r.base_sha ?? null,
   diff: parseDiff(r.diff),
   repo: r.repo ?? null,
+  pending: r.pending ?? null,
+  pendingAt: r.pending_at ?? null,
+  turnEndedAt: r.turn_ended_at ?? null,
   ...(r.last_ok !== undefined ? { lastResultOk: r.last_ok == null ? null : Boolean(r.last_ok) } : {}),
 });
 

@@ -198,12 +198,33 @@ export async function listAgentSessions(device: string): Promise<AgentSession[]>
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
 }
 
-/** Every device's sessions, newest first (the code tab). */
-export async function listAllSessions(): Promise<AgentSession[]> {
-  const res = await apiFetch('/sessions');
+/** Every device's sessions, newest first (the code tab). `stock`: the stock asks instead. */
+export async function listAllSessions(kind?: 'stock'): Promise<AgentSession[]> {
+  const res = await apiFetch(kind ? `/sessions?kind=${kind}` : '/sessions');
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   const body = await readJson(res);
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
+}
+
+/** 지금 하는 일 (0.18.0): one row of GET /api/now. */
+export interface NowJob {
+  id: string;
+  title: string;
+  kind: 'home' | 'stock' | 'task' | 'agent';
+  deviceId: string;
+  deviceName: string | null;
+  character: { kind: 'sprout' | 'acorn' | 'cloud' | 'bean'; color: CharacterColor | 'steel' | 'natural' } | null;
+  state: 'running' | 'waiting' | 'done';
+  since: number;
+  ok: boolean | null;
+}
+
+/** What runs, what waits for its turn, and what ended in the last 30 minutes. */
+export async function getNow(): Promise<NowJob[]> {
+  const res = await apiFetch('/api/now');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return Array.isArray(body.jobs) ? (body.jobs as NowJob[]) : [];
 }
 
 /** A device conversation started by its first message (the hub starts the turn). */
@@ -405,7 +426,7 @@ export const getStockChart = (symbol: string, period: Period) =>
   getJson<StockChart>(`/api/stocks/chart?symbol=${encodeURIComponent(symbol)}&period=${period}`);
 export const searchStocks = (q: string) => getJson<StockHit[]>(`/api/stocks/search?q=${encodeURIComponent(q)}`);
 export const getStock = (symbol: string) => getJson<StockDetail>(`/api/stocks/${encodeURIComponent(symbol)}`);
-/** "AI에게 묻기": `symbol` may be 'find' (find a ticker from a company name). 409 = the workspace is busy. */
+/** "AI에게 묻기": `symbol` may be 'find' (find a ticker from a company name). Never busy (0.18.0): a question sent while the workspace is taken waits on the hub. */
 export async function askStock(symbol: string, text: string, fresh = false): Promise<AgentSession> {
   const res = await apiFetch(`/api/stocks/${encodeURIComponent(symbol)}/ask`, { method: 'POST', body: JSON.stringify({ text, fresh }) });
   if (!res.ok) throw new ApiError(res.status, await readJson(res));

@@ -131,17 +131,19 @@ test('canPush asks GitHub about this repo and is true only with push permission'
   assert.equal(await canPush({ token: 'T', fullName: '../x', fetch: reply({ permissions: { push: true } }) }), false);
 });
 
-test('workspaceBusy: a starting workspace task holds the workspace; a not-ready task refuses its own turns', () => {
+test('workspaceBusy: only running work holds the workspace; a not-ready task refuses its own turns (0.18.0)', () => {
   const all = [
     { id: 'a', repo: 'o/r', status: 'starting', baseSha: null },
     { id: 'h', repo: null, status: 'running' },
     { id: 'e', repo: 'o/x', status: 'error', baseSha: null },
     { id: 'i', repo: 'o/y', status: 'idle', baseSha: 'f'.repeat(40) },
   ];
-  assert.equal(workspaceBusy(all, { id: null, repo: 'o/x' }), true); // a new task waits for 'a'
+  assert.equal(workspaceBusy(all, { id: null, repo: 'o/x' }), false); // a preparing task no longer holds it
   assert.equal(workspaceBusy(all, { id: 'a', repo: 'o/r', baseSha: null }), true); // 'a' itself is not ready
-  assert.equal(workspaceBusy(all.slice(1), { id: null, repo: 'o/x' }), false); // error, idle and home do not hold it
-  assert.equal(workspaceBusy(all.slice(1), { id: 'b', repo: 'o/r', baseSha: 'f'.repeat(40) }), false);
+  assert.equal(workspaceBusy([], { id: 'x', repo: 'o/r', baseSha: null }), true);
+  assert.equal(workspaceBusy([{ id: 'k', kind: 'stock', status: 'starting' }], { id: null, kind: 'stock' }), false);
+  assert.equal(workspaceBusy([{ id: 'k', kind: 'stock', status: 'running' }], { id: null, kind: 'stock' }), true);
+  assert.equal(workspaceBusy([{ id: 'k', repo: 'o/r', status: 'running' }], { id: 'b', repo: 'o/y', baseSha: 'f'.repeat(40) }), true);
 });
 
 function prepHarness({ sync = async () => ({ ok: true, output: '' }), clone = async () => 'c'.repeat(40), start = async () => true } = {}) {

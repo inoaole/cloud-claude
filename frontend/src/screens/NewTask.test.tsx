@@ -111,10 +111,11 @@ describe('NewTask — reasons', () => {
     await user.click(screen.getByRole('button', { name: '맡기기' }));
   };
 
-  it('Final: a busy workspace says another task is running', async () => {
+  it('an error from an old hub (409 busy) falls back to the plain message, no busy wording (0.18.0)', async () => {
     api.createTask.mockImplementation(async () => { throw new api.ApiError(409, { error: 'busy' }); });
     await submit();
-    expect(await screen.findByText('작업 공간에서 다른 작업이 돌고 있어요. 끝나면 다시 맡겨 주세요.')).toBeInTheDocument();
+    expect(await screen.findByText('맡기지 못했어요. 다시 해 주세요.')).toBeInTheDocument();
+    expect(screen.queryByText(/다른 작업이 돌고 있어요/)).toBeNull();
   });
 
   it('two taps before the screen updates send one task', async () => {

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
   askStock: vi.fn(),
+  listAllSessions: vi.fn(),
   ApiError: class extends Error { constructor(public status: number, public body: unknown) { super(String(status)); } },
 }));
 vi.mock('../lib/api', () => api);
@@ -22,6 +23,7 @@ const show = (entry: string | { pathname: string; search?: string; state?: unkno
 beforeEach(() => {
   chat.props = null;
   api.askStock.mockReset().mockResolvedValue({ id: 'k1', deviceId: 'workspace', title: 'NVDA 묻기' });
+  api.listAllSessions.mockReset().mockResolvedValue([]);
 });
 
 describe('AskScreen', () => {
@@ -39,10 +41,23 @@ describe('AskScreen', () => {
     expect(api.askStock).toHaveBeenCalledWith('find', '"어떤회사"의 미국 종목 코드를 찾아 줘.');
   });
 
-  it('a busy workspace says so', async () => {
+  it('an error from an old hub (409 busy) is never shown as busy wording (0.18.0)', async () => {
     api.askStock.mockRejectedValue(new api.ApiError(409, { error: 'busy' }));
     show({ pathname: '/stocks/NVDA/ask', state: { text: '왜?' } });
-    expect(await screen.findByText('작업 공간에서 다른 일을 하고 있어요. 끝나면 다시 물어봐 주세요.')).toBeInTheDocument();
+    expect(await screen.findByText('물어보지 못했어요. 잠시 뒤에 다시 해 주세요.')).toBeInTheDocument();
+    expect(screen.queryByText(/다른 일을 하고 있어요/)).toBeNull();
+  });
+
+  it('opened with no question, it shows that stock\'s existing conversation (the sheet\'s link)', async () => {
+    api.listAllSessions.mockResolvedValue([
+      { id: 'old', deviceId: 'workspace', title: 'NVDA 묻기', status: 'error', kind: 'stock', createdAt: 9 },
+      { id: 's1', deviceId: 'workspace', title: 'NVDA 묻기', status: 'idle', kind: 'stock', createdAt: 5 },
+      { id: 'p1', deviceId: 'workspace', title: 'PLTR 묻기', status: 'idle', kind: 'stock', createdAt: 7 },
+    ]);
+    show('/stocks/NVDA/ask');
+    expect(await screen.findByText('ask chat s1')).toBeInTheDocument();
+    expect(api.listAllSessions).toHaveBeenCalledWith('stock');
+    expect(api.askStock).not.toHaveBeenCalled();
   });
 
   it('an answer with a json block renders as the card; plain text stays a bubble', async () => {

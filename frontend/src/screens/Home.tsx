@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { Character, type CharacterFace } from '../components/Character';
 import { IconBell, IconMenu } from '../components/icons';
+import { NowSheet, useNow } from '../components/NowBar';
 import { Sheet } from '../components/Sheet';
 import { ApiError, freshHome, getHomeSession, listAllSessions, type AgentSession } from '../lib/api';
 import { useMe } from '../lib/me';
@@ -35,6 +36,8 @@ export function Home() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [nowOpen, setNowOpen] = useState(false);
+  const jobs = useNow();
   const [all, setAll] = useState<AgentSession[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const [conn, setConn] = useState<Conn>('connecting');
@@ -81,10 +84,11 @@ export function Home() {
         </button>
         <Link to="/me#notifications" className={styles.rb} aria-label="알림"><IconBell /></Link>
       </header>
-      <div className={styles.doing} aria-live="polite">
+      {/* The doing line opens 지금 하는 일, as the bar above the tabs does on the other tabs. */}
+      <button type="button" className={styles.doing} aria-live="polite" onClick={() => setNowOpen(true)}>
         {working && <i className={styles.dot} />}
         {doing}
-      </div>
+      </button>
       {error && <p className={styles.error}>{error}</p>}
       {(conn === 'error' || conn === 'closed') && !error && (
         <p className={styles.error}>
@@ -102,6 +106,7 @@ export function Home() {
           onBusy={onBusy}
         />
       )}
+      {nowOpen && <NowSheet jobs={jobs} onClose={() => setNowOpen(false)} />}
       {menu && (
         <Sheet onClose={() => setMenu(false)}>
           {/* The hub starts the next turn as a fresh conversation; the chat on screen stays. */}

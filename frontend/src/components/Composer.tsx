@@ -34,7 +34,8 @@ export function Composer({ value, onChange, onSubmit, ready, placeholder, ariaLa
         autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false}
         enterKeyHint="send" aria-label={ariaLabel}
       />
-      {busy
+      {/* While busy with text typed it sends (the hub keeps it for after this turn); empty, it stops. */}
+      {busy && !value.trim()
         ? <button type="button" className={styles.go} onClick={onStop} aria-label={stopLabel}><IconStop /></button>
         : <button type="submit" className={styles.go} disabled={!value.trim() || !ready} aria-label={sendLabel}><IconUp /></button>}
     </form>

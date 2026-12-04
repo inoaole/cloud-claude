@@ -54,7 +54,7 @@ export function morningText(f) {
 }
 
 /** maybeRun('tick') from a timer, maybeRun('briefing') when today's stock briefing arrives. */
-export function createMorning({ settings, gather, runGemini, usage, post, push, homeBusy, name, tz, now }) {
+export function createMorning({ settings, gather, runGemini, usage, post, push, homeBusy, name, tz, now, onIdle = () => {} }) {
   let inFlight = false;
   return {
     /** True while the morning run is going: the home chat waits (one agy at a time on the hub). */
@@ -68,7 +68,8 @@ export function createMorning({ settings, gather, runGemini, usage, post, push, 
       if (homeBusy()) return; // one agy at a time on the hub; the next tick tries again
       settings.set('morningDate', today); // before any await: a crash or a second caller cannot send twice
       inFlight = true;
-      try { await this.send(t); } finally { inFlight = false; }
+      // onIdle once it no longer runs: a home message sent meanwhile can start (0.18.0).
+      try { await this.send(t); } finally { inFlight = false; try { onIdle(); } catch { /* best effort */ } }
     },
     async send(t) {
       const facts = await gather();
