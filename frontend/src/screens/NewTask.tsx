@@ -10,7 +10,6 @@ const keyOf = (p: Project) => `${p.device}:${p.repo}`;
 /** Why a task could not be handed over, in the user's words. */
 function whyNot(e: unknown): string {
   const body = (e instanceof ApiError ? e.body : null) as { error?: string } | null;
-  if (body?.error === 'busy') return '작업 공간에서 다른 작업이 돌고 있어요. 끝나면 다시 맡겨 주세요.';
   if (body?.error === 'no_github_token') return '허브에 GitHub 토큰이 없어요.';
   return '맡기지 못했어요. 다시 해 주세요.';
 }

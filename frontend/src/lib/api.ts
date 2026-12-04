@@ -198,9 +198,9 @@ export async function listAgentSessions(device: string): Promise<AgentSession[]>
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
 }
 
-/** Every device's sessions, newest first (the code tab). */
-export async function listAllSessions(): Promise<AgentSession[]> {
-  const res = await apiFetch('/sessions');
+/** Every device's sessions, newest first (the code tab). `stock`: the stock asks instead. */
+export async function listAllSessions(kind?: 'stock'): Promise<AgentSession[]> {
+  const res = await apiFetch(kind ? `/sessions?kind=${kind}` : '/sessions');
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   const body = await readJson(res);
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
@@ -426,7 +426,7 @@ export const getStockChart = (symbol: string, period: Period) =>
   getJson<StockChart>(`/api/stocks/chart?symbol=${encodeURIComponent(symbol)}&period=${period}`);
 export const searchStocks = (q: string) => getJson<StockHit[]>(`/api/stocks/search?q=${encodeURIComponent(q)}`);
 export const getStock = (symbol: string) => getJson<StockDetail>(`/api/stocks/${encodeURIComponent(symbol)}`);
-/** "AI에게 묻기": `symbol` may be 'find' (find a ticker from a company name). 409 = the workspace is busy. */
+/** "AI에게 묻기": `symbol` may be 'find' (find a ticker from a company name). Never busy (0.18.0): a question sent while the workspace is taken waits on the hub. */
 export async function askStock(symbol: string, text: string, fresh = false): Promise<AgentSession> {
   const res = await apiFetch(`/api/stocks/${encodeURIComponent(symbol)}/ask`, { method: 'POST', body: JSON.stringify({ text, fresh }) });
   if (!res.ok) throw new ApiError(res.status, await readJson(res));

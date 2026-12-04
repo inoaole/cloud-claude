@@ -3,14 +3,13 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { Composer } from '../components/Composer';
 import { IconBack } from '../components/icons';
 import { Screen } from '../components/Screen';
-import { ApiError, askStock, type AgentSession } from '../lib/api';
+import { askStock, listAllSessions, type AgentSession } from '../lib/api';
 import { parseAnswer, type Answer } from '../lib/answer';
 import { useMe } from '../lib/me';
 import { AgentChat } from './AgentChat';
 import bar from './StockScreen.module.css';
 import styles from './AskScreen.module.css';
 
-const BUSY = '작업 공간에서 다른 일을 하고 있어요. 끝나면 다시 물어봐 주세요.';
 
 /** The answer card (mockup screen 4): the conclusion, numbered reasons, news that opens the original. */
 function AnswerCard({ a }: { a: Answer }) {
@@ -51,6 +50,7 @@ export function AskScreen() {
   const q = params.get('q');
   const opening = (location.state as { text?: string } | null)?.text
     ?? (sym === 'find' && q ? `"${q}"의 미국 종목 코드를 찾아 줘.` : '');
+  const title = sym === 'find' ? '종목 찾기' : `${sym} 묻기`;
   const [session, setSession] = useState<AgentSession | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
@@ -65,7 +65,7 @@ export function AskScreen() {
       setSession(await askStock(sym, t));
       setText('');
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? BUSY : '물어보지 못했어요. 잠시 뒤에 다시 해 주세요.');
+      setError('물어보지 못했어요. 잠시 뒤에 다시 해 주세요.');
     } finally {
       inFlight.current = false;
     }
@@ -79,7 +79,18 @@ export function AskScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening]);
 
-  const title = sym === 'find' ? '종목 찾기' : `${sym} 묻기`;
+  // Opened with no question (지금 하는 일's link, or back later): show this stock's conversation.
+  useEffect(() => {
+    if (opening) return undefined;
+    let alive = true;
+    listAllSessions('stock').then((all) => {
+      const mine = all.filter((s) => s.title === title && s.status !== 'error').sort((a, b) => b.createdAt - a.createdAt)[0];
+      if (alive && mine) setSession((cur) => cur ?? mine);
+    }).catch(() => { /* a fresh ask, as before */ });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title]);
+
   return (
     <Screen>
       <header className={bar.bar}>
