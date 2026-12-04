@@ -192,8 +192,9 @@ const morning = createMorning({
     });
   },
   // The fast home model: the morning call is short, so it barely overlaps a home turn (one agy at a time).
-  // When it ends, a home message sent meanwhile starts (0.18.0).
-  runGemini: (prompt, input) => runGemini(prompt, input, undefined, null, config.homeModel).finally(() => worker.drain()),
+  runGemini: (prompt, input) => runGemini(prompt, input, undefined, null, config.homeModel),
+  // When the run is over, a home message sent meanwhile starts (0.18.0).
+  onIdle: () => worker.drain(),
   usage: () => agyUsage(),
   post: (evt) => { const id = me.get().homeSessionId; if (id && store.get(id)) worker.post(id, evt); },
   push: (p) => pusher.notify(p),
@@ -426,7 +427,8 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
       // its clone goes, and no turn starts.
       if (store.get(id)?.status !== 'starting') { await removeDir(); return true; }
       store.update(id, { baseSha: sha });
-      return worker.send(device, id, text);
+      // Its own instruction goes first, before anything typed while it was prepared.
+      return worker.send(device, id, text, { first: true });
     },
     note,
     fail: async (t) => {
@@ -477,10 +479,11 @@ app.delete('/sessions/:id', requireAuth, async (req, res) => {
   // A workspace task still being prepared must not start its turn while this delete awaits.
   if (session.status === 'starting') store.setStatus(id, 'exited');
   if (session.provider === 'gemini') {
-    const devices = await loadDevices(config.devicesFile).catch(() => []);
     // A device gone from the registry cannot be cleaned, but reading still stops and the session goes.
-    const device = devices.find((d) => d.id === session.deviceId) ?? null;
-    await worker.remove(device, id);
+    // The device is looked up inside remove: it stops waiting and frees its slot before any await.
+    const found = loadDevices(config.devicesFile).catch(() => []).then((ds) => ds.find((d) => d.id === session.deviceId) ?? null);
+    await worker.remove(found, id);
+    const device = await found;
     // A workspace task's clone goes too (only ever under the work root).
     // A workspace task's clone, or a stock ask's scratch folder (only ever under those roots).
     if (device?.runAs && (session.cwd?.startsWith(`${config.workRoot}/`) || session.cwd?.startsWith(`${config.askRoot}/`))) {

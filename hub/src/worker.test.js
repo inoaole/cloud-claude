@@ -609,3 +609,58 @@ test('endTurn records turnEndedAt', async () => {
   await endTurn(h);
   assert.equal(h.store.get(h.session.id).turnEndedAt, 7777);
 });
+
+// ── Final review fixes ──────────────────────────────────────────────────────────
+test('Final: deleting the running session starts the next waiting one', async () => {
+  let store;
+  const h = harness({ busy: (s) => oneAtATime(store)(s) });
+  store = h.store;
+  const b = store.create({ deviceId: 'hub', title: 'b', provider: 'gemini' });
+  await started(h);
+  h.worker.send(h.device, b.id, 'for b');
+  await flush();
+  assert.equal(store.get(b.id).pending, 'for b');
+  await h.worker.remove(h.device, h.session.id);
+  store.remove(h.session.id);
+  await flush();
+  assert.equal(store.get(b.id).status, 'running');
+});
+
+test('Final: a session being deleted cannot start while the delete waits for its device', async () => {
+  let store;
+  const h = harness({ busy: (s) => oneAtATime(store)(s) });
+  store = h.store;
+  const b = store.create({ deviceId: 'hub', title: 'b', provider: 'gemini' });
+  await started(h);
+  h.worker.send(h.device, b.id, 'for b');
+  let give;
+  const removing = h.worker.remove(new Promise((r) => { give = r; }), b.id);
+  await endTurn(h); // the running turn ends while the delete is still finding b's device
+  assert.notEqual(store.get(b.id).status, 'running');
+  assert.equal(store.get(b.id).pending, null);
+  give(h.device);
+  await removing;
+});
+
+test('Final: a task own first instruction goes before a follow-up typed while it was prepared', async () => {
+  const h = harness({ busy: (s) => !s.baseSha });
+  h.worker.send(h.device, h.session.id, 'also run the tests');
+  h.store.update(h.session.id, { baseSha: 'f'.repeat(40) });
+  h.worker.send(h.device, h.session.id, 'fix the login bug', { first: true });
+  await flush();
+  assert.equal(h.runs[0].stdin, wrapUserMessage('fix the login bug\n\nalso run the tests', 'gemini'));
+});
+
+test('Final: a task that can never take a turn (prep failed) does not keep a message waiting forever', async () => {
+  const h = harness();
+  h.store.update(h.session.id, { status: 'error' });
+  const t = h.store.create({ deviceId: 'hub', title: 't', provider: 'gemini', repo: 'o/r' });
+  h.store.update(t.id, { status: 'error', baseSha: null });
+  const ws = new FakeWs();
+  h.worker.attach(ws, h.device, h.store.get(t.id));
+  ws.say({ type: 'user', text: '다시 해 줘' });
+  await flush();
+  assert.equal(h.store.get(t.id).pending, null);
+  assert.equal(h.worker.send(h.device, t.id, 'x'), false);
+  assert.deepEqual(ws.sent.at(-1), { type: 'history', events: [], running: false, pending: null });
+});

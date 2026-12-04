@@ -247,12 +247,15 @@ export function createAgentWorker({
   }
 
   /** Keep what was sent (joined to anything already waiting) and start it if its slot is free.
-      false only when the session does not exist. */
-  function sendTurn(device, id, text) {
+      `first`: a task's own instruction, put before a follow-up typed while it was being prepared.
+      false when the session does not exist, or is a workspace task whose clone never came (it can
+      never take a turn, so nothing may wait on it). */
+  function sendTurn(device, id, text, { first = false } = {}) {
     const s = store.get(id);
-    if (!s) return false;
+    if (!s || (s.repo && !s.baseSha && s.status !== 'starting')) return false;
     if (device?.id) devices.set(device.id, device);
-    store.update(id, s.pending != null ? { pending: `${s.pending}\n\n${text}` } : { pending: text, pendingAt: now() });
+    if (s.pending == null) store.update(id, { pending: text, pendingAt: now() });
+    else store.update(id, { pending: first ? `${text}\n\n${s.pending}` : `${s.pending}\n\n${text}` });
     drain();
     if (store.get(id)?.pending != null) broadcast(id, historyOf(id));
     return true;
@@ -270,7 +273,8 @@ export function createAgentWorker({
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (m?.type === 'user' && typeof m.text === 'string') {
         if (!agentPromptFits(m.text)) { try { ws.close(1009, 'input_too_large'); } catch { /* gone */ } return; }
-        sendTurn(device, id, m.text);
+        // Refused only for a task that can never run: the history drops the turn the app drew.
+        if (!sendTurn(device, id, m.text)) send(ws, historyOf(id, session));
       } else if (m?.type === 'cancel') {
         if (store.get(id)?.pending != null) store.update(id, { pending: null, pendingAt: null });
         broadcast(id, historyOf(id));
@@ -302,16 +306,21 @@ export function createAgentWorker({
       checkAlive(session.id);
     },
     stop,
-    /** `device` may be null (gone from devices.json): stop reading and close sockets anyway. */
-    async remove(device, id) {
-      // It must not start once it is going: drop what it was waiting with before anything awaits.
-      if (store.get(id)?.pending != null) store.update(id, { pending: null, pendingAt: null });
+    /** `device` may be null (gone from devices.json), or a promise of it, so the caller starts this
+        before it looks the device up: the session stops waiting and stops holding its slot at once.
+        Then the next waiting work starts. */
+    async remove(deviceOrPromise, id) {
+      const s = store.get(id);
+      if (s?.pending != null) store.update(id, { pending: null, pendingAt: null });
+      if (s?.status === 'running') store.update(id, { status: 'exited' });
       stopReading(id);
+      const device = await deviceOrPromise;
       if (device) {
         try { await run(removeCommand(device, id, commandOpts)); } catch { /* the store entry goes anyway */ }
       }
       for (const ws of subs.get(id) ?? []) { try { ws.close(1000, 'session_deleted'); } catch { /* gone */ } }
       subs.delete(id);
+      drain();
     },
     /** Stop following (hub shutdown). The turns keep running on their devices. */
     closeAll() { for (const id of [...live.keys()]) stopReading(id); },
