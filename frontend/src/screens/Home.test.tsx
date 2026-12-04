@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   getHomeSession: vi.fn(),
   listAllSessions: vi.fn(),
   freshHome: vi.fn(),
+  getNow: vi.fn(),
   ApiError: class extends Error { constructor(public status: number) { super(String(status)); } },
 }));
 vi.mock('../lib/api', () => api);
@@ -31,11 +32,22 @@ beforeEach(() => {
   api.getMe.mockResolvedValue({ name: '나비', color: 'mint' });
   api.getHomeSession.mockResolvedValue(session());
   api.listAllSessions.mockResolvedValue([]);
+  api.getNow.mockResolvedValue([]);
   chat.props = null;
 });
 afterEach(() => vi.useRealTimers());
 
 describe('Home', () => {
+  it('tapping the doing line opens 지금 하는 일 (0.18.0)', async () => {
+    api.listAllSessions.mockResolvedValue([session({ id: 'task1', deviceId: 'mac', title: 'add dark toggle', status: 'running', turnStartedAt: Date.now() - 2 * 60_000 })]);
+    api.getNow.mockResolvedValue([{ id: 'task1', title: 'add dark toggle', kind: 'agent', deviceId: 'mac', deviceName: '맥북', character: null, state: 'running', since: Date.now() - 2 * 60_000, ok: null }]);
+    show();
+    const line = await screen.findByText('add dark toggle 하는 중 · ~2분');
+    act(() => { line.click(); });
+    expect(await screen.findByRole('dialog', { name: '지금 하는 일' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /add dark toggle/ })).toHaveAttribute('href', '/machines/mac?session=task1');
+  });
+
   it('opens on the character with its name and the hub conversation', async () => {
     show();
     expect(await screen.findByRole('img', { name: '나비' })).toBeInTheDocument();

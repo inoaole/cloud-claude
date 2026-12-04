@@ -206,6 +206,27 @@ export async function listAllSessions(): Promise<AgentSession[]> {
   return Array.isArray(body.sessions) ? (body.sessions as AgentSession[]) : [];
 }
 
+/** 지금 하는 일 (0.18.0): one row of GET /api/now. */
+export interface NowJob {
+  id: string;
+  title: string;
+  kind: 'home' | 'stock' | 'task' | 'agent';
+  deviceId: string;
+  deviceName: string | null;
+  character: { kind: 'sprout' | 'acorn' | 'cloud' | 'bean'; color: CharacterColor | 'steel' | 'natural' } | null;
+  state: 'running' | 'waiting' | 'done';
+  since: number;
+  ok: boolean | null;
+}
+
+/** What runs, what waits for its turn, and what ended in the last 30 minutes. */
+export async function getNow(): Promise<NowJob[]> {
+  const res = await apiFetch('/api/now');
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  const body = await readJson(res);
+  return Array.isArray(body.jobs) ? (body.jobs as NowJob[]) : [];
+}
+
 /** A device conversation started by its first message (the hub starts the turn). */
 export async function startDeviceChat(device: string, text: string): Promise<AgentSession> {
   const res = await apiFetch('/sessions', { method: 'POST', body: JSON.stringify({ device, text }) });
