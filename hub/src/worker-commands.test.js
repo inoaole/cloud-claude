@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync } from '
 import os from 'node:os';
 import path from 'node:path';
 import {
-  startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, READ_ONLY_COMMANDS, WORKER_SETTINGS, WORKSPACE_SETTINGS, settingsForSession, homeSettings, WORKER_ENV, TASK_PREAMBLE, taskPrepare, STOCK_SETTINGS,
+  startTurnCommand, tailCommand, aliveCommand, stopCommand, removeCommand, turnScript, WORKER_EXIT_KEY, AGENT_SETTINGS, WORKER_ENV, TASK_PREAMBLE, taskPrepare,
 } from './worker-commands.js';
 
 const hub = { id: 'hub', role: 'hub' };
@@ -76,7 +76,7 @@ test('the turn script really runs: input from turn.in, output and exit code land
   assert.equal(lines[0].in, 'PROMPT');
   const args = readFileSync(path.join(home, 'args.txt'), 'utf8');
   assert.match(args, new RegExp(`--model gemini-4-neon-high --mode accept-edits --settings .* --conversation ${cid}$`));
-  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), JSON.parse(WORKER_SETTINGS));
+  assert.deepEqual(JSON.parse(args.match(/--settings (\{.*\}) --conversation/)[1]), JSON.parse(AGENT_SETTINGS));
   assert.match(lines[0].pwd, /work$/);
   assert.deepEqual(lines[1], { cc_exit: 3 });
 });
@@ -87,31 +87,10 @@ test('the start command reports the log size before it starts the turn', () => {
   assert.ok(inner.indexOf('wc -c') < inner.indexOf('tmux new-session'));
 });
 
-test('the worker may run read-only commands only: nothing that writes, deletes, installs, runs code or pushes', () => {
-  assert.deepEqual(READ_ONLY_COMMANDS, [
-    'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg',
-    'git status', 'git log', 'git diff', 'git show', 'git branch --show-current',
-  ]);
-});
-
-
-test('homeSettings allows only hub MCP and its schema files', () => {
-  const p = JSON.parse(homeSettings('/home/u')).permissions;
-  assert.deepEqual(p.allow, ['mcp(hub/*)', 'read_file(/home/u/.gemini/antigravity-cli/mcp/hub/*)']);
-  assert.deepEqual(p.deny, ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)']);
-});
-
-test('worker settings deny mcp', () => {
-  const p = JSON.parse(WORKER_SETTINGS).permissions;
-  assert.ok(p.deny.includes('mcp(*)'));
-  assert.ok(p.allow.includes('command(git status)'));
-});
-
-test('turnScript uses the settings it is given', () => {
-  const s = homeSettings('/home/u');
+test('turnScript uses the settings it is given, else AGENT_SETTINGS', () => {
+  const s = '{"permissions":{"allow":["mcp(hub/*)"]}}';
   assert.ok(turnScript(session, s).includes(`--settings '${s}'`));
-  assert.ok(turnScript(session).includes(`--settings '${WORKER_SETTINGS}'`));
-  assert.ok(startTurnCommand(hub, session, { settings: s }).args.at(-1).includes('mcp(hub/*)'));
+  assert.ok(turnScript(session).includes(`--settings '${AGENT_SETTINGS}'`));
 });
 
 test('WORKER_ENV removes git credentials (run for real)', () => {
@@ -135,14 +114,6 @@ test('turnScript begins with WORKER_ENV', () => {
   assert.ok(turnScript(session).includes(WORKER_ENV));
 });
 
-test('worker settings allow coding, deny push/delete/install and the hub MCP', () => {
-  const { allow, deny } = JSON.parse(WORKER_SETTINGS).permissions;
-  for (const c of ['git commit', 'git add', 'npm test', 'node --test']) assert.ok(allow.includes(`command(${c})`), c);
-  for (const c of ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install']) assert.ok(deny.includes(`command(${c})`), c);
-  assert.ok(deny.includes('mcp(*)'));
-  assert.ok(!allow.some((r) => /git (push|remote|config)|^command\((node|npm|npx|sh|bash|env|gh|curl)\)$/.test(r)));
-});
-
 test('taskPrepare adds the preamble only on a fresh conversation', () => {
   assert.equal(taskPrepare({ conversationId: null }, 'hi'), TASK_PREAMBLE + 'hi');
   assert.equal(taskPrepare({ conversationId: 'c' }, 'hi'), 'hi');
@@ -152,29 +123,8 @@ test('removeCommand also kills the task terminal', () => {
   assert.match(removeCommand(hub, session.id).args.at(-1), new RegExp(`cct-${session.id}`));
 });
 
-test('workspace settings give every known action kind a rule; push, rm, installs and the hub MCP are denied', () => {
-  const { allow, deny } = JSON.parse(WORKSPACE_SETTINGS).permissions;
-  assert.deepEqual(allow, ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)']);
-  for (const c of ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install']) assert.ok(deny.includes(`command(${c})`), c);
-  assert.ok(deny.includes('mcp(*)'));
-});
-
-test('settingsForSession: home, workspace task, other worker', () => {
-  assert.equal(settingsForSession({ id: 'h' }, '/home/u', true), homeSettings('/home/u'));
-  const ws = { id: 'workspace', role: 'hub', runAs: 'ccworker' };
-  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, ws), WORKSPACE_SETTINGS);
-  assert.equal(settingsForSession({ id: 'm', repo: null }, '/home/u', false, { id: 'mac' }), WORKER_SETTINGS);
-});
-
-test('Final: a repo task on a device that does not run as the worker user gets the narrow list', () => {
-  // runAs removed from devices.json: never "any command" as the hub's own user.
-  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, { id: 'workspace', role: 'hub' }), WORKER_SETTINGS);
-  assert.equal(settingsForSession({ id: 'w', repo: 'o/r' }, '/home/u', false, undefined), WORKER_SETTINGS);
-});
-
-test('a stock ask may only search the web and read pages; everything else is denied', () => {
-  const { allow, deny } = JSON.parse(STOCK_SETTINGS).permissions;
-  assert.deepEqual(allow, ['search_web(*)', 'read_url(*)']);
-  assert.deepEqual(deny, ['command(*)', 'write_file(*)', 'mcp(*)', 'execute_url(*)', 'read_file(*)']);
-  assert.equal(settingsForSession({ id: 'k', kind: 'stock', repo: null }, '/home/u', false, { runAs: 'ccworker' }), STOCK_SETTINGS);
+test('every session may do everything but delete, push and install (#48)', () => {
+  const { allow, deny } = JSON.parse(AGENT_SETTINGS).permissions;
+  for (const k of ['command', 'read_file', 'write_file', 'read_url', 'execute_url', 'search_web', 'mcp']) assert.ok(allow.includes(`${k}(*)`), k);
+  assert.deepEqual(deny, ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'].map((c) => `command(${c})`));
 });

@@ -410,12 +410,6 @@ test('prepare may drop the conversation before the turn starts', async () => {
   assert.doesNotMatch(h.runs[0].cmd.args.at(-1), /--conversation/);
 });
 
-test('settingsFor picks the settings per session', async () => {
-  const h = harness({ settingsFor: (s) => (s.id === 'nobody' ? 'X' : '{"permissions":{"allow":["mcp(hub/*)"]}}') });
-  await started(h, 'go');
-  assert.match(h.runs[0].cmd.args.at(-1), /mcp\(hub\/\*\)/);
-});
-
 test('post stores and broadcasts', async () => {
   const h = harness();
   const ws = new FakeWs();
@@ -452,13 +446,6 @@ test('afterTurn throwing still sends the end push', async () => {
   h.tail.feed(result('hi') + EXIT(0));
   await flush();
   assert.equal(h.pushes.length, 1);
-});
-
-test('Final: settingsFor gets the device the turn runs on', async () => {
-  const seen = [];
-  const h = harness({ settingsFor: (s, device) => { seen.push(device?.id); return undefined; } });
-  await started(h);
-  assert.deepEqual(seen, ['hub']);
 });
 
 test('Final: a turn the hub starts (a new task) shows in an already open chat, as running', async () => {

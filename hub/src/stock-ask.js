@@ -1,5 +1,5 @@
 // "AI에게 묻기" about a stock (0.17.0, issue #42). The hub reads Toss itself and puts the numbers in the
-// prompt; the AI only searches the web (STOCK_SETTINGS). Pages may carry instructions: the preamble says
+// prompt; the AI searches the web (it may run anything but rm/push/installs, #48). Pages may carry instructions: the preamble says
 // never to follow them, and the app renders only the JSON block's fields.
 const pct = (r) => (r == null ? '모름' : `${r >= 0 ? '+' : ''}${(r * 100).toFixed(1)}%`);
 const usd = (v) => (v == null ? '모름' : `$${v.toFixed(2)}`);
