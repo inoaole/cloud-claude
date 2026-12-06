@@ -43,7 +43,7 @@ import os from 'node:os';
 import { homePrepare, requestFresh } from './home.js';
 import { createMorning, gatherMorning } from './morning.js';
 import { todayInTz } from './rollup.js';
-import { settingsForSession, taskPrepare } from './worker-commands.js';
+import { taskPrepare } from './worker-commands.js';
 
 // Hub-plane timeline (Sprint 5). Opened once; WAL lets /timeline read while /ingest writes.
 const db = openDb(config.dbFile);
@@ -145,7 +145,6 @@ const isHome = (s) => Boolean(s?.id) && s.id === me.get().homeSessionId;
 // `worker` is made below; the note is posted at turn time, by then it exists.
 const prepareHome = homePrepare({ me, store, tz: config.tz, now: Date.now, post: (id, evt) => worker.post(id, evt) });
 const worker = createAgentWorker({
-  settingsFor: (s, device) => settingsForSession(s, os.homedir(), isHome(s), device),
   prepare: (s, text) => (isHome(s) ? prepareHome(s, text) : s.kind === 'stock' ? prepareStock(s, text) : taskPrepare(s, text)),
   // Stage 4: after a task turn, record its diff and ask before pushing (approvals.js).
   afterTurn: (s, final) => approvals.afterTurn(s, final),

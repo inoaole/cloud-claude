@@ -11,59 +11,21 @@ import { assertCwd, deviceCommand, sq } from './agent.js';
 
 export const WORKER_EXIT_KEY = 'cc_exit';
 
-// Headless agy cannot ask before running a shell command, so without allow rules it refuses every
-// one. agy matches a rule by prefix but checks each part of a compound command separately: `ls && touch x`,
-// `ls; git push`, `ls $(…)`, `ls > f` and `cat | tee f` are all refused (tested 2026-12-03, agy 1.5.22).
-// Deliberately absent: `find` (-exec), `git branch` (-D), `git checkout`/`restore`/`stash` (they discard
-// work), `sed` (-i), and anything that deletes, installs or pushes. Those are denied by rule below so agy
-// says it could not, instead of ending the turn empty. A push happens only through the hub's approval
+// Headless agy cannot ask, so an action that matches NO rule is refused and ends the turn empty
+// (2026-12-03). Every session (home, stock, task, worker) gets every known action kind (issue #48,
+// 2026-12-06: the narrow lists blocked `pwd`, `ps | grep`, `gh auth status`, `curl` from the phone).
+// Only deleting, pushing and installing stay denied; deny beats allow, and agy checks each part of a
+// compound command, so `ls && rm x` is still refused. A push happens only through the hub's approval
 // (approvals.js), never from the worker.
-export const READ_ONLY_COMMANDS = [
-  'ls', 'pwd', 'cat', 'head', 'tail', 'wc', 'grep', 'rg',
-  'git status', 'git log', 'git diff', 'git show', 'git branch --show-current',
-];
-export const WORK_COMMANDS = [
-  'mkdir', 'git add', 'git commit', 'git switch', 'git checkout -b',
-  'npm test', 'npm run test', 'npm run build', 'npm run lint', 'npx vitest', 'npx tsc', 'node --test',
-  'pytest', 'python -m pytest', 'python3 -m pytest', 'go test', 'cargo test',
-];
+// ponytail: sessions that run as the hub's own user can read its .env, and stock asks read web pages;
+// accepted by the user in #48. Narrow per-kind lists again if a token ever leaks.
 const BLOCKED_COMMANDS = ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'];
-// Workers never get the hub's MCP tools (spec §7): only the home assistant may call them.
-export const WORKER_SETTINGS = JSON.stringify({
+export const AGENT_SETTINGS = JSON.stringify({
   permissions: {
-    allow: [...READ_ONLY_COMMANDS, ...WORK_COMMANDS].map((c) => `command(${c})`),
-    deny: ['mcp(*)', ...BLOCKED_COMMANDS.map((c) => `command(${c})`)],
+    allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'search_web(*)', 'mcp(*)'],
+    deny: BLOCKED_COMMANDS.map((c) => `command(${c})`),
   },
 });
-
-// The hub workspace (0.15.0) runs tasks as a user with no token, no sudo and no access to the hub's
-// files. Headless agy refuses an action that matches NO rule and then ends the whole turn empty
-// (2026-12-03: `git status && git branch -a && date` and a read_file outside the clone each ended a
-// task at once); an action that matches a deny rule fails just that step and agy goes on. So every
-// known action kind gets a rule here: allowed, except pushing, deleting, installing and the hub MCP.
-// A reworded push could not land anyway: origin is the hub's mirror, which this user cannot write.
-export const WORKSPACE_SETTINGS = JSON.stringify({
-  permissions: {
-    allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
-    deny: ['mcp(*)', ...BLOCKED_COMMANDS.map((c) => `command(${c})`)],
-  },
-});
-
-/** The agy settings for a session's turns: the home assistant's; a workspace task's, only when it has a
-    repo AND its device runs as the worker user (never "any command" as the hub's own user, say if
-    runAs were removed from devices.json); else the narrow worker list (a task on a device such as a Mac). */
-/** A stock ask (0.17.0): web search and page reads only. Every other known kind is denied, so nothing
-    meets a missing rule (Diagnosis 0.15.2); spiked headless as ccworker on 2026-12-04: SUCCESS. */
-export const STOCK_SETTINGS = JSON.stringify({ permissions: {
-  allow: ['search_web(*)', 'read_url(*)'],
-  deny: ['command(*)', 'write_file(*)', 'mcp(*)', 'execute_url(*)', 'read_file(*)'],
-} });
-
-export function settingsForSession(session, homeDir, isHome, device) {
-  if (isHome) return homeSettings(homeDir);
-  if (session?.kind === 'stock') return STOCK_SETTINGS;
-  return session?.repo && device?.runAs ? WORKSPACE_SETTINGS : WORKER_SETTINGS;
-}
 
 // Every turn runs without git credentials: the credential helpers (keychain, gh) are reset, ssh remotes
 // get `false` for ssh, and nothing may prompt. A rephrased `git push`, or a test script that pushes,
@@ -83,19 +45,6 @@ export function taskPrepare(session, text) {
   return session.conversationId == null ? TASK_PREAMBLE + text : text;
 }
 
-/** The home assistant: hub MCP tools only. agy reads a tool's schema file before calling it, so that
-    folder is readable. Other reads have no rule, and are refused without asking. There is no
-    `read_file(*)` deny, because deny beats allow (tested 2026-12-03, agy 1.5.22). Commands, writes
-    and URLs are denied by rule, so agy can say it could not, instead of ending the turn empty. */
-export function homeSettings(homeDir) {
-  return JSON.stringify({
-    permissions: {
-      allow: ['mcp(hub/*)', `read_file(${homeDir}/.gemini/antigravity-cli/mcp/hub/*)`],
-      deny: ['command(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)'],
-    },
-  });
-}
-
 const PATH_EXPORT = 'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"';
 
 function id(sessionId) {
@@ -108,7 +57,7 @@ const tmuxName = (sessionId) => `cc-${id(sessionId)}`;
 export const taskTerminalName = (sessionId) => `cct-${id(sessionId)}`;
 
 /** The command tmux runs for one turn. Exported for the test that executes it. */
-export function turnScript(session, settings = WORKER_SETTINGS) {
+export function turnScript(session, settings = AGENT_SETTINGS) {
   const model = session.model || 'gemini-4-neon-high';
   if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
   const cid = session.conversationId;
