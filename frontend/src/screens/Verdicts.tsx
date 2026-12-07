@@ -1,0 +1,60 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Cell } from '../components/Cell';
+import { Group } from '../components/Group';
+import { IconBack } from '../components/icons';
+import { Screen } from '../components/Screen';
+import { TopBar } from '../components/TopBar';
+import { VerdictCard } from '../components/VerdictCard';
+import { qosInbox, qosShow, type QosInbox, type QosShow } from '../lib/api';
+import bar from './StockScreen.module.css';
+import styles from './Verdicts.module.css';
+
+/** 판정: what waits in QOS. Blind items and audit samples open the same card. */
+export function Verdicts() {
+  const navigate = useNavigate();
+  const [inbox, setInbox] = useState<QosInbox | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { qosInbox().then(setInbox, () => setFailed(true)); }, []);
+  const open = (id: string) => () => navigate(`/verdicts/${encodeURIComponent(id)}`);
+
+  return (
+    <div className={styles.scroll}>
+      <TopBar title="판정" right={inbox?.halted ? <span className={styles.halt}>정지됨</span> : undefined} />
+      {failed && <p className={styles.hint}>불러오지 못했습니다</p>}
+      {!inbox && !failed && <p className={styles.hint}>불러오는 중…</p>}
+      {inbox && (
+        <>
+          <Group header="판정 대기">
+            {inbox.pending.length === 0 && <Cell title="대기 중인 항목이 없습니다" />}
+            {inbox.pending.map((x) => <Cell key={x.id} title={x.subject} subtitle={x.action} onClick={open(x.id)} />)}
+          </Group>
+          <Group header="감사 표본">
+            {inbox.audit.length === 0 && <Cell title="표본이 없습니다" />}
+            {inbox.audit.map((x) => <Cell key={x.id} title={x.subject} subtitle={x.action} onClick={open(x.id)} />)}
+          </Group>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function VerdictDetail() {
+  const { id = '' } = useParams();
+  const [data, setData] = useState<QosShow | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { qosShow(id).then(setData, () => setFailed(true)); }, [id]);
+  return (
+    <Screen>
+      <header className={bar.bar}>
+        <Link to="/verdicts" aria-label="뒤로" className={bar.rb}><IconBack /></Link>
+        <div className={bar.mid}><b>판정</b></div>
+        <span className={bar.rbGap} />
+      </header>
+      <div className={styles.scroll}>
+        {failed && <p className={styles.hint}>불러오지 못했습니다</p>}
+        {data && <VerdictCard data={data} />}
+      </div>
+    </Screen>
+  );
+}

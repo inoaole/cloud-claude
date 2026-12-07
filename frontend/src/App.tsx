@@ -15,6 +15,7 @@ import { Machines } from './screens/Machines';
 import { DeviceConsole } from './screens/DeviceConsole';
 import { StockScreen } from './screens/StockScreen';
 import { AskScreen } from './screens/AskScreen';
+import { Verdicts, VerdictDetail } from './screens/Verdicts';
 import { MeProvider } from './lib/me';
 
 /** Everything behind the PIN. Old paths (home-screen bookmarks) land on their new tab. */
@@ -30,6 +31,8 @@ export function AuthedRoutes() {
       <Route path="/stocks/briefing" element={<AppShell><StocksBriefing /></AppShell>} />
       <Route path="/stocks/:symbol" element={<StockScreen />} />
       <Route path="/stocks/:symbol/ask" element={<AskScreen />} />
+      <Route path="/verdicts" element={<AppShell><Verdicts /></AppShell>} />
+      <Route path="/verdicts/:id" element={<VerdictDetail />} />
       <Route path="/me" element={<AppShell><Me /></AppShell>} />
       <Route path="/machines" element={<AppShell><Machines /></AppShell>} />
       <Route path="/market" element={<Navigate to="/stocks" replace />} />
