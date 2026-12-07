@@ -3,6 +3,7 @@
 // (its own auth); the hub only pipes. Proven by the T0 spike (designs/agent-spike-20260701).
 // This module holds the event mapper, fixed command builder, and dependency-injected WS bridge.
 import { spawn, execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assertSafeArg } from './pty.js';
@@ -758,6 +759,18 @@ export function sq(s) {
   return `'${String(s).replace(/'/g, "'\\''")}'`;
 }
 
+/** The server runs one agy at a time (1 GB), shared with the briefing through this lock file. Blocking `flock`:
+    a human's turn waits for the briefing. The lock lives on this machine, so it is applied only where the file
+    exists (never on a dev Mac). agy keeps the lock fd, so the lock holds as long as agy runs. */
+export function lockedArgv(file, args, lockPath, exists = existsSync) {
+  return exists(lockPath) ? { file: 'flock', args: [lockPath, file, ...args] } : { file, args };
+}
+export function lockedShell(cmd, lockPath, exists = existsSync) {
+  return exists(lockPath) ? `flock ${sq(lockPath)} ${cmd}` : cmd;
+}
+/** (cmd) => cmd under the lock when the agy runs on the hub machine; remote devices have their own memory. */
+export const hubLock = (device) => (cmd) => (device.role === 'hub' ? lockedShell(cmd, config.llmLock) : cmd);
+
 /**
  * Build the spawn command to run claude on a device. The device runs `cd <cwd> && exec claude …`
  * via a login shell (for PATH). Key correctness points:
@@ -777,7 +790,7 @@ export function buildAgentCommand(device, cwd, opts = {}) {
   if (provider === 'gemini') {
     const model = opts.model || 'gemini-4-neon-high';
     if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
-    command = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--mode', 'accept-edits'].join(' ');
+    command = (opts.lock ?? hubLock(device))(['agy', '--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--mode', 'accept-edits'].join(' '));
   }
   // A non-login zsh user's brew PATH isn't on bash's login PATH, so `claude` isn't found —
   // Prepend the common bin dirs for non-interactive agent sessions (`agy` lives in ~/.local/bin).
@@ -883,7 +896,7 @@ export function childEnv(env, provider = 'claude') {
 }
 
 /** `agy -p` once, input on stdin, JSON envelope unwrapped. `agent` names an agy agent profile, if any. */
-export function runGemini(prompt, input, spawnFn = spawn, agent = null, model = config.agentModel) {
+export function runGemini(prompt, input, spawnFn = spawn, agent = null, model = config.agentModel, lockPath = config.llmLock) {
   return new Promise((resolve, reject) => {
     const settings = {
       agentMode: '', toolPermission: 'strict',
@@ -891,9 +904,13 @@ export function runGemini(prompt, input, spawnFn = spawn, agent = null, model = 
     };
     const args = ['-p', prompt, '--model', model, ...(agent ? ['--agent', agent] : []),
       '--disable-slash-commands', '--output-format', 'json', '--settings', JSON.stringify(settings), '--print-timeout', '5m'];
-    const child = spawnFn(path.join(os.homedir(), '.local/bin/agy'), args, { env: childEnv(process.env, 'gemini'), cwd: os.tmpdir() });
+    const cmd = lockedArgv(path.join(os.homedir(), '.local/bin/agy'), args, lockPath);
+    // detached: own process group, so the timeout kills flock and the agy it forked together.
+    const child = spawnFn(cmd.file, cmd.args, { env: childEnv(process.env, 'gemini'), cwd: os.tmpdir(), detached: true });
     let out = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), 5 * 60_000);
+    const timer = setTimeout(() => {
+      try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    }, 5 * 60_000);
     child.stdout.on('data', (d) => { out += d; });
     child.on('error', (err) => { clearTimeout(timer); reject(err); });
     child.stdin.on('error', () => {});

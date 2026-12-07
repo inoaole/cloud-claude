@@ -37,6 +37,11 @@ function qosConfig(env) {
   return c;
 }
 
+function absolutePath(name, v) {
+  if (!path.isAbsolute(v)) throw new Error(`${name} must be an absolute path: ${v}`);
+  return v;
+}
+
 export const config = {
   version: pkg.version,
   port: Number(process.env.HUB_PORT || 8080),
@@ -102,6 +107,8 @@ export const config = {
   },
   // QOS cockpit (quant-bot kernel), run as `user` through argv-only sudo. See qos.js.
   qos: qosConfig(process.env),
+  // The server's one-agy-at-a-time lock, shared with the market briefing (1 GB RAM). See agent.js lockedArgv.
+  llmLock: absolutePath('LLM_LOCK', process.env.LLM_LOCK || '/var/lib/briefing/llm.lock'),
   // The built React SPA (frontend/dist). Overridable so an atomic deploy can point at
   // a swapped-in directory. Falls back to the in-repo build path.
   paths: {

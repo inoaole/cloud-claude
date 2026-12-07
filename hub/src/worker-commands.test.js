@@ -128,3 +128,10 @@ test('every session may do everything but delete, push and install (#48)', () =>
   for (const k of ['command', 'read_file', 'write_file', 'read_url', 'execute_url', 'search_web', 'mcp']) assert.ok(allow.includes(`${k}(*)`), k);
   assert.deepEqual(deny, ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'].map((c) => `command(${c})`));
 });
+
+test('turnScript runs agy under the lock only when given one', () => {
+  const lock = (c) => `flock '/l' ${c}`;
+  assert.match(turnScript(session, undefined, lock), /flock '\/l' agy --input-format stream-json/);
+  assert.doesNotMatch(turnScript(session), /flock/);
+  assert.match(startTurnCommand(hub, session, { lock }).args.at(-1), /flock/);
+});

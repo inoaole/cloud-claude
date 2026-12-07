@@ -7,7 +7,7 @@
 //
 // The prompt only ever travels on ssh's stdin into `turn.in`; it is never part of a command string.
 // ponytail: one log per session, never rotated; deleting the session deletes the folder.
-import { assertCwd, deviceCommand, sq } from './agent.js';
+import { assertCwd, deviceCommand, sq, hubLock } from './agent.js';
 
 export const WORKER_EXIT_KEY = 'cc_exit';
 
@@ -57,15 +57,15 @@ const tmuxName = (sessionId) => `cc-${id(sessionId)}`;
 export const taskTerminalName = (sessionId) => `cct-${id(sessionId)}`;
 
 /** The command tmux runs for one turn. Exported for the test that executes it. */
-export function turnScript(session, settings = AGENT_SETTINGS) {
+export function turnScript(session, settings = AGENT_SETTINGS, lock = (c) => c) {
   const model = session.model || 'gemini-4-neon-high';
   if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
   const cid = session.conversationId;
   if (cid != null && !/^[0-9a-f-]{36}$/.test(cid)) throw new Error('unsafe conversation id');
   const cd = session.cwd != null ? `cd ${sq(assertCwd(session.cwd))} && ` : '';
-  const agy = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
+  const agy = lock(['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
     '--model', model, '--mode', 'accept-edits', '--settings', sq(settings),
-    ...(cid ? ['--conversation', cid] : [])].join(' ');
+    ...(cid ? ['--conversation', cid] : [])].join(' '));
   return `${PATH_EXPORT}; ${WORKER_ENV}; d=${dir(session.id)}; ${cd}${agy} < "$d/turn.in" >> "$d/log.ndjson" 2>> "$d/err.log"; `
     + `echo "{\\"${WORKER_EXIT_KEY}\\":$?}" >> "$d/log.ndjson"`;
 }
@@ -73,7 +73,7 @@ export function turnScript(session, settings = AGENT_SETTINGS) {
 /** Write stdin to turn.in, print the log's current size in bytes (where this turn's output will
     begin), then start the turn detached in tmux. */
 export function startTurnCommand(device, session, opts = {}) {
-  const script = turnScript(session, opts.settings);
+  const script = turnScript(session, opts.settings, opts.lock ?? hubLock(device));
   return deviceCommand(device,
     `${PATH_EXPORT}; d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && { wc -c < "$d/log.ndjson" 2>/dev/null || echo 0; } && tmux new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
     opts);
