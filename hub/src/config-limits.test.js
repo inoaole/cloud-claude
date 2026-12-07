@@ -79,3 +79,14 @@ test('parses relay counts, PTY durations, and byte limits from the environment',
     scrollbackLines: 400,
   });
 });
+
+test('invalid QOS values fail startup', () => {
+  const run = (env) => spawnSync(process.execPath, ['--input-type=module', '--eval', `import ${JSON.stringify(configUrl)}`],
+    { encoding: 'utf8', env: { DOTENV_CONFIG_PATH: '/dev/null', ...env } });
+  for (const env of [{ QOS_USER: '-u' }, { QOS_PYTHON: 'python' }, { QOS_HOME: 'rel' }, { QOS_CONFIG_DIR: 'x' }, { QOS_TIMEOUT_MS: 'abc' }, { QOS_TIMEOUT_MS: '-5' }]) {
+    const r = run(env);
+    assert.notEqual(r.status, 0, JSON.stringify(env));
+    assert.match(r.stderr, /QOS_/);
+  }
+  assert.equal(run({}).status, 0);
+});

@@ -33,7 +33,7 @@ test('verdict without severe/seconds, approve and reject argv', async () => {
   const tail = (i, n) => calls[i].args.slice(-n);
   assert.deepEqual(tail(0, 6), ['audit', '--proposal', ID, '--verdict', 'supported', '--json']);
   assert.deepEqual(tail(1, 3), ['approve', ID, '--json']);
-  assert.deepEqual(tail(2, 5), ['reject', ID, '--reason', '근거 부족', '--json']);
+  assert.deepEqual(tail(2, 4), ['reject', ID, '--reason=근거 부족', '--json']);
   assert.deepEqual(tail(3, 3), ['show', ID, '--json']);
   assert.deepEqual(tail(4, 2), ['inbox', '--json']);
 });
@@ -48,6 +48,7 @@ test('bad input never reaches the cockpit', async () => {
     [() => qos.decide(ID, { approve: false, reason: '' }), 'bad_reason'],
     [() => qos.decide(ID, { approve: false, reason: 'x'.repeat(501) }), 'bad_reason'],
     [() => qos.decide(ID, { approve: false, reason: 5 }), 'bad_reason'],
+    [() => qos.decide(ID, { approve: false, reason: 'a\0b' }), 'bad_reason'],
     [() => qos.decide(ID, { verdict: 'supported', seconds: -1 }), 'bad_seconds'],
     [() => qos.decide(ID, { verdict: 'supported', seconds: 86401 }), 'bad_seconds'],
     [() => qos.decide(ID, { verdict: 'supported', seconds: NaN }), 'bad_seconds'],
@@ -70,4 +71,15 @@ test('exit codes map to HTTP', async () => {
   for (const code of [1, -1, 124]) assert.deepEqual(await go(code, '{"error":"x"}'), { status: 502, body: { error: 'cockpit_failed' } });
   assert.deepEqual(await go(0, 'not json'), { status: 502, body: { error: 'cockpit_bad_output' } });
   assert.deepEqual(await go(4, 'Traceback'), { status: 502, body: { error: 'cockpit_bad_output' } });
+});
+
+test('a reason starting with a dash stays one argv element', async () => {
+  const { calls, qos } = mk();
+  await qos.decide(ID, { approve: false, reason: '-5% 손실' });
+  assert.deepEqual(calls[0].args.slice(-3), [ID, '--reason=-5% 손실', '--json']);
+});
+
+test('a rejecting run becomes 502 cockpit_failed', async () => {
+  const qos = createQos({ cfg, run: async () => { throw new Error('boom'); } });
+  assert.deepEqual(await qos.inbox(), { status: 502, body: { error: 'cockpit_failed' } });
 });

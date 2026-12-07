@@ -21,6 +21,22 @@ function parseTtl(v, fallbackMs) {
   return n * unit;
 }
 
+// QOS values become sudo/argv elements: fail startup on a bad one rather than run a wrong command.
+function qosConfig(env) {
+  const c = {
+    user: env.QOS_USER || 'briefing',
+    python: env.QOS_PYTHON || '/opt/briefing/venv/bin/python',
+    home: env.QOS_HOME || '/var/lib/briefing/qos',
+    configDir: env.QOS_CONFIG_DIR || '/etc/briefing/qos',
+    timeoutMs: Number(env.QOS_TIMEOUT_MS || 20_000),
+  };
+  if (!/^[a-z_][a-z0-9_-]*$/.test(c.user)) throw new Error(`QOS_USER invalid: ${c.user}`);
+  for (const [k, v] of [['QOS_PYTHON', c.python], ['QOS_HOME', c.home], ['QOS_CONFIG_DIR', c.configDir]])
+    if (!path.isAbsolute(v)) throw new Error(`${k} must be an absolute path: ${v}`);
+  if (!Number.isFinite(c.timeoutMs) || c.timeoutMs <= 0) throw new Error(`QOS_TIMEOUT_MS must be a positive number: ${env.QOS_TIMEOUT_MS}`);
+  return c;
+}
+
 export const config = {
   version: pkg.version,
   port: Number(process.env.HUB_PORT || 8080),
@@ -85,13 +101,7 @@ export const config = {
     scrollbackLines: Number(process.env.PTY_SCROLLBACK_LINES || 300),
   },
   // QOS cockpit (quant-bot kernel), run as `user` through argv-only sudo. See qos.js.
-  qos: {
-    user: process.env.QOS_USER || 'briefing',
-    python: process.env.QOS_PYTHON || '/opt/briefing/venv/bin/python',
-    home: process.env.QOS_HOME || '/var/lib/briefing/qos',
-    configDir: process.env.QOS_CONFIG_DIR || '/etc/briefing/qos',
-    timeoutMs: Number(process.env.QOS_TIMEOUT_MS || 20_000),
-  },
+  qos: qosConfig(process.env),
   // The built React SPA (frontend/dist). Overridable so an atomic deploy can point at
   // a swapped-in directory. Falls back to the in-repo build path.
   paths: {

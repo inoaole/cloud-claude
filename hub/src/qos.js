@@ -14,7 +14,8 @@ const bad = (error) => ({ status: 400, body: { error } });
 
 export function createQos({ run, cfg }) {
   async function call(args) {
-    const r = await run(cockpitCommand(cfg, args), cfg.timeoutMs);
+    let r;
+    try { r = await run(cockpitCommand(cfg, args), cfg.timeoutMs); } catch { r = { code: -1, stdout: '' }; }
     const status = STATUS[r.code];
     if (!status) return { status: 502, body: { error: 'cockpit_failed' } };
     let body;
@@ -43,8 +44,8 @@ export function createQos({ run, cfg }) {
       if (b.approve === true) return call(['approve', id]);
       if (b.approve !== false) return bad('bad_body');
       const r = b.reason;
-      if (typeof r !== 'string' || r.length < 1 || r.length > 500) return bad('bad_reason');
-      return call(['reject', id, '--reason', r]);
+      if (typeof r !== 'string' || r.length < 1 || r.length > 500 || r.includes('\0')) return bad('bad_reason');
+      return call(['reject', id, `--reason=${r}`]);
     },
   };
 }
