@@ -3,14 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { VerdictCard } from './VerdictCard';
-import { qosDecide, type QosShow } from '../lib/api';
+import type { QosShow } from '../lib/api';
 
-vi.mock('../lib/api', () => ({
+const api = vi.hoisted(() => ({
   qosDecide: vi.fn(),
   ApiError: class extends Error { constructor(public status: number, public body: unknown) { super(String(status)); } },
 }));
-const decide = vi.mocked(qosDecide);
-const api = await import('../lib/api');
+vi.mock('../lib/api', () => api);
+const decide = api.qosDecide;
 
 const claim = {
   id: 'c1', subject_id: 'NVDA', relation: 'supplies', object_id: 'TSMC', direction: 'asserts', modality: 'fact',
@@ -23,7 +23,7 @@ const blind = (over: Partial<QosShow> = {}): QosShow => ({
 const plain = (): QosShow => blind({ blind: false, params: { name: 'ACME' }, evidence_ids: ['ev1'], claim: undefined });
 const show = (d: QosShow) => render(<MemoryRouter><VerdictCard data={d} /></MemoryRouter>);
 
-beforeEach(() => decide.mockReset());
+beforeEach(() => { decide.mockReset(); });
 
 describe('VerdictCard', () => {
   it('hides the verifier verdict until a button is pressed, then shows it', async () => {
@@ -52,7 +52,8 @@ describe('VerdictCard', () => {
   it('says so on 409', async () => {
     decide.mockImplementation(async () => { throw new api.ApiError(409, {}); });
     show(blind());
-    await userEvent.click(screen.getByRole('button', { name: '근거 없음' }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '근거 없음' }));
     expect(await screen.findByText('이미 처리된 항목입니다')).toBeInTheDocument();
   });
 
