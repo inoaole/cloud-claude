@@ -73,7 +73,7 @@ export function VerdictCard({ data }: { data: QosShow }) {
             <div className={styles.btns}>
               {BUTTONS.map((v) => (
                 <button key={v} type="button" disabled={busy} className={`${styles.btn} ${v === 'supported' ? styles.primary : ''}`}
-                  onClick={() => send({ verdict: v, seconds: Math.round((performance.now() - shownAt.current) / 100) / 10, severe: v !== 'supported' && severe })}>
+                  onClick={() => send({ verdict: v, seconds: Math.min(Math.round((performance.now() - shownAt.current) / 100) / 10, 86400), severe: v !== 'supported' && severe })}>
                   {VERDICT_KO[v]}
                 </button>
               ))}

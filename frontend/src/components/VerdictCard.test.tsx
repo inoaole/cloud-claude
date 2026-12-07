@@ -43,6 +43,17 @@ describe('VerdictCard', () => {
     expect(decide).toHaveBeenCalledWith('prop:1', { verdict: 'wrong_direction', seconds: expect.any(Number), severe: true });
   });
 
+  it('clamps seconds to the hub limit when the card was left open', async () => {
+    decide.mockResolvedValue({ state: 'applied', verifier_verdict: 'supported' });
+    const now = vi.spyOn(performance, 'now');
+    now.mockReturnValue(0);
+    show(blind());
+    now.mockReturnValue(90_000_000);
+    await userEvent.click(screen.getByRole('button', { name: '맞음' }));
+    expect(decide).toHaveBeenCalledWith('prop:1', expect.objectContaining({ seconds: 86400 }));
+    now.mockRestore();
+  });
+
   it('draws no buttons when the excerpt is missing', () => {
     show(blind({ claim: { ...claim, excerpt: null } }));
     expect(screen.getByText('원문을 찾을 수 없어 판정할 수 없습니다')).toBeInTheDocument();
