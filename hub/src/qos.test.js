@@ -10,7 +10,7 @@ const mk = (res = { code: 0, stdout: '{"ok":1}' }) => {
 };
 
 test('cockpitCommand wraps args in argv-only sudo', () => {
-  assert.deepEqual(cockpitCommand(cfg, ['inbox']), { file: 'sudo', args: ['-n', '-u', 'briefing', '-H', '/py', '-m', 'quant_bot.qos.cockpit', '--home', '/h', '--config-dir', '/c', 'inbox', '--json'] });
+  assert.deepEqual(cockpitCommand(cfg, ['inbox']), { file: 'sudo', args: ['-n', '-u', 'briefing', '-H', '/usr/bin/timeout', '-k', '5', '20', '/py', '-I', '-m', 'quant_bot.qos.cockpit', '--home', '/h', '--config-dir', '/c', 'inbox', '--json'] });
   assert.ok(PROP_ID.test(ID));
 });
 

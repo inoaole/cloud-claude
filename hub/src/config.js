@@ -31,8 +31,7 @@ function qosConfig(env) {
     timeoutMs: Number(env.QOS_TIMEOUT_MS || 20_000),
   };
   if (!/^[a-z_][a-z0-9_-]*$/.test(c.user)) throw new Error(`QOS_USER invalid: ${c.user}`);
-  for (const [k, v] of [['QOS_PYTHON', c.python], ['QOS_HOME', c.home], ['QOS_CONFIG_DIR', c.configDir]])
-    if (!path.isAbsolute(v)) throw new Error(`${k} must be an absolute path: ${v}`);
+  for (const [k, v] of [['QOS_PYTHON', c.python], ['QOS_HOME', c.home], ['QOS_CONFIG_DIR', c.configDir]]) absolutePath(k, v);
   if (!Number.isFinite(c.timeoutMs) || c.timeoutMs <= 0) throw new Error(`QOS_TIMEOUT_MS must be a positive number: ${env.QOS_TIMEOUT_MS}`);
   return c;
 }

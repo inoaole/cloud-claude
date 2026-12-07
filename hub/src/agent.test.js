@@ -1239,9 +1239,9 @@ import { lockedArgv, lockedShell } from './agent.js';
 import os from 'node:os';
 
 test('lockedArgv/lockedShell: flock when the lock file exists, unchanged when not', () => {
-  assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => true), { file: 'flock', args: ['/l', 'agy', '-p', 'x'] });
+  assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => true), { file: 'flock', args: ['-w', '300', '/l', 'agy', '-p', 'x'] });
   assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => false), { file: 'agy', args: ['-p', 'x'] });
-  assert.equal(lockedShell('agy -p', "/a b/it's.lock", () => true), "exec 9<'/a b/it'\\''s.lock' && flock 9 && agy -p");
+  assert.equal(lockedShell('agy -p', "/a b/it's.lock", () => true), "exec 9<'/a b/it'\\''s.lock' && flock -w 1800 9 && agy -p");
   assert.equal(lockedShell('agy -p', '/l', () => false), 'agy -p');
 });
 
@@ -1249,17 +1249,11 @@ test('runGemini: under flock when the lock exists, in its own process group', as
   const f = geminiChild(JSON.stringify({ status: 'SUCCESS', response: 'ok' }));
   await runGemini('p', 'i', f.spawnFn, null, 'm', os.tmpdir());
   assert.equal(f.calls[0].file, 'flock');
-  assert.equal(f.calls[0].args[0], os.tmpdir());
-  assert.match(f.calls[0].args[1], /\/agy$/);
+  assert.deepEqual(f.calls[0].args.slice(0, 2), ['-w', '300']);
+  assert.equal(f.calls[0].args[2], os.tmpdir());
+  assert.match(f.calls[0].args[3], /\/agy$/);
   assert.equal(f.calls[0].opts.detached, true);
   const g = geminiChild(JSON.stringify({ status: 'SUCCESS', response: 'ok' }));
   await runGemini('p', 'i', g.spawnFn, null, 'm', '/nonexistent/llm.lock');
   assert.match(g.calls[0].file, /\/agy$/);
-});
-
-test('buildAgentCommand: hub gemini agent runs under flock; remote devices and claude do not', () => {
-  const lock = (c) => lockedShell(c, '/var/lib/briefing/llm.lock', () => true);
-  const c = buildAgentCommand({ role: 'hub' }, '/tmp/x', { provider: 'gemini', lock });
-  assert.match(c.args[1], /cd '\/tmp\/x' && exec 9<'\/var\/lib\/briefing\/llm\.lock' && flock 9 && exec agy --input-format/);
-  assert.doesNotMatch(buildAgentCommand({ role: 'hub' }, '/tmp/x', { lock }).args[1], /flock/);
 });

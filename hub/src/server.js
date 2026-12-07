@@ -455,7 +455,7 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
   return undefined;
 }
 
-// Repos in the hub workspace, for the new-task screen (0.15.0: coding tasks run on the hub only).
+// QOS cockpit routes (blind verdict inbox).
 const sendQos = (res, p) => Promise.resolve(p).then(({ status, body }) => res.status(status).json(body));
 app.get('/api/qos/inbox', requireAuth, (_req, res) => sendQos(res, qos.inbox()));
 app.get('/api/qos/proposals/:id', requireAuth, (req, res) => sendQos(res, qos.show(req.params.id)));
@@ -468,6 +468,7 @@ app.post('/api/qos/proposals/:id/decide', requireAuth, async (req, res) => {
   res.status(r.status).json(r.body);
 });
 
+// Repos in the hub workspace, for the new-task screen (0.15.0: coding tasks run on the hub only).
 app.get('/api/projects', requireAuth, async (_req, res) => {
   const devices = await loadDevices(config.devicesFile).catch(() => []);
   const ws = devices.find((d) => d.role === 'hub' && d.runAs && d.enabled !== false);

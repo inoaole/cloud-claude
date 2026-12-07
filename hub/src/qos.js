@@ -6,7 +6,11 @@ const STATUS = { 0: 200, 2: 404, 3: 404, 4: 409, 5: 409, 6: 500 };
 
 export const cockpitCommand = (cfg, args) => ({
   file: 'sudo',
-  args: ['-n', '-u', cfg.user, '-H', cfg.python, '-m', 'quant_bot.qos.cockpit',
+  args: ['-n', '-u', cfg.user, '-H',
+    // execFile's timeout only signals sudo, which does not relay it: bound the cockpit itself.
+    '/usr/bin/timeout', '-k', '5', String(Math.ceil(cfg.timeoutMs / 1000)),
+    // -I: `python -m` would otherwise put the caller's cwd on sys.path.
+    cfg.python, '-I', '-m', 'quant_bot.qos.cockpit',
     '--home', cfg.home, '--config-dir', cfg.configDir, ...args, '--json'],
 });
 
