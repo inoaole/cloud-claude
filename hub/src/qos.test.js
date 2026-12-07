@@ -83,3 +83,45 @@ test('a rejecting run becomes 502 cockpit_failed', async () => {
   const qos = createQos({ cfg, run: async () => { throw new Error('boom'); } });
   assert.deepEqual(await qos.inbox(), { status: 502, body: { error: 'cockpit_failed' } });
 });
+
+import { newItemIds, pollOnce } from './qos.js';
+const inbox = (p, a = []) => ({ pending: p.map((id) => ({ id })), audit: a.map((id) => ({ id })) });
+
+test('newItemIds returns only unseen ids from pending and audit', () => {
+  assert.deepEqual(newItemIds(['a'], inbox(['a', 'b'], ['c'])), ['b', 'c']);
+  assert.deepEqual(newItemIds(['a', 'b'], inbox(['a', 'b'])), []);
+  assert.deepEqual(newItemIds(['a'], inbox([])), []);
+});
+
+const poller = (res, stored = []) => {
+  const s = { stored, pushes: [], audits: [] };
+  s.run = () => pollOnce({
+    qos: { inbox: async () => res }, getIds: () => s.stored, setIds: (ids) => { s.stored = ids; },
+    notify: async (p) => { s.pushes.push(p); }, audit: (n, d) => s.audits.push([n, d]),
+  });
+  return s;
+};
+
+test('first run with nothing stored notifies about everything pending, then stays quiet', async () => {
+  const s = poller({ status: 200, body: inbox(['a', 'b'], ['c']) });
+  await s.run();
+  assert.deepEqual(s.pushes, [{ title: '판정 대기', body: '새 항목 3건, 모두 3건', url: '/verdicts' }]);
+  assert.deepEqual(s.stored, ['a', 'b', 'c']);
+  await s.run();
+  assert.equal(s.pushes.length, 1);
+});
+
+test('only new ids count, and ids that left the inbox are forgotten', async () => {
+  const s = poller({ status: 200, body: inbox(['b', 'd']) }, ['a', 'b']);
+  await s.run();
+  assert.equal(s.pushes[0].body, '새 항목 1건, 모두 2건');
+  assert.deepEqual(s.stored, ['b', 'd']);
+});
+
+test('cockpit failure audits and neither notifies nor stores', async () => {
+  const s = poller({ status: 502, body: { error: 'cockpit_failed' } }, ['a']);
+  await s.run();
+  assert.deepEqual(s.pushes, []);
+  assert.deepEqual(s.stored, ['a']);
+  assert.deepEqual(s.audits, [['qos_poll_failed', { status: 502, error: 'cockpit_failed' }]]);
+});

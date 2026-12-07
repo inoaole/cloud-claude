@@ -49,3 +49,17 @@ export function createQos({ run, cfg }) {
     },
   };
 }
+
+const idsOf = (inbox) => [...(inbox?.pending ?? []), ...(inbox?.audit ?? [])].map((x) => x.id);
+export const newItemIds = (prevIds, inbox) => idsOf(inbox).filter((id) => !prevIds.includes(id));
+
+// One poll: notify when unseen items wait, then remember the current ids (ids that left the inbox are forgotten).
+// With nothing stored (first run) everything pending counts as new.
+export async function pollOnce({ qos, getIds, setIds, notify, audit }) {
+  const r = await qos.inbox();
+  if (r.status !== 200) return audit('qos_poll_failed', { status: r.status, error: r.body?.error });
+  const all = idsOf(r.body);
+  const fresh = newItemIds(getIds(), r.body);
+  if (fresh.length) await notify({ title: '판정 대기', body: `새 항목 ${fresh.length}건, 모두 ${all.length}건`, url: '/verdicts' });
+  setIds(all);
+}
