@@ -84,6 +84,14 @@ export const config = {
     lowWaterBytes: Number(process.env.PTY_LOW_WATER_BYTES || 64 * 1024),
     scrollbackLines: Number(process.env.PTY_SCROLLBACK_LINES || 300),
   },
+  // QOS cockpit (quant-bot kernel), run as `user` through argv-only sudo. See qos.js.
+  qos: {
+    user: process.env.QOS_USER || 'briefing',
+    python: process.env.QOS_PYTHON || '/opt/briefing/venv/bin/python',
+    home: process.env.QOS_HOME || '/var/lib/briefing/qos',
+    configDir: process.env.QOS_CONFIG_DIR || '/etc/briefing/qos',
+    timeoutMs: Number(process.env.QOS_TIMEOUT_MS || 20_000),
+  },
   // The built React SPA (frontend/dist). Overridable so an atomic deploy can point at
   // a swapped-in directory. Falls back to the in-repo build path.
   paths: {
