@@ -130,8 +130,8 @@ test('every session may do everything but delete, push and install (#48)', () =>
 });
 
 test('turnScript runs agy under the lock only when given one', () => {
-  const lock = (c) => `flock '/l' ${c}`;
-  assert.match(turnScript(session, undefined, lock), /flock '\/l' agy --input-format stream-json/);
+  const lock = (c) => `exec 9<'/l' && flock 9 && ${c}`;
+  assert.match(turnScript(session, undefined, lock), /exec 9<'\/l' && flock 9 && agy --input-format stream-json/);
   assert.doesNotMatch(turnScript(session), /flock/);
   assert.match(startTurnCommand(hub, session, { lock }).args.at(-1), /flock/);
 });

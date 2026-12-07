@@ -6,6 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
@@ -796,6 +797,7 @@ server.listen(config.port, () => {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.port;
   console.log(`[hub] listening on :${port} (tz=${config.tz}, log=${config.logLevel})`);
+  if (!existsSync(config.llmLock)) console.warn(`[hub] LLM_LOCK ${config.llmLock} not found: agy runs unlocked`);
   console.log(`[hub] front with:  sudo tailscale serve --bg ${port}`);
 });
 

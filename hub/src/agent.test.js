@@ -1241,7 +1241,7 @@ import os from 'node:os';
 test('lockedArgv/lockedShell: flock when the lock file exists, unchanged when not', () => {
   assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => true), { file: 'flock', args: ['/l', 'agy', '-p', 'x'] });
   assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => false), { file: 'agy', args: ['-p', 'x'] });
-  assert.equal(lockedShell('agy -p', "/a b/it's.lock", () => true), "flock '/a b/it'\\''s.lock' agy -p");
+  assert.equal(lockedShell('agy -p', "/a b/it's.lock", () => true), "exec 9<'/a b/it'\\''s.lock' && flock 9 && agy -p");
   assert.equal(lockedShell('agy -p', '/l', () => false), 'agy -p');
 });
 
@@ -1260,6 +1260,6 @@ test('runGemini: under flock when the lock exists, in its own process group', as
 test('buildAgentCommand: hub gemini agent runs under flock; remote devices and claude do not', () => {
   const lock = (c) => lockedShell(c, '/var/lib/briefing/llm.lock', () => true);
   const c = buildAgentCommand({ role: 'hub' }, '/tmp/x', { provider: 'gemini', lock });
-  assert.match(c.args[1], /exec flock '\/var\/lib\/briefing\/llm\.lock' agy --input-format/);
+  assert.match(c.args[1], /cd '\/tmp\/x' && exec 9<'\/var\/lib\/briefing\/llm\.lock' && flock 9 && exec agy --input-format/);
   assert.doesNotMatch(buildAgentCommand({ role: 'hub' }, '/tmp/x', { lock }).args[1], /flock/);
 });

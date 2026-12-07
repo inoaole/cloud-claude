@@ -766,7 +766,9 @@ export function lockedArgv(file, args, lockPath, exists = existsSync) {
   return exists(lockPath) ? { file: 'flock', args: [lockPath, file, ...args] } : { file, args };
 }
 export function lockedShell(cmd, lockPath, exists = existsSync) {
-  return exists(lockPath) ? `flock ${sq(lockPath)} ${cmd}` : cmd;
+  // fd form: the shell (or an `exec`'d agy) stays the process that gets signalled, and agy inherits fd 9,
+  // so the lock holds exactly as long as agy runs. `flock <cmd>` would put flock between sudo and agy.
+  return exists(lockPath) ? `exec 9<${sq(lockPath)} && flock 9 && ${cmd}` : cmd;
 }
 /** (cmd) => cmd under the lock when the agy runs on the hub machine; remote devices have their own memory. */
 export const hubLock = (device) => (cmd) => (device.role === 'hub' ? lockedShell(cmd, config.llmLock) : cmd);
@@ -787,14 +789,16 @@ export function buildAgentCommand(device, cwd, opts = {}) {
   const provider = assertAgentProvider(opts.provider ?? 'claude');
   const mode = opts.permissionMode || 'acceptEdits';
   let command = ['claude', ...CLAUDE_FLAGS, '--permission-mode', mode].join(' ');
+  let lock = (c) => c;
   if (provider === 'gemini') {
     const model = opts.model || 'gemini-4-neon-high';
     if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
-    command = (opts.lock ?? hubLock(device))(['agy', '--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--mode', 'accept-edits'].join(' '));
+    command = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--mode', 'accept-edits'].join(' ');
+    lock = opts.lock ?? hubLock(device);
   }
   // A non-login zsh user's brew PATH isn't on bash's login PATH, so `claude` isn't found —
   // Prepend the common bin dirs for non-interactive agent sessions (`agy` lives in ~/.local/bin).
-  const inner = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ${cdPart}exec ${command}`;
+  const inner = `export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ${cdPart}${lock(`exec ${command}`)}`;
 
   return deviceCommand(device, inner, opts);
 }
@@ -908,6 +912,7 @@ export function runGemini(prompt, input, spawnFn = spawn, agent = null, model = 
     // detached: own process group, so the timeout kills flock and the agy it forked together.
     const child = spawnFn(cmd.file, cmd.args, { env: childEnv(process.env, 'gemini'), cwd: os.tmpdir(), detached: true });
     let out = '';
+    // The wait for the lock counts toward these 5 minutes; a caller that times out falls back (morning: template text).
     const timer = setTimeout(() => {
       try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
     }, 5 * 60_000);
