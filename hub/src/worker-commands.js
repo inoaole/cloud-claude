@@ -14,12 +14,12 @@ export const WORKER_EXIT_KEY = 'cc_exit';
 // Headless agy cannot ask, so an action that matches NO rule is refused and ends the turn empty
 // (2026-12-03). Every session (home, stock, task, worker) gets every known action kind (issue #48,
 // 2026-12-06: the narrow lists blocked `pwd`, `ps | grep`, `gh auth status`, `curl` from the phone).
-// Only deleting, pushing and installing stay denied; deny beats allow, and agy checks each part of a
+// Only deleting, pushing, installing and sudo (which reaches the QOS ledger) stay denied; deny beats allow, and agy checks each part of a
 // compound command, so `ls && rm x` is still refused. A push happens only through the hub's approval
 // (approvals.js), never from the worker.
 // ponytail: sessions that run as the hub's own user can read its .env, and stock asks read web pages;
 // accepted by the user in #48. Narrow per-kind lists again if a token ever leaks.
-const BLOCKED_COMMANDS = ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'];
+const BLOCKED_COMMANDS = ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install', 'sudo'];
 export const AGENT_SETTINGS = JSON.stringify({
   permissions: {
     allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'search_web(*)', 'mcp(*)'],
