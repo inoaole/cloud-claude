@@ -13,7 +13,7 @@ and asks me before anything leaves.
 ![tests](https://img.shields.io/badge/tests-848%20passing-2ea44f)
 ![self-hosted](https://img.shields.io/badge/self--hosted-tailnet%20only-555)
 
-<img src="docs/assets/hero.png" width="100%" alt="cloud-claude on iPhone: the assistant, the code tab and a running task">
+<img src="docs/assets/app-0.19.png" width="100%" alt="cloud-claude on iPhone: the assistant, the code tab and a running task">
 
 </div>
 
