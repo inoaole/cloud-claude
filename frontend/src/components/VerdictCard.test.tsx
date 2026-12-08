@@ -53,6 +53,32 @@ describe('VerdictCard', () => {
     expect(screen.queryByText('local:x')).toBeNull();
   });
 
+  describe('create_entity context', () => {
+    const ctx = { quote: '엔비디아가 메모리를 샀다', claim: 'ent:nvda raises_demand_for ent:hbm', document_url: 'https://e.com/doc' };
+    const entity = (context?: unknown): QosShow => blind({
+      blind: false, claim: undefined, proposal: { ...blind().proposal, action: 'create_entity' },
+      params: { name: 'ACME', kind: 'Company', aliases: [], ...(context === undefined ? {} : { context }) },
+    });
+    it('shows quote, claim and source link', () => {
+      show(entity(ctx));
+      expect(screen.getByText('엔비디아가 메모리를 샀다')).toBeInTheDocument();
+      expect(screen.getByText('ent:nvda raises_demand_for ent:hbm')).toBeInTheDocument();
+      expect(screen.getByText(/추가하면 아래 주장을 다시 뽑을 수 있습니다/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '원문 보기' })).toHaveAttribute('href', 'https://e.com/doc');
+    });
+    it('without context keeps the old ask line and no extras', () => {
+      show(entity());
+      expect(screen.getByText('그래프가 다룰 대상에 이것을 추가할지 정하세요.')).toBeInTheDocument();
+      expect(screen.queryByText('나온 문장')).toBeNull();
+      expect(screen.queryByRole('link')).toBeNull();
+    });
+    it('renders no link for a non-https document_url', () => {
+      show(entity({ ...ctx, document_url: 'javascript:alert(1)' }));
+      expect(screen.getByText('나온 문장')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).toBeNull();
+    });
+  });
+
   it('hides the verifier verdict until a button is pressed, then shows it', async () => {
     decide.mockResolvedValue({ state: 'applied', verifier_verdict: 'supported' });
     show(blind());

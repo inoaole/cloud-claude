@@ -61,6 +61,14 @@ function ClaimView({ c, names }: { c: QosClaim; names?: Record<string, string> }
   );
 }
 
+type EntityContext = { quote: string; claim: string; document_url: string };
+/** Context an extraction-proposed entity carries; null unless all three fields are strings. */
+const entityContext = (v: unknown): EntityContext | null => {
+  const c = v as Record<string, unknown> | null;
+  return c && typeof c === 'object' && typeof c.quote === 'string' && typeof c.claim === 'string' && typeof c.document_url === 'string'
+    ? (c as unknown as EntityContext) : null;
+};
+
 /** One proposal. Blind ones hide the AI verifier's verdict until a verdict button is pressed. */
 export function VerdictCard({ data }: { data: QosShow }) {
   const { proposal: p, claim, names } = data;
@@ -124,9 +132,13 @@ export function VerdictCard({ data }: { data: QosShow }) {
 
   const isEntity = p.action === 'create_entity';
   const str = (k: string) => (typeof data.params[k] === 'string' ? (data.params[k] as string) : '');
+  const ctx = isEntity ? entityContext(data.params.context) : null;
+  const ask = !isEntity ? '이 변경을 반영할지 정하세요.'
+    : ctx ? '이 문장에 나온 대상을 그래프에 추가할지 정하세요. 추가하면 아래 주장을 다시 뽑을 수 있습니다.'
+    : '그래프가 다룰 대상에 이것을 추가할지 정하세요.';
   return (
     <div className={styles.card}>
-      <p className={styles.ask}>{isEntity ? '그래프가 다룰 대상에 이것을 추가할지 정하세요.' : '이 변경을 반영할지 정하세요.'}</p>
+      <p className={styles.ask}>{ask}</p>
       <Row k="작업" v={actionKo(p.action)} />
       <Row k="상태" v={ko(STATE_KO, p.state)} />
       {isEntity ? (
@@ -134,6 +146,15 @@ export function VerdictCard({ data }: { data: QosShow }) {
           <Row k="이름" v={str('name')} />
           <Row k="종류" v={kindKo(str('kind'))} />
           <Row k="별칭" v={Array.isArray(data.params.aliases) ? data.params.aliases.join(', ') : ''} />
+          {ctx && (
+            <>
+              <div className={styles.h}>나온 문장</div>
+              <div className={styles.quote}>{ctx.quote}</div>
+              <div className={styles.h}>이 대상이 생기면 들어갈 주장</div>
+              <div>{ctx.claim}</div>
+              {ctx.document_url.startsWith('https://') && <a className={styles.link} href={ctx.document_url} target="_blank" rel="noreferrer">원문 보기</a>}
+            </>
+          )}
         </>
       ) : (
         <>
