@@ -1,118 +1,136 @@
+<div align="center">
+
+<img src="frontend/public/icons/icon.svg" width="88" alt="cloud-claude icon">
+
 # cloud-claude
 
-![cloud-claude on iPhone — Today, Agent and Machines](docs/assets/hero.png)
+**A personal AI agent that lives on my phone.**<br>
+It knows my day from my own machines, works on my code while I'm away,<br>
+and asks me before anything leaves.
 
-My phone shows me the truth of my day — and I didn't have to write any of it.
+[![CI](https://github.com/inoaole/cloud-claude/actions/workflows/ci.yml/badge.svg)](https://github.com/inoaole/cloud-claude/actions/workflows/ci.yml)
+![version](https://img.shields.io/badge/version-0.19.0-0066cc)
+![tests](https://img.shields.io/badge/tests-848%20passing-2ea44f)
+![self-hosted](https://img.shields.io/badge/self--hosted-tailnet%20only-555)
 
-I tried journaling. It lasted four days. The problem isn't discipline, it's that a journal asks
-you to *remember* your day, and memory is a liar. But I'm a developer: my day already leaves
-evidence — commits, agent sessions, terminal activity — scattered across four machines. So I
-stopped asking myself what I did and started asking my devices.
+<img src="docs/assets/hero.png" width="100%" alt="cloud-claude on iPhone: the assistant, the code tab and a running task">
 
-**cloud-claude is a phone-first personal OS, self-hosted on my own hardware, where every device
-I own is a sensor and none of my data ever leaves my tailnet.** In the evening I open one screen
-and it shows me what actually happened. Then I write one line. That's the whole ritual.
+</div>
 
+---
+
+I'm a developer with four machines, two coding agents and not enough hours. My day already
+leaves evidence everywhere — commits, agent sessions, terminals — so instead of journaling or
+SSH-ing in from a café, I built one app that collects it, answers questions about it, and takes
+work off my hands. It runs on my own hardware, inside my private network, for exactly one user.
+
+## What it does
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**Ask about my day**
+
+"What did I do today?" The assistant answers from the hub's own data — commits, agent
+sessions, device state — through MCP tools, and shows the source under every answer.
+Once a morning it sends a short note, only if something changed.
+
+</td>
+<td width="33%" valign="top">
+
+**Hand off coding work**
+
+Pick a repo, describe the task, close the app. A worker clones it into an isolated
+workspace, edits, tests and commits. A push notification says when it's done.
+Messages never get "busy": they queue and run in order.
+
+</td>
+<td width="33%" valign="top">
+
+**Approve what leaves**
+
+Nothing reaches GitHub on its own. When a task has commits, an approval card appears
+with the diff stats. Allow, and the hub pushes exactly that commit. Deny, and nothing
+happens.
+
+</td>
+</tr>
+</table>
+
+Also on the phone: every **machine** as a chat, a shell or a full tmux terminal; a
+**stocks** tab that reads my brokerage account and lets me ask the AI about one ticker with
+sources; and a **verdicts** tab where I blind-check claims my research bot makes — I judge
+the claim against its source first, and only then see what the AI verifier said.
+
+## How it works
+
+```mermaid
+flowchart LR
+  phone["iPhone PWA"] -- "HTTPS · WSS<br/>tailnet only" --> hub
+
+  subgraph hub["Hub · one Node 20 process · SQLite"]
+    timeline[("timeline")]
+    tools["MCP tools ×10"]
+    queue["agent queue"]
+    approvals["approvals"]
+  end
+
+  collector["collector on each Mac<br/>launchd · every 3 min"] -- "/ingest<br/>per-device token" --> timeline
+  tools -- "ssh · fixed scripts" --> macs["my machines"]
+  queue -- "sudo -u ccworker<br/>no git credentials" --> worker["task clone"]
+  approvals -- "push the approved sha" --> github[("GitHub")]
 ```
-Wednesday, July 2
 
-cloud-claude
-  190492a  chore(release): bump to 0.8.0 (Sprint 6 merged)
-  1c3d111  Merge pull request #9 — Today evening reflection
-  f3d73e6  feat(today): /rollup + /note + Today screen
+- **Collector.** Not a daemon: launchd starts a fresh process every 3 minutes that diffs git
+  repos against a watermark, notes running `claude` / `codex` / `tmux` sessions, posts to the
+  hub and exits. Events have deterministic ids and wait in an on-disk outbox when the hub is
+  down, so retries dedupe instead of duplicating.
+- **Assistant.** The home chat runs an agent (Gemini through the Antigravity CLI) that reads the hub through a small JSON-RPC MCP endpoint: `timeline`, `devices`, `tasks`,
+  `stocks`, plus `device_ls` / `read` / `git` / `processes` / `find` on my machines.
+- **Worker.** Coding tasks run on the hub in a per-task clone owned by `ccworker`, a Linux user
+  with no tokens. Sessions survive the app closing and the hub restarting: each turn lives in
+  its own tmux session and the hub resumes reading its log where it left off.
+- **Hub.** One Node process under systemd on a 1 GB box. Every model call takes one shared
+  lock, so the assistant, tasks and the morning briefing never run two LLMs at once.
 
-           ~active 20:12–23:40 · 37 beats
+## Design decisions
 
-┌────────────────────────────────────────────────┐
-│  One line about today                    Save  │
-└────────────────────────────────────────────────┘
-```
-
-Built solo with [Claude Code](https://docs.anthropic.com/en/docs/claude-code), sprint by sprint:
-**v0.2 → v0.8 in 48 hours** — React migration, hardened PIN auth, device probes, a WebSocket
-terminal relay, a structured Claude agent mode, the sensor pipeline, and the reflection screen.
-9 PRs, 147 tests, every commit logged in [`docs/git/commit-logs/`](docs/git/commit-logs/).
-The point isn't who typed it. It's what shipped.
-
-## Two planes, one app
-
-```
-        iPhone PWA ── HTTPS/WSS, tailnet-only ──▶ hub (always-on, systemd)
-                                                   │
-   🪞 Hub plane      collector (launchd, 180s) ──▶ /ingest ─▶ SQLite timeline ─▶ /rollup ─▶ Today
-   🖥 Device plane   /pty /run /agent ◀── ssh · tmux · claude -p stream-json ──▶ my machines
-```
-
-### 🪞 Hub plane — the day, reflected back
-
-A tiny collector runs on each machine. Not a daemon — launchd fires a fresh process every
-3 minutes: diff git repos against a watermark, emit a heartbeat, push to the hub, exit. Crash-proof
-by construction. The hub stores events append-only with deterministic ids, so restarts and retries
-**dedupe instead of duplicating**. Miss the hub? Events wait in an on-disk outbox and flush later.
-Nothing observed is ever lost.
-
-The Today screen derives the day on read and tells the truth about it:
-
-| It says | It means |
+| Decision | Why |
 |---|---|
-| `quiet day` | the sensor ran; I genuinely did nothing. Allowed. |
-| `no data — offline` | the collector hasn't reported in 15 min — the summary may be incomplete |
-| `sensor issue` | the git scan is failing. A broken sensor **never** masquerades as a quiet day |
-| `~active 09:12–23:40` | always `~`. A poller sees snapshots; the UI never fakes precision |
+| **Block only what can't be undone.** Agents may run commands, read and write files and browse; `rm`, `git push` and package installs are denied. | Per-tool allowlists turned every task into a permission negotiation. The line that matters is reversibility. |
+| **The worker can't push, even if it tries.** It runs as a separate OS user with git credentials stripped; the hub fetches the pinned commit from the task clone and pushes it from its own mirror. No force push. | A prompt-injected agent with a token is a supply-chain incident. Without one it's a bad commit I can decline. |
+| **Device lookups refuse credential paths** — checked on the path as typed *and* after resolving symlinks, case-insensitively. | A symlink in an allowed folder must not lead to `~/.ssh`. |
+| **A broken sensor never looks like a quiet day.** Today shows `no data — offline` or `sensor issue` instead of an empty day; activity times are always `~` estimates. | An empty answer read as "nothing happened" is the most dangerous kind of wrong. |
+| **Queue, never refuse.** A message sent while the workspace is busy waits in the conversation and starts on its own, even across hub restarts. | "Busy, try again" on a phone means the thought is lost. |
+| **Tailnet only.** Served with `tailscale serve`, never Funnel. PIN session for the phone, per-device bearer tokens that can only post that device's events, single-use tokens for every WebSocket. | The repo is public. The system is not. |
 
-### 🖥 Device plane — my machines, in my pocket
+## Stack
 
-No laptop, doesn't matter. Machines tab → pick a box →
-
-- **Agent** — structured chat driving `claude -p --output-format stream-json` *on the device
-  itself*. Streaming text, tool-use chips, killable sessions. The hub only pipes bytes;
-  Claude credentials never leave each machine.
-- **Shell** — command blocks over a persistent login shell. One command, one card, one exit code.
-- **Terminal** — raw xterm.js into a persistent tmux session, for when only vim will do.
-
-## The repo is public. The system is not.
-
-- **Tailnet-only.** `tailscale serve` — the HTTPS endpoint exists only inside my private network.
-  Never Funnel.
-- **Split credentials.** Phone → PIN session (constant-time compare, lockout, HMAC cookie).
-  Collector → per-device bearer token that can *only* post its own device's events. A leaked
-  token buys an attacker my commit subjects, not a shell.
-- **WebSockets don't trust cookies.** Every socket needs a 30-second single-use token + Origin check.
-- **No shell strings, ever.** Remote commands are `spawn(file, args)` with validated argv against
-  a gitignored device allowlist.
-
-## Stack — boring on purpose
-
-| Piece | Choice | Why |
-|---|---|---|
-| Hub | one Node 20 process — express + ws + node-pty + better-sqlite3, under systemd | one box, one process, auto-restart |
-| Frontend | React 18 + TS + Vite PWA, CSS Modules, zero UI framework | home-screen install, no app store, dark HIG |
-| Collector | plain Node + launchd `StartInterval` | fresh process per scan = nothing to keep alive |
-| Storage | append-only SQLite (WAL) + deterministic event ids | idempotency as a table constraint, not app logic |
-| Network | Tailscale | private by default beats hardened-public |
+| Part | Choice |
+|---|---|
+| **Hub** | Node 20 · express · ws · node-pty · better-sqlite3 (WAL) · web-push · systemd |
+| **App** | React 18 · TypeScript · Vite PWA · CSS Modules · xterm.js — no UI framework |
+| **Collector** | plain Node · launchd `StartInterval` |
+| **Agents** | Antigravity CLI (Gemini) · Claude Code, over `stream-json` |
+| **Network** | Tailscale |
 
 ```
-hub/         auth, WS relays, ingest, rollup     collector/   git scan · heartbeat · outbox
-frontend/    the PWA                             shared/      one schema, imported by both sides
-deploy/      systemd unit + launchd plist        docs/        sprints, workflow, commit logs
+hub/        auth, relays, ingest, MCP tools, agent queue, approvals
+frontend/   the PWA
+collector/  git scan · session scan · heartbeat · outbox
+shared/     one event schema, imported by both sides
+deploy/     systemd unit, launchd plist, setup notes
 ```
 
-Tests need zero infrastructure: `node --test` in `hub/` `shared/` `collector/`, `vitest` in
-`frontend/`. Run instructions: [`deploy/README.md`](deploy/README.md) ·
-[`collector/README.md`](collector/README.md).
+Tests need no infrastructure: `npm test` in `hub/`, `collector/` and `frontend/`,
+`node --test` in `shared/`. CI runs all four plus the production build on every PR.
+Setup: [`deploy/README.md`](deploy/README.md) · [`collector/README.md`](collector/README.md).
 
 ## Status
 
-`v0.9.0` — both planes live on the real tailnet, 13 PRs merged, 221 tests. Since v0.8:
-
-- **Sessions on the timeline** — the collector now sees `claude` / `codex` / `tmux` sessions
-  (process scan, emit-on-end, deterministic ids), so Today shows what my agents did, not just my commits.
-- **Agent sessions survive the app** — close the PWA mid-run; the agent keeps working and the
-  conversation is there when I come back.
-- **Market tab** — the morning briefing, read on the phone: open positions with P&L and *why*
-  each one was bought.
-
-Next (v1 close-out): permanent daily rollups + retention, a design/QA/security pass, and the hub
-moving to its always-on box. After that, the Growth screen. Full plan: [`docs/SPRINTS.md`](docs/SPRINTS.md).
+**v0.19.0** · 848 tests · 37 merged PRs since July 2026, built solo with coding agents.
+Feature PRs get a full-branch review by a separate model before merge, and each PR
+description records what changed and how it was checked.
 
 Built for exactly one user. Fork the ideas, not the config.
