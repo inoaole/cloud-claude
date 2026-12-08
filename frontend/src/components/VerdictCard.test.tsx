@@ -18,7 +18,7 @@ const claim = {
 };
 const blind = (over: Partial<QosShow> = {}): QosShow => ({
   proposal: { id: 'prop:1', action: 'accept_claim', state: 'proposed', tier: 'approve', proposer: 'code', decided_by: null, reason: null, human_verdict: null },
-  params: {}, evidence_ids: [], blind: true, stage: 'decide', claim, ...over,
+  params: {}, evidence_ids: [], blind: true, stage: 'decide', claim, names: { NVDA: 'NVIDIA', TSMC: 'TSMC Corp' }, ...over,
 });
 const plain = (): QosShow => blind({ blind: false, params: { name: 'ACME' }, evidence_ids: ['ev1'], claim: undefined });
 const show = (d: QosShow) => render(<MemoryRouter><VerdictCard data={d} /></MemoryRouter>);
@@ -26,12 +26,40 @@ const show = (d: QosShow) => render(<MemoryRouter><VerdictCard data={d} /></Memo
 beforeEach(() => { decide.mockReset(); });
 
 describe('VerdictCard', () => {
+  it('reads the claim as a sentence with names, tag, hints and a source link', () => {
+    show(blind({ claim: { ...claim, relation: 'raises_demand_for', direction: 'denies', modality: 'forecast' } }));
+    expect(screen.getByText(/NVIDIA → TSMC Corp의 수요를 늘린다/)).toBeInTheDocument();
+    expect(screen.getByText('전망')).toBeInTheDocument();
+    expect(screen.getByText('부정')).toBeInTheDocument();
+    expect(screen.getByText(/AI의 판정은 누른 뒤에 보입니다/)).toBeInTheDocument();
+    expect(screen.getByText(/원문은 반대를 말한다/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: '원문 보기' });
+    expect(link).toHaveAttribute('href', 'https://e.com');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noreferrer');
+    expect(screen.queryByText('NVDA')).toBeNull();
+  });
+
+  it('shows create_entity as name / kind / aliases without evidence ids', () => {
+    show(blind({
+      blind: false, claim: undefined, evidence_ids: ['ev1'],
+      proposal: { ...blind().proposal, action: 'create_entity' },
+      params: { id: 'local:x', name: 'ACME', kind: 'Company', aliases: ['A', 'B'] },
+    }));
+    expect(screen.getByText('그래프가 다룰 대상에 이것을 추가할지 정하세요.')).toBeInTheDocument();
+    expect(screen.getByText('기업')).toBeInTheDocument();
+    expect(screen.getByText('A, B')).toBeInTheDocument();
+    expect(screen.queryByText('ev1')).toBeNull();
+    expect(screen.queryByText('local:x')).toBeNull();
+  });
+
   it('hides the verifier verdict until a button is pressed, then shows it', async () => {
     decide.mockResolvedValue({ state: 'applied', verifier_verdict: 'supported' });
     show(blind());
     expect(screen.queryByText(/ai:|verifier|검증/i)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: '맞음' }));
     expect(await screen.findByText('검증 판정')).toBeInTheDocument();
+    expect(screen.getByText('반영됨')).toBeInTheDocument();
     expect(decide).toHaveBeenCalledWith('prop:1', { verdict: 'supported', seconds: expect.any(Number), severe: false });
   });
 

@@ -5,7 +5,7 @@ import { Group } from '../components/Group';
 import { IconBack } from '../components/icons';
 import { Screen } from '../components/Screen';
 import { TopBar } from '../components/TopBar';
-import { VerdictCard } from '../components/VerdictCard';
+import { VerdictCard, actionKo, itemTitle } from '../components/VerdictCard';
 import { qosInbox, qosShow, type QosInbox, type QosShow } from '../lib/api';
 import bar from './StockScreen.module.css';
 import styles from './Verdicts.module.css';
@@ -26,12 +26,14 @@ export function Verdicts() {
       {inbox && (
         <>
           <Group header="판정 대기">
+            <p className={styles.sub}>AI가 뽑은 주장이나 변경 제안이 내 결정을 기다립니다</p>
             {inbox.pending.length === 0 && <Cell title="대기 중인 항목이 없습니다" />}
-            {inbox.pending.map((x) => <Cell key={x.id} title={x.subject} subtitle={x.action} onClick={open(x.id)} />)}
+            {inbox.pending.map((x) => <Cell key={x.id} title={itemTitle(x.action, x.summary)} subtitle={`${actionKo(x.action)}${x.blind ? ' · 눈가림' : ''}`} onClick={open(x.id)} />)}
           </Group>
           <Group header="감사 표본">
+            <p className={styles.sub}>이미 반영된 것 중 다시 확인할 표본입니다</p>
             {inbox.audit.length === 0 && <Cell title="표본이 없습니다" />}
-            {inbox.audit.map((x) => <Cell key={x.id} title={x.subject} subtitle={x.action} onClick={open(x.id)} />)}
+            {inbox.audit.map((x) => <Cell key={x.id} title={itemTitle(x.action, x.summary)} subtitle={`${actionKo(x.action)} · 눈가림`} onClick={open(x.id)} />)}
           </Group>
         </>
       )}

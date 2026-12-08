@@ -441,7 +441,8 @@ export async function getMarketLatest(): Promise<MarketLatest> {
 
 // ── QOS verdicts ────────────────────────────────────────────────────────────
 export type Verdict = 'supported' | 'wrong_direction' | 'unsupported' | 'not_claim';
-export interface QosItem { id: string; action: string; subject: string }
+export interface QosSummary { subject?: string; relation?: string; object?: string; modality?: string; name?: string; kind?: string }
+export interface QosItem { id: string; action: string; subject: string; summary?: QosSummary }
 export interface QosInbox { pending: (QosItem & { blind: boolean })[]; audit: QosItem[]; halted: boolean }
 export interface QosClaim {
   id: string; subject_id: string; relation: string; object_id: string; direction: string; modality: string;
@@ -451,6 +452,7 @@ export interface QosClaim {
 export interface QosShow {
   proposal: { id: string; action: string; state: string; tier: string; proposer: string; decided_by: string | null; reason: string | null; human_verdict: string | null };
   params: Record<string, unknown>; evidence_ids: string[]; blind: boolean; stage: 'decide' | 'audit' | null; claim?: QosClaim;
+  names?: Record<string, string>;
 }
 export type QosDecision = { verdict: Verdict; seconds: number; severe: boolean } | { approve: true } | { approve: false; reason: string };
 export type QosDecided = { state?: string; verifier_verdict?: string };
