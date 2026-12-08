@@ -6,6 +6,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import { execFile, spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
@@ -37,6 +38,7 @@ import { handleIngest } from './ingest.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
+import { createQos, pollOnce } from './qos.js';
 import { mcpHandler } from './mcp.js';
 import { createHubTools } from './hub-tools.js';
 import os from 'node:os';
@@ -204,6 +206,18 @@ const morning = createMorning({
 });
 setInterval(() => {
   morning.maybeRun('tick').catch((err) => audit('morning_error', { msg: String(err?.message || err) }));
+}, 10 * 60_000).unref();
+
+// ── QOS verdicts: cockpit bridge + 10-minute push when new items wait ───────
+const qos = createQos({ run: (cmd, t) => runOnDevice(cmd, '', t), cfg: config.qos });
+setInterval(() => {
+  pollOnce({
+    qos,
+    getIds: () => { try { return JSON.parse(me.getSetting('qos_notified_ids') ?? '[]'); } catch { return []; } },
+    setIds: (ids) => me.setSetting('qos_notified_ids', JSON.stringify(ids)),
+    notify: (p) => pusher.notify(p),
+    audit,
+  }).catch((err) => audit('qos_poll_failed', { status: 0, error: String(err?.message || err) }));
 }, 10 * 60_000).unref();
 
 function setSessionCookie(res, sid) {
@@ -440,6 +454,19 @@ async function createWorkspaceTask(req, res, device, { text, askPush, title }) {
   }).catch(() => {});
   return undefined;
 }
+
+// QOS cockpit routes (blind verdict inbox).
+const sendQos = (res, p) => Promise.resolve(p).then(({ status, body }) => res.status(status).json(body));
+app.get('/api/qos/inbox', requireAuth, (_req, res) => sendQos(res, qos.inbox()));
+app.get('/api/qos/proposals/:id', requireAuth, (req, res) => sendQos(res, qos.show(req.params.id)));
+app.post('/api/qos/proposals/:id/decide', requireAuth, async (req, res) => {
+  const r = await qos.decide(req.params.id, req.body);
+  if (r.status === 200) { // ponytail: only applied decisions are audited; never the verdict value or reason
+    const b = req.body ?? {};
+    audit('qos_decide', { id: req.params.id, kind: b.verdict !== undefined ? 'verdict' : b.approve === true ? 'approve' : 'reject' });
+  }
+  res.status(r.status).json(r.body);
+});
 
 // Repos in the hub workspace, for the new-task screen (0.15.0: coding tasks run on the hub only).
 app.get('/api/projects', requireAuth, async (_req, res) => {
@@ -771,6 +798,7 @@ server.listen(config.port, () => {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : config.port;
   console.log(`[hub] listening on :${port} (tz=${config.tz}, log=${config.logLevel})`);
+  if (!existsSync(config.llmLock)) console.warn(`[hub] LLM_LOCK ${config.llmLock} not found: agy runs unlocked`);
   console.log(`[hub] front with:  sudo tailscale serve --bg ${port}`);
 });
 

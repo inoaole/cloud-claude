@@ -126,5 +126,13 @@ test('removeCommand also kills the task terminal', () => {
 test('every session may do everything but delete, push and install (#48)', () => {
   const { allow, deny } = JSON.parse(AGENT_SETTINGS).permissions;
   for (const k of ['command', 'read_file', 'write_file', 'read_url', 'execute_url', 'search_web', 'mcp']) assert.ok(allow.includes(`${k}(*)`), k);
-  assert.deepEqual(deny, ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'].map((c) => `command(${c})`));
+  assert.deepEqual(deny, ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install', 'sudo'].map((c) => `command(${c})`));
+  assert.ok(deny.includes('command(sudo)'));
+});
+
+test('turnScript runs agy under the lock only when given one', () => {
+  const lock = (c) => `exec 9<'/l' && flock 9 && ${c}`;
+  assert.match(turnScript(session, undefined, lock), /exec 9<'\/l' && flock 9 && agy --input-format stream-json/);
+  assert.doesNotMatch(turnScript(session), /flock/);
+  assert.match(startTurnCommand(hub, session, { lock }).args.at(-1), /flock/);
 });

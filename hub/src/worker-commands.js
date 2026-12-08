@@ -7,19 +7,19 @@
 //
 // The prompt only ever travels on ssh's stdin into `turn.in`; it is never part of a command string.
 // ponytail: one log per session, never rotated; deleting the session deletes the folder.
-import { assertCwd, deviceCommand, sq } from './agent.js';
+import { assertCwd, deviceCommand, sq, hubLock } from './agent.js';
 
 export const WORKER_EXIT_KEY = 'cc_exit';
 
 // Headless agy cannot ask, so an action that matches NO rule is refused and ends the turn empty
 // (2026-12-03). Every session (home, stock, task, worker) gets every known action kind (issue #48,
 // 2026-12-06: the narrow lists blocked `pwd`, `ps | grep`, `gh auth status`, `curl` from the phone).
-// Only deleting, pushing and installing stay denied; deny beats allow, and agy checks each part of a
+// Only deleting, pushing, installing and sudo (which reaches the QOS ledger) stay denied; deny beats allow, and agy checks each part of a
 // compound command, so `ls && rm x` is still refused. A push happens only through the hub's approval
 // (approvals.js), never from the worker.
 // ponytail: sessions that run as the hub's own user can read its .env, and stock asks read web pages;
 // accepted by the user in #48. Narrow per-kind lists again if a token ever leaks.
-const BLOCKED_COMMANDS = ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install'];
+const BLOCKED_COMMANDS = ['git push', 'rm', 'npm install', 'npm i', 'pip install', 'brew install', 'sudo'];
 export const AGENT_SETTINGS = JSON.stringify({
   permissions: {
     allow: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'search_web(*)', 'mcp(*)'],
@@ -57,15 +57,15 @@ const tmuxName = (sessionId) => `cc-${id(sessionId)}`;
 export const taskTerminalName = (sessionId) => `cct-${id(sessionId)}`;
 
 /** The command tmux runs for one turn. Exported for the test that executes it. */
-export function turnScript(session, settings = AGENT_SETTINGS) {
+export function turnScript(session, settings = AGENT_SETTINGS, lock = (c) => c) {
   const model = session.model || 'gemini-4-neon-high';
   if (!/^[a-zA-Z0-9_.-]+$/.test(model)) throw new Error('unsafe agent model');
   const cid = session.conversationId;
   if (cid != null && !/^[0-9a-f-]{36}$/.test(cid)) throw new Error('unsafe conversation id');
   const cd = session.cwd != null ? `cd ${sq(assertCwd(session.cwd))} && ` : '';
-  const agy = ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
+  const agy = lock(['agy', '--input-format', 'stream-json', '--output-format', 'stream-json',
     '--model', model, '--mode', 'accept-edits', '--settings', sq(settings),
-    ...(cid ? ['--conversation', cid] : [])].join(' ');
+    ...(cid ? ['--conversation', cid] : [])].join(' '));
   return `${PATH_EXPORT}; ${WORKER_ENV}; d=${dir(session.id)}; ${cd}${agy} < "$d/turn.in" >> "$d/log.ndjson" 2>> "$d/err.log"; `
     + `echo "{\\"${WORKER_EXIT_KEY}\\":$?}" >> "$d/log.ndjson"`;
 }
@@ -73,7 +73,7 @@ export function turnScript(session, settings = AGENT_SETTINGS) {
 /** Write stdin to turn.in, print the log's current size in bytes (where this turn's output will
     begin), then start the turn detached in tmux. */
 export function startTurnCommand(device, session, opts = {}) {
-  const script = turnScript(session, opts.settings);
+  const script = turnScript(session, opts.settings, opts.lock ?? hubLock(device));
   return deviceCommand(device,
     `${PATH_EXPORT}; d=${dir(session.id)}; mkdir -p "$d" && cat > "$d/turn.in" && { wc -c < "$d/log.ndjson" 2>/dev/null || echo 0; } && tmux new-session -d -s ${tmuxName(session.id)} ${sq(script)}`,
     opts);

@@ -21,6 +21,26 @@ function parseTtl(v, fallbackMs) {
   return n * unit;
 }
 
+// QOS values become sudo/argv elements: fail startup on a bad one rather than run a wrong command.
+function qosConfig(env) {
+  const c = {
+    user: env.QOS_USER || 'briefing',
+    python: env.QOS_PYTHON || '/opt/briefing/venv/bin/python',
+    home: env.QOS_HOME || '/var/lib/briefing/qos',
+    configDir: env.QOS_CONFIG_DIR || '/etc/briefing/qos',
+    timeoutMs: Number(env.QOS_TIMEOUT_MS || 20_000),
+  };
+  if (!/^[a-z_][a-z0-9_-]*$/.test(c.user)) throw new Error(`QOS_USER invalid: ${c.user}`);
+  for (const [k, v] of [['QOS_PYTHON', c.python], ['QOS_HOME', c.home], ['QOS_CONFIG_DIR', c.configDir]]) absolutePath(k, v);
+  if (!Number.isFinite(c.timeoutMs) || c.timeoutMs <= 0) throw new Error(`QOS_TIMEOUT_MS must be a positive number: ${env.QOS_TIMEOUT_MS}`);
+  return c;
+}
+
+function absolutePath(name, v) {
+  if (!path.isAbsolute(v)) throw new Error(`${name} must be an absolute path: ${v}`);
+  return v;
+}
+
 export const config = {
   version: pkg.version,
   port: Number(process.env.HUB_PORT || 8080),
@@ -84,6 +104,10 @@ export const config = {
     lowWaterBytes: Number(process.env.PTY_LOW_WATER_BYTES || 64 * 1024),
     scrollbackLines: Number(process.env.PTY_SCROLLBACK_LINES || 300),
   },
+  // QOS cockpit (quant-bot kernel), run as `user` through argv-only sudo. See qos.js.
+  qos: qosConfig(process.env),
+  // The server's one-agy-at-a-time lock, shared with the market briefing (1 GB RAM). See agent.js lockedArgv.
+  llmLock: absolutePath('LLM_LOCK', process.env.LLM_LOCK || '/var/lib/briefing/llm.lock'),
   // The built React SPA (frontend/dist). Overridable so an atomic deploy can point at
   // a swapped-in directory. Falls back to the in-repo build path.
   paths: {

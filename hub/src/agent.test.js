@@ -1233,3 +1233,27 @@ test('a runAs hub device runs through sudo as that user, with no env passthrough
   assert.throws(() => deviceCommand({ id: 'w', role: 'hub', runAs: '-u root' }, 'x'));
   assert.throws(() => deviceCommand({ id: 'w', role: 'hub', runAs: 'a b' }, 'x'));
 });
+
+// ── the shared LLM lock (QOS 2/4 B3) ──
+import { lockedArgv, lockedShell } from './agent.js';
+import os from 'node:os';
+
+test('lockedArgv/lockedShell: flock when the lock file exists, unchanged when not', () => {
+  assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => true), { file: 'flock', args: ['-w', '300', '/l', 'agy', '-p', 'x'] });
+  assert.deepEqual(lockedArgv('agy', ['-p', 'x'], '/l', () => false), { file: 'agy', args: ['-p', 'x'] });
+  assert.equal(lockedShell('agy -p', "/a b/it's.lock", () => true), "exec 9<'/a b/it'\\''s.lock' && flock -w 1800 9 && agy -p");
+  assert.equal(lockedShell('agy -p', '/l', () => false), 'agy -p');
+});
+
+test('runGemini: under flock when the lock exists, in its own process group', async () => {
+  const f = geminiChild(JSON.stringify({ status: 'SUCCESS', response: 'ok' }));
+  await runGemini('p', 'i', f.spawnFn, null, 'm', os.tmpdir());
+  assert.equal(f.calls[0].file, 'flock');
+  assert.deepEqual(f.calls[0].args.slice(0, 2), ['-w', '300']);
+  assert.equal(f.calls[0].args[2], os.tmpdir());
+  assert.match(f.calls[0].args[3], /\/agy$/);
+  assert.equal(f.calls[0].opts.detached, true);
+  const g = geminiChild(JSON.stringify({ status: 'SUCCESS', response: 'ok' }));
+  await runGemini('p', 'i', g.spawnFn, null, 'm', '/nonexistent/llm.lock');
+  assert.match(g.calls[0].file, /\/agy$/);
+});

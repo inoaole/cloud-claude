@@ -438,3 +438,27 @@ export async function getMarketLatest(): Promise<MarketLatest> {
   if (!res.ok) throw new ApiError(res.status, await readJson(res));
   return (await res.json()) as MarketLatest;
 }
+
+// ── QOS verdicts ────────────────────────────────────────────────────────────
+export type Verdict = 'supported' | 'wrong_direction' | 'unsupported' | 'not_claim';
+export interface QosItem { id: string; action: string; subject: string }
+export interface QosInbox { pending: (QosItem & { blind: boolean })[]; audit: QosItem[]; halted: boolean }
+export interface QosClaim {
+  id: string; subject_id: string; relation: string; object_id: string; direction: string; modality: string;
+  said_by: string; quote: string; published_at: string; document_url: string; excerpt: string | null;
+  status?: string; verdict?: string; verifier?: string; verifier_verdict?: string;
+}
+export interface QosShow {
+  proposal: { id: string; action: string; state: string; tier: string; proposer: string; decided_by: string | null; reason: string | null; human_verdict: string | null };
+  params: Record<string, unknown>; evidence_ids: string[]; blind: boolean; stage: 'decide' | 'audit' | null; claim?: QosClaim;
+}
+export type QosDecision = { verdict: Verdict; seconds: number; severe: boolean } | { approve: true } | { approve: false; reason: string };
+export type QosDecided = { state?: string; verifier_verdict?: string };
+export const qosInbox = () => getJson<QosInbox>('/api/qos/inbox');
+export const qosShow = (id: string) => getJson<QosShow>(`/api/qos/proposals/${encodeURIComponent(id)}`);
+/** Throws ApiError on non-2xx; the card reads `.status` (409 = already handled). */
+export async function qosDecide(id: string, body: QosDecision): Promise<QosDecided> {
+  const res = await apiFetch(`/api/qos/proposals/${encodeURIComponent(id)}/decide`, { method: 'POST', body: JSON.stringify(body) });
+  if (!res.ok) throw new ApiError(res.status, await readJson(res));
+  return (await readJson(res)) as QosDecided;
+}
