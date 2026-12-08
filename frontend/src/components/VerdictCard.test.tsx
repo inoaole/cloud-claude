@@ -40,6 +40,12 @@ describe('VerdictCard', () => {
     expect(screen.queryByText('NVDA')).toBeNull();
   });
 
+  it.each(['http://e.com', 'javascript:alert(1)', 'data:text/html,x'])('renders no source link on a claim card for %s', (url) => {
+    show(blind({ claim: { ...claim, document_url: url } }));
+    expect(screen.getByText('인용 문장')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('shows create_entity as name / kind / aliases without evidence ids', () => {
     show(blind({
       blind: false, claim: undefined, evidence_ids: ['ev1'],

@@ -42,6 +42,9 @@ export function itemTitle(action: string, s?: QosSummary) {
   return actionKo(action);
 }
 
+/** Only https source links are rendered live (document_url comes from external data). */
+const safeUrl = (u: string) => u.startsWith('https://');
+
 const Row = ({ k, v }: { k: string; v: string }) => <div className={styles.row}><b>{k}</b><span>{v}</span></div>;
 
 function ClaimView({ c, names }: { c: QosClaim; names?: Record<string, string> }) {
@@ -56,7 +59,7 @@ function ClaimView({ c, names }: { c: QosClaim; names?: Record<string, string> }
       <div className={styles.h}>인용문</div>
       <div className={styles.quote}>{c.quote}</div>
       {c.excerpt != null && <><div className={styles.h}>발췌</div><div className={styles.excerpt}>{c.excerpt}</div></>}
-      <a className={styles.link} href={c.document_url} target="_blank" rel="noreferrer">원문 보기</a>
+      {safeUrl(c.document_url) && <a className={styles.link} href={c.document_url} target="_blank" rel="noreferrer">원문 보기</a>}
     </>
   );
 }
@@ -152,7 +155,7 @@ export function VerdictCard({ data }: { data: QosShow }) {
               <div className={styles.quote}>{ctx.quote}</div>
               <div className={styles.h}>이 대상이 생기면 들어갈 주장</div>
               <div>{ctx.claim}</div>
-              {ctx.document_url.startsWith('https://') && <a className={styles.link} href={ctx.document_url} target="_blank" rel="noreferrer">원문 보기</a>}
+              {safeUrl(ctx.document_url) && <a className={styles.link} href={ctx.document_url} target="_blank" rel="noreferrer">원문 보기</a>}
             </>
           )}
         </>
