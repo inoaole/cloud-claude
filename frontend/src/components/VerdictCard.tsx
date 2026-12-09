@@ -88,7 +88,7 @@ export function VerdictCard({ data }: { data: QosShow }) {
     catch (e) { setErr(e instanceof ApiError && e.status === 409 ? '이미 처리된 항목입니다' : '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); }
     finally { setBusy(false); }
   };
-  const back = <Link className={styles.back} to="/verdicts">목록으로</Link>;
+  const back = <Link className={styles.back} to="/stocks/verdicts">목록으로</Link>;
   const failure = err && <p className={styles.err} role="alert">{err}</p>;
 
   if (done) {

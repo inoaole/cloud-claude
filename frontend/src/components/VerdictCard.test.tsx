@@ -92,6 +92,7 @@ describe('VerdictCard', () => {
     await userEvent.click(screen.getByRole('button', { name: '맞음' }));
     expect(await screen.findByText('검증 판정')).toBeInTheDocument();
     expect(screen.getByText('반영됨')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '목록으로' })).toHaveAttribute('href', '/stocks/verdicts');
     expect(decide).toHaveBeenCalledWith('prop:1', { verdict: 'supported', seconds: expect.any(Number), severe: false });
   });
 
