@@ -64,6 +64,6 @@ export async function pollOnce({ qos, getIds, setIds, notify, audit }) {
   if (r.status !== 200) return audit('qos_poll_failed', { status: r.status, error: r.body?.error });
   const all = idsOf(r.body);
   const fresh = newItemIds(getIds(), r.body);
-  if (fresh.length) await notify({ title: '판정 대기', body: `새 항목 ${fresh.length}건, 모두 ${all.length}건`, url: '/verdicts' });
+  if (fresh.length) await notify({ title: '판정 대기', body: `새 항목 ${fresh.length}건, 모두 ${all.length}건`, url: '/stocks/verdicts' });
   setIds(all);
 }

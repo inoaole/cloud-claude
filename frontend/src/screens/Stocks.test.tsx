@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
-  getStocksOverview: vi.fn(), getStockChart: vi.fn(), searchStocks: vi.fn(), getMarketLatest: vi.fn(), getMe: vi.fn(), updateMe: vi.fn(),
+  getStocksOverview: vi.fn(), getStockChart: vi.fn(), searchStocks: vi.fn(), getMarketLatest: vi.fn(), getMe: vi.fn(), updateMe: vi.fn(), qosInbox: vi.fn(),
 }));
 vi.mock('../lib/api', () => api);
 import { Stocks } from './Stocks';
@@ -33,10 +33,41 @@ beforeEach(() => {
   api.searchStocks.mockResolvedValue([]);
   api.getMarketLatest.mockResolvedValue({ state: 'ready', briefing: { date: '2026-12-04', status: 'ok', watchlist_checks: [] } });
   api.getMe.mockResolvedValue({ name: '자비스', color: 'butter' });
+  api.qosInbox.mockResolvedValue({ pending: [], audit: [] });
 });
 afterEach(() => vi.useRealTimers());
 
 describe('Stocks', () => {
+  it('shows 판정 대기 with pending plus audit and links to the list', async () => {
+    api.qosInbox.mockResolvedValue({ pending: [{}, {}], audit: [{}] });
+    show();
+    expect(await screen.findByRole('link', { name: /판정 대기 3건/ })).toHaveAttribute('href', '/stocks/verdicts');
+  });
+
+  it('hides the verdict row while search results show', async () => {
+    const user = userEvent.setup();
+    api.qosInbox.mockResolvedValue({ pending: [{}], audit: [] });
+    api.searchStocks.mockResolvedValue([{ symbol: 'NVDA', name: '엔비디아', held: true }]);
+    show();
+    expect(await screen.findByRole('link', { name: /판정 대기 1건/ })).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: '종목 검색' }), '엔비');
+    expect(await screen.findByRole('link', { name: /엔비디아/ })).toBeInTheDocument();
+    expect(screen.queryByText(/판정 대기/)).toBeNull();
+  });
+
+  it('hides the verdict row when nothing waits', async () => {
+    show();
+    await screen.findByText('₩16,420,000');
+    expect(screen.queryByText(/판정 대기/)).toBeNull();
+  });
+
+  it('hides the verdict row when the inbox fails', async () => {
+    api.qosInbox.mockRejectedValue(new Error('x'));
+    show();
+    expect(await screen.findByText('₩16,420,000')).toBeInTheDocument();
+    expect(screen.queryByText(/판정 대기/)).toBeNull();
+  });
+
   it('in 원: the value, then 총 손익 and 오늘 named, with their rates; no estimate mark', async () => {
     show();
     expect(await screen.findByText('₩16,420,000')).toBeInTheDocument();

@@ -32,12 +32,22 @@ describe('VerdictCard', () => {
     expect(screen.getByText('전망')).toBeInTheDocument();
     expect(screen.getByText('부정')).toBeInTheDocument();
     expect(screen.getByText(/AI의 판정은 누른 뒤에 보입니다/)).toBeInTheDocument();
-    expect(screen.getByText(/원문은 반대를 말한다/)).toBeInTheDocument();
+    expect(screen.getByText(/같은 얘기지만 방향이 반대/)).toBeInTheDocument();
     const link = screen.getByRole('link', { name: '원문 보기' });
     expect(link).toHaveAttribute('href', 'https://e.com');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noreferrer');
     expect(screen.queryByText('NVDA')).toBeNull();
+  });
+
+  it('explains what each verdict button means', () => {
+    show(blind());
+    for (const hint of [
+      '문장이 이 주장을 그대로 말함',
+      '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 그렇다↔아니다)',
+      '문장에 이런 말이 없음',
+      '사실·전망·의견 어느 주장도 아님(머리말·법적 고지·질문·가정형 위험)',
+    ]) expect(screen.getByText(hint, { exact: false })).toBeInTheDocument();
   });
 
   it.each(['http://e.com', 'javascript:alert(1)', 'data:text/html,x'])('renders no source link on a claim card for %s', (url) => {
@@ -72,6 +82,10 @@ describe('VerdictCard', () => {
       expect(screen.getByText(/추가하면 아래 주장을 다시 뽑을 수 있습니다/)).toBeInTheDocument();
       expect(screen.getByRole('link', { name: '원문 보기' })).toHaveAttribute('href', 'https://e.com/doc');
     });
+    it('tells how to judge a new entity', () => {
+      show(entity(ctx));
+      expect(screen.getByText(/이름이 있는 회사·기관·제품이면 추가, 일반적인 말이면 거절하세요\./)).toBeInTheDocument();
+    });
     it('without context keeps the old ask line and no extras', () => {
       show(entity());
       expect(screen.getByText('그래프가 다룰 대상에 이것을 추가할지 정하세요.')).toBeInTheDocument();
@@ -92,6 +106,7 @@ describe('VerdictCard', () => {
     await userEvent.click(screen.getByRole('button', { name: '맞음' }));
     expect(await screen.findByText('검증 판정')).toBeInTheDocument();
     expect(screen.getByText('반영됨')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '목록으로' })).toHaveAttribute('href', '/stocks/verdicts');
     expect(decide).toHaveBeenCalledWith('prop:1', { verdict: 'supported', seconds: expect.any(Number), severe: false });
   });
 

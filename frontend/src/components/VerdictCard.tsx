@@ -9,8 +9,8 @@ export const VERDICT_KO: Record<string, string> = {
 const MODALITY_KO: Record<string, string> = { fact: '사실', forecast: '전망', opinion: '의견' };
 const BUTTONS: Verdict[] = ['supported', 'wrong_direction', 'unsupported', 'not_claim'];
 const HINT_KO: Record<Verdict, string> = {
-  supported: '원문이 이 주장을 말한다', wrong_direction: '원문은 반대를 말한다',
-  unsupported: '원문에 이런 말이 없다', not_claim: '사실·전망·의견이 아니다',
+  supported: '문장이 이 주장을 그대로 말함', wrong_direction: '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 그렇다↔아니다)',
+  unsupported: '문장에 이런 말이 없음', not_claim: '사실·전망·의견 어느 주장도 아님(머리말·법적 고지·질문·가정형 위험)',
 };
 export const ACTION_KO: Record<string, string> = {
   create_entity: '새 대상 추가', accept_claim: '주장 판정', retract_claim: '주장 철회',
@@ -88,7 +88,7 @@ export function VerdictCard({ data }: { data: QosShow }) {
     catch (e) { setErr(e instanceof ApiError && e.status === 409 ? '이미 처리된 항목입니다' : '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.'); }
     finally { setBusy(false); }
   };
-  const back = <Link className={styles.back} to="/verdicts">목록으로</Link>;
+  const back = <Link className={styles.back} to="/stocks/verdicts">목록으로</Link>;
   const failure = err && <p className={styles.err} role="alert">{err}</p>;
 
   if (done) {
@@ -137,7 +137,7 @@ export function VerdictCard({ data }: { data: QosShow }) {
   const str = (k: string) => (typeof data.params[k] === 'string' ? (data.params[k] as string) : '');
   const ctx = isEntity ? entityContext(data.params.context) : null;
   const ask = !isEntity ? '이 변경을 반영할지 정하세요.'
-    : ctx ? '이 문장에 나온 대상을 그래프에 추가할지 정하세요. 추가하면 아래 주장을 다시 뽑을 수 있습니다.'
+    : ctx ? '이 문장에 나온 대상을 그래프에 추가할지 정하세요. 추가하면 아래 주장을 다시 뽑을 수 있습니다. 이름이 있는 회사·기관·제품이면 추가, 일반적인 말이면 거절하세요.'
     : '그래프가 다룰 대상에 이것을 추가할지 정하세요.';
   return (
     <div className={styles.card}>

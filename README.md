@@ -60,7 +60,7 @@ happens.
 
 Also on the phone: every **machine** as a chat, a shell or a full tmux terminal; a
 **stocks** tab that reads my brokerage account and lets me ask the AI about one ticker with
-sources; and a **verdicts** tab where I blind-check claims my research bot makes — I judge
+sources; and a **verdicts** screen inside the stocks tab where I blind-check claims my research bot makes — I judge
 the claim against its source first, and only then see what the AI verifier said.
 
 ## How it works
