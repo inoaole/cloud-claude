@@ -105,7 +105,7 @@ const poller = (res, stored = []) => {
 test('first run with nothing stored notifies about everything pending, then stays quiet', async () => {
   const s = poller({ status: 200, body: inbox(['a', 'b'], ['c']) });
   await s.run();
-  assert.deepEqual(s.pushes, [{ title: '판정 대기', body: '새 항목 3건, 모두 3건', url: '/verdicts' }]);
+  assert.deepEqual(s.pushes, [{ title: '판정 대기', body: '새 항목 3건, 모두 3건', url: '/stocks/verdicts' }]);
   assert.deepEqual(s.stored, ['a', 'b', 'c']);
   await s.run();
   assert.equal(s.pushes.length, 1);

@@ -16,7 +16,7 @@ export function Verdicts() {
   const [inbox, setInbox] = useState<QosInbox | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => { qosInbox().then(setInbox, () => setFailed(true)); }, []);
-  const open = (id: string) => () => navigate(`/verdicts/${encodeURIComponent(id)}`);
+  const open = (id: string) => () => navigate(`/stocks/verdicts/${encodeURIComponent(id)}`);
 
   return (
     <div className={styles.scroll}>
@@ -49,7 +49,7 @@ export function VerdictDetail() {
   return (
     <Screen>
       <header className={bar.bar}>
-        <Link to="/verdicts" aria-label="뒤로" className={bar.rb}><IconBack /></Link>
+        <Link to="/stocks/verdicts" aria-label="뒤로" className={bar.rb}><IconBack /></Link>
         <div className={bar.mid}><b>판정</b></div>
         <span className={bar.rbGap} />
       </header>

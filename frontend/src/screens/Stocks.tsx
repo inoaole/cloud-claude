@@ -4,7 +4,7 @@ import { Character } from '../components/Character';
 import { LineChart } from '../components/LineChart';
 import { TopBar } from '../components/TopBar';
 import {
-  getMarketLatest, getStockChart, getStocksOverview, searchStocks,
+  getMarketLatest, getStockChart, qosInbox, getStocksOverview, searchStocks,
   type MarketLatest, type Period, type StockChart, type StockHit, type StocksOverview,
 } from '../lib/api';
 import { useMe } from '../lib/me';
@@ -30,6 +30,13 @@ export function Stocks() {
   const [latest, setLatest] = useState<MarketLatest | null>(null);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<StockHit[] | null>(null);
+  const [waiting, setWaiting] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    qosInbox().then((i) => { if (alive) setWaiting(i.pending.length + i.audit.length); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +81,11 @@ export function Stocks() {
         <svg className={styles.ic} viewBox="0 0 22 22" aria-hidden><circle cx="10" cy="10" r="6.5" /><path d="M15 15l4 4" /></svg>
         <input type="search" aria-label="종목 검색" placeholder="종목 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       </label>
+      {waiting > 0 && (
+        <div className={styles.card}>
+          <Link to="/stocks/verdicts" className={styles.row}><span className={styles.x}><b>판정 대기 {waiting}건</b></span></Link>
+        </div>
+      )}
       {hits && (
         <div className={styles.card}>
           {hits.map((h) => (

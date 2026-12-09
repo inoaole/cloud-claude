@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { Verdicts } from './Verdicts';
 import { qosInbox } from '../lib/api';
@@ -23,5 +24,15 @@ describe('Verdicts', () => {
     expect(screen.getAllByText('주장 판정 · 눈가림').length).toBe(2);
     expect(screen.getByText('AI가 뽑은 주장이나 변경 제안이 내 결정을 기다립니다')).toBeInTheDocument();
     expect(screen.getByText('정지됨')).toBeInTheDocument();
+  });
+
+  it('opens a pending item under /stocks/verdicts', async () => {
+    vi.mocked(qosInbox).mockResolvedValue({ pending: [
+      { id: 'p1', action: 'accept_claim', subject: 'c1', blind: true, summary: { subject: 'NVIDIA', relation: 'raises_demand_for', object: 'Memory', modality: 'fact' } },
+    ], audit: [] });
+    const Where = () => <div>AT {useLocation().pathname}</div>;
+    render(<MemoryRouter><Routes><Route path="/" element={<Verdicts />} /><Route path="*" element={<Where />} /></Routes></MemoryRouter>);
+    await userEvent.click(await screen.findByText('NVIDIA → Memory의 수요를 늘린다'));
+    expect(screen.getByText('AT /stocks/verdicts/p1')).toBeInTheDocument();
   });
 });
