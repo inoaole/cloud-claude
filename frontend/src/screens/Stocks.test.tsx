@@ -44,6 +44,17 @@ describe('Stocks', () => {
     expect(await screen.findByRole('link', { name: /판정 대기 3건/ })).toHaveAttribute('href', '/stocks/verdicts');
   });
 
+  it('hides the verdict row while search results show', async () => {
+    const user = userEvent.setup();
+    api.qosInbox.mockResolvedValue({ pending: [{}], audit: [] });
+    api.searchStocks.mockResolvedValue([{ symbol: 'NVDA', name: '엔비디아', held: true }]);
+    show();
+    expect(await screen.findByRole('link', { name: /판정 대기 1건/ })).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: '종목 검색' }), '엔비');
+    expect(await screen.findByRole('link', { name: /엔비디아/ })).toBeInTheDocument();
+    expect(screen.queryByText(/판정 대기/)).toBeNull();
+  });
+
   it('hides the verdict row when nothing waits', async () => {
     show();
     await screen.findByText('₩16,420,000');

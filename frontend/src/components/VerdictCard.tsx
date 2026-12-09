@@ -9,8 +9,8 @@ export const VERDICT_KO: Record<string, string> = {
 const MODALITY_KO: Record<string, string> = { fact: '사실', forecast: '전망', opinion: '의견' };
 const BUTTONS: Verdict[] = ['supported', 'wrong_direction', 'unsupported', 'not_claim'];
 const HINT_KO: Record<Verdict, string> = {
-  supported: '문장이 이 주장을 그대로 말함', wrong_direction: '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 공급↔고객)',
-  unsupported: '문장에 이런 말이 없음', not_claim: '사실 주장이 아님(인사말·법적 고지 등)',
+  supported: '문장이 이 주장을 그대로 말함', wrong_direction: '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 그렇다↔아니다)',
+  unsupported: '문장에 이런 말이 없음', not_claim: '사실·전망·의견 어느 주장도 아님(머리말·법적 고지·질문·가정형 위험)',
 };
 export const ACTION_KO: Record<string, string> = {
   create_entity: '새 대상 추가', accept_claim: '주장 판정', retract_claim: '주장 철회',

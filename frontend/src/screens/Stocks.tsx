@@ -81,7 +81,7 @@ export function Stocks() {
         <svg className={styles.ic} viewBox="0 0 22 22" aria-hidden><circle cx="10" cy="10" r="6.5" /><path d="M15 15l4 4" /></svg>
         <input type="search" aria-label="종목 검색" placeholder="종목 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       </label>
-      {waiting > 0 && (
+      {waiting > 0 && !hits && (
         <div className={styles.card}>
           <Link to="/stocks/verdicts" className={styles.row}><span className={styles.x}><b>판정 대기 {waiting}건</b></span></Link>
         </div>

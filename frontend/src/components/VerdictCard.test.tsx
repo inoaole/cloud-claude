@@ -44,9 +44,9 @@ describe('VerdictCard', () => {
     show(blind());
     for (const hint of [
       '문장이 이 주장을 그대로 말함',
-      '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 공급↔고객)',
+      '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 그렇다↔아니다)',
       '문장에 이런 말이 없음',
-      '사실 주장이 아님(인사말·법적 고지 등)',
+      '사실·전망·의견 어느 주장도 아님(머리말·법적 고지·질문·가정형 위험)',
     ]) expect(screen.getByText(hint, { exact: false })).toBeInTheDocument();
   });
 
