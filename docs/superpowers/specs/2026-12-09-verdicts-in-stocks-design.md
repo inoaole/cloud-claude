@@ -21,12 +21,12 @@
 
 - 경로: `/stocks/verdicts`(AppShell 안, 주식 탭 활성), `/stocks/verdicts/:id`(상세, 지금 `/verdicts/:id`와 같은 전체 화면). 정적 세그먼트라 `/stocks/:symbol`보다 우선한다.
 - 옛 주소: `/verdicts` → `/stocks/verdicts`, `/verdicts/:id` → `/stocks/verdicts/:id`(replace). 이미 받은 푸시·북마크용.
-- 판정 목록 화면은 주식으로 돌아가는 뒤로 버튼을 가진다(`/stocks/briefing`과 같은 방식). 상세의 뒤로는 `/stocks/verdicts`.
+- 판정 목록은 `/stocks/briefing`처럼 AppShell 안에서 주식 탭이 켜진 채로 보이고, 주식 탭으로 돌아간다(별도 뒤로 버튼 없음). 상세의 뒤로는 `/stocks/verdicts`.
 - N = `pending.length + audit.length`(둘 다 사용자가 판정할 것).
 - 푸시: `hub/src/qos.js`의 `url: '/verdicts'` → `'/stocks/verdicts'`(테스트 포함).
 - 탭: `lib/tabs.ts`에서 판정 항목 제거, 주석의 탭 목록도 4개로.
 - 카드 문구(눈가림은 그대로 — 버튼을 누르기 전 AI 판정은 화면에 없다):
-  - 주장 카드 네 버튼에 한 줄 설명을 붙인다.
+  - 주장 카드의 버튼 설명 목록(`HINT_KO`, 버튼 아래 `.hints`)은 이미 있다. 문구만 아래로 바꾼다(설계 당시 없다고 잘못 봄).
     - 맞음 — 문장이 이 주장을 그대로 말함
     - 방향 틀림 — 같은 얘기지만 방향이 반대(늘어남↔줄어듦, 공급↔고객)
     - 근거 없음 — 문장에 이런 말이 없음
