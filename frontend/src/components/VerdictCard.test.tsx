@@ -32,12 +32,22 @@ describe('VerdictCard', () => {
     expect(screen.getByText('전망')).toBeInTheDocument();
     expect(screen.getByText('부정')).toBeInTheDocument();
     expect(screen.getByText(/AI의 판정은 누른 뒤에 보입니다/)).toBeInTheDocument();
-    expect(screen.getByText(/원문은 반대를 말한다/)).toBeInTheDocument();
+    expect(screen.getByText(/같은 얘기지만 방향이 반대/)).toBeInTheDocument();
     const link = screen.getByRole('link', { name: '원문 보기' });
     expect(link).toHaveAttribute('href', 'https://e.com');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noreferrer');
     expect(screen.queryByText('NVDA')).toBeNull();
+  });
+
+  it('explains what each verdict button means', () => {
+    show(blind());
+    for (const hint of [
+      '문장이 이 주장을 그대로 말함',
+      '같은 얘기지만 방향이 반대(늘어남↔줄어듦, 공급↔고객)',
+      '문장에 이런 말이 없음',
+      '사실 주장이 아님(인사말·법적 고지 등)',
+    ]) expect(screen.getByText(hint, { exact: false })).toBeInTheDocument();
   });
 
   it.each(['http://e.com', 'javascript:alert(1)', 'data:text/html,x'])('renders no source link on a claim card for %s', (url) => {
@@ -71,6 +81,10 @@ describe('VerdictCard', () => {
       expect(screen.getByText('ent:nvda raises_demand_for ent:hbm')).toBeInTheDocument();
       expect(screen.getByText(/추가하면 아래 주장을 다시 뽑을 수 있습니다/)).toBeInTheDocument();
       expect(screen.getByRole('link', { name: '원문 보기' })).toHaveAttribute('href', 'https://e.com/doc');
+    });
+    it('tells how to judge a new entity', () => {
+      show(entity(ctx));
+      expect(screen.getByText(/이름이 있는 회사·기관·제품이면 추가, 일반적인 말이면 거절하세요\./)).toBeInTheDocument();
     });
     it('without context keeps the old ask line and no extras', () => {
       show(entity());

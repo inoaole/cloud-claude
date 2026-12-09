@@ -1,7 +1,7 @@
 {
   "name": "cloud-claude-frontend",
   "private": true,
-  "version": "0.7.1",
+  "version": "0.7.2",
   "type": "module",
   "description": "cloud-claude PWA — React + TypeScript SPA served by the hub over Tailscale.",
   "scripts": {
