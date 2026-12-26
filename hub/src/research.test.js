@@ -107,6 +107,16 @@ test('the list returns only the newest edition per id, ordered by report time, w
   ] });
 });
 
+test('the list and detail use the validated values for duplicate JSON keys without changing the digest', async (t) => {
+  const { read, send } = await fixture(t);
+  const report = edition();
+  const bytes = JSON.stringify(report).replace('{', '{"title":null,"summary":"old",');
+  const { id, revision, at, title, summary } = report;
+  assert.deepEqual(await (await send(bytes)).json(), { stored: true, id, revision, digest: sha256(bytes) });
+  assert.deepEqual(await (await read('/ssd')).json(), report);
+  assert.deepEqual(await (await read()).json(), { items: [{ id, revision, at, title, summary }] });
+});
+
 test('only bounded UTF-8 JSON with a matching SHA-256 is accepted', async (t) => {
   const { read, send, post } = await fixture(t);
   const bytes = Buffer.from(JSON.stringify(edition()));

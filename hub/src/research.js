@@ -43,7 +43,7 @@ export function mountResearch(app, { db, requireAuth, token, notify, audit }) {
   const maxRev = db.prepare('SELECT MAX(rev) AS rev FROM research WHERE id = ?');
   const insert = db.prepare('INSERT INTO research (id, rev, at, digest, body) VALUES (?, ?, ?, ?, ?)');
   const list = db.prepare(`
-    SELECT id, rev AS revision, at, json_extract(body, '$.title') AS title, json_extract(body, '$.summary') AS summary
+    SELECT body
     FROM research JOIN (SELECT id, MAX(rev) AS rev FROM research GROUP BY id) USING (id, rev)
     ORDER BY at DESC, id LIMIT 50
   `);
@@ -92,7 +92,13 @@ export function mountResearch(app, { db, requireAuth, token, notify, audit }) {
   });
 
   app.get(path, requireAuth, (_req, res) => {
-    res.set('Cache-Control', 'private, no-store').json({ items: list.all() });
+    // Use the same parser as validation and detail. SQLite's json_extract picks the first duplicate key.
+    const items = [];
+    for (const { body } of list.iterate()) {
+      const { id, revision, at, title, summary } = JSON.parse(body);
+      items.push({ id, revision, at, title, summary });
+    }
+    res.set('Cache-Control', 'private, no-store').json({ items });
   });
   app.get(path + '/:id', requireAuth, (req, res) => {
     res.set('Cache-Control', 'private, no-store');
