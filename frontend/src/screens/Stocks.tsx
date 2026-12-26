@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Character } from '../components/Character';
+import { IconChev } from '../components/icons';
 import { LineChart } from '../components/LineChart';
 import { TopBar } from '../components/TopBar';
 import {
@@ -81,6 +82,14 @@ export function Stocks() {
         <svg className={styles.ic} viewBox="0 0 22 22" aria-hidden><circle cx="10" cy="10" r="6.5" /><path d="M15 15l4 4" /></svg>
         <input type="search" aria-label="종목 검색" placeholder="종목 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       </label>
+      {!hits && (
+        <div className={styles.card}>
+          <Link to="/stocks/research" className={styles.row}>
+            <span className={styles.x}><b>리서치 보고서</b></span>
+            <IconChev className={styles.ic} />
+          </Link>
+        </div>
+      )}
       {waiting > 0 && !hits && (
         <div className={styles.card}>
           <Link to="/stocks/verdicts" className={styles.row}><span className={styles.x}><b>판정 대기 {waiting}건</b></span></Link>

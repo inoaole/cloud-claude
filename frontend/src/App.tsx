@@ -9,6 +9,7 @@ import { Home } from './screens/Home';
 import { Code } from './screens/Code';
 import { NewTask } from './screens/NewTask';
 import { Stocks } from './screens/Stocks';
+import { Research } from './screens/Research';
 import { StocksBriefing } from './screens/StocksBriefing';
 import { Me } from './screens/Me';
 import { Machines } from './screens/Machines';
@@ -33,6 +34,8 @@ export function AuthedRoutes() {
       <Route path="/stocks/briefing" element={<AppShell><StocksBriefing /></AppShell>} />
       <Route path="/stocks/verdicts" element={<AppShell><Verdicts /></AppShell>} />
       <Route path="/stocks/verdicts/:id" element={<VerdictDetail />} />
+      <Route path="/stocks/research" element={<AppShell><Research /></AppShell>} />
+      <Route path="/stocks/research/:id" element={<AppShell><Research /></AppShell>} />
       <Route path="/stocks/:symbol" element={<StockScreen />} />
       <Route path="/stocks/:symbol/ask" element={<AskScreen />} />
       <Route path="/verdicts" element={<Navigate to="/stocks/verdicts" replace />} />

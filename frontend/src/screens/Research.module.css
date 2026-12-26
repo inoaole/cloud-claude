@@ -1,0 +1,43 @@
+/* AppShell owns scrolling. Keep a comfortable line length for longer reports on larger screens. */
+.page { max-width: 640px; margin: 0 auto; overflow-wrap: anywhere; word-break: keep-all; }
+.page ul { list-style: none; }
+.page a { text-decoration: none; }
+.back {
+  display: inline-flex; gap: 2px; align-items: center; min-height: 44px; padding: 0 14px 0 10px;
+  color: var(--t1); background: var(--sf); box-shadow: var(--sh-s); border-radius: 24px;
+  font-size: 13.5px; font-weight: 600;
+}
+.message { padding: 40px 8px; color: var(--t2); text-align: center; font-size: 15px; }
+.message button {
+  display: block; margin: 14px auto 0; padding: 0 20px; min-height: 44px; border: none; border-radius: 24px;
+  background: var(--sf); box-shadow: var(--sh-s); color: var(--blue); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.card { margin-top: 14px; padding: 0 18px; background: var(--sf); border-radius: 22px; box-shadow: var(--sh); }
+.meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; color: var(--t2);
+  font-size: 12.5px; font-weight: 500; line-height: 1.4; font-variant-numeric: tabular-nums;
+}
+.meta b { color: var(--t1); }
+.row { display: flex; align-items: center; gap: 12px; padding: 18px 0; color: inherit; }
+.row .meta { font-size: 12px; gap: 4px 7px; }
+.row > div { flex: 1; min-width: 0; }
+.row svg { flex: none; color: var(--t2); width: 18px; }
+.row h2, .section h3 { font-size: 15.5px; line-height: 1.35; font-weight: 700; letter-spacing: -.01em; }
+.row h2 { margin: 6px 0; }
+.row p {
+  color: var(--t2); font-size: 14px; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.card > li + li, .section { border-top: 1px solid var(--line); }
+.intro, .section { padding: 20px 0; }
+.intro h2 { text-wrap: balance; margin-top: 10px; font-size: 22px; line-height: 1.3; letter-spacing: -.03em; }
+.intro p, .section p { margin-top: 9px; white-space: pre-wrap; font-size: 15.5px; line-height: 1.65; }
+.section ul { margin-top: 12px; }
+.source { background: var(--fill); border-radius: 12px; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+.source + .source { margin-top: 6px; }
+.source > * { display: block; padding: 10px 12px; }
+.source a { color: var(--blue); }
+.source small {
+  display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 3px; color: var(--t2);
+  font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
