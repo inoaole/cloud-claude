@@ -35,6 +35,7 @@ import { createToss } from './toss.js';
 import { stockPrompt, beginAsk } from './stock-ask.js';
 import { overview as stocksOverview, chart as stocksChart, search as stocksSearch, symbol as stocksSymbol } from './stocks.js';
 import { handleIngest } from './ingest.js';
+import { mountResearch } from './research.js';
 import { handleBriefing, latestFor, trendFrom, stopRulePush } from './market.js';
 import { buildRollup } from './rollup.js';
 import { handleSaveNote, getNote } from './notes.js';
@@ -67,6 +68,11 @@ for (const s of store.list()) {
 const app = express();
 app.disable('x-powered-by');
 app.use(cookieParser());
+
+const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audit });
+// Research checks a digest over the raw report. Its bearer and 256kb parser run before express.json.
+mountResearch(app, { db, requireAuth, token: process.env.RESEARCH_INGEST_TOKEN, notify: pusher.notify, audit });
+
 // /ingest carries event batches → a larger cap (device-authed, tailnet-only). Scoped parser runs
 // BEFORE the global one; express.json is idempotent, so the global 4kb parser then skips /ingest.
 app.use('/ingest', express.json({ limit: '64kb' }));
@@ -138,8 +144,6 @@ function runOnDevice({ file, args }, stdin, timeoutMs = config.ptyLimits.connect
     child.stdin?.end(stdin ?? '');
   });
 }
-
-const pusher = createPusher({ db, send: vapidSender(webpush, config.vapid), audit });
 
 // Gemini sessions: turns run in tmux on the device and outlive the app and the hub.
 // The home session is the assistant: hub MCP tools only, a fresh agy conversation each day.
